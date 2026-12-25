@@ -425,6 +425,12 @@ test("C03–16: command replay, session scope, fenced uploads and one visible ph
 		const wearer = await act(a, child);
 		if (wearer.status !== "saved") throw Error("Add wearer");
 		await act(a, { ...create, command: uuid() });
+		const opened = await act(a, { op: "open", id: wearer.id });
+		if (opened.status !== "opened") throw Error("Open wearer");
+		expect(opened.record.members).toEqual([
+			{ id: saved.id, name: "Meena" },
+			{ id: wearer.id, name: "Priya" },
+		]);
 		const list = await act(a, { op: "find", term: "43 21", archived: false });
 		expect(list.status === "found" && list.rows.length).toBe(3);
 		// Both contacts have identical names and phone digits. The UUID tie-break

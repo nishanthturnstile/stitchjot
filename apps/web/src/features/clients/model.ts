@@ -106,7 +106,12 @@ export type Summary = Pick<Person, "id" | "name" | "contact"> & {
 	phone: string;
 	family: string;
 };
-export type RecordData = { person: Person; family: Person; photos: string[] };
+export type RecordData = {
+	person: Person;
+	family: Person;
+	members: Pick<Person, "id" | "name">[];
+	photos: string[];
+};
 export type Result =
 	| { status: "unavailable"; requestId: string }
 	| { status: "found"; rows: Summary[]; more: boolean }

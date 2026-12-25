@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useBlocker, useRouteContext } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Camera, UsersRound } from "lucide-react";
+import { ArrowLeft, CircleCheck, Info } from "lucide-react";
 import { Button } from "@/ui/button";
 import { Spinner } from "@/ui/spinner";
 import { lost } from "../access/session/Workspace";
 import { clientAction } from "./api";
+import { Profile } from "./Profile";
 import { Directory } from "./find/Directory";
 import { Editor, type Target } from "./save/Editor";
-import { Photo, SavedPhoto, sendPhoto } from "./reference-photo/Photo";
+import { Photo, sendPhoto } from "./reference-photo/Photo";
 import {
 	failureReference,
 	pendingKey,
@@ -36,12 +37,13 @@ export function Clients({
 	const [task, edit] = useState<Task>();
 	const [message, say] = useState("");
 	const [latest, compare] = useState<Person>();
+	const [saved, setSaved] = useState(false);
 	const [busy, wait] = useState(false);
 	const [pending, hold] = useState(() => sessionStorage.getItem(pendingKey));
 	const attempt = useRef<Attempt | null>(null);
 	const working = useRef(false);
 	const dirty = useRef(false);
-	const last = useRef<string | undefined>(undefined);
+	const origin = useRef<{ id?: string; top: number } | null>(null);
 	const title = useRef<HTMLHeadingElement>(null);
 	const feedback = useRef<HTMLDivElement>(null);
 	const changes = useRef<BroadcastChannel | null>(null);
@@ -105,24 +107,41 @@ export function Clients({
 		if (!busy && (pending || (task && message))) feedback.current?.focus();
 	}, [busy, pending, task, message]);
 	useEffect(() => {
+		if (pending || (task && message)) return;
 		if (task || id) {
-			title.current?.focus();
-			last.current = id;
-		} else {
-			const old = last.current;
-			requestAnimationFrame(() => {
-				const row = old
-					? document.querySelector<HTMLElement>('[data-row="' + old + '"]')
-					: null;
-				if (row) {
-					row.tabIndex = -1;
-					row.focus();
-				} else document.querySelector<HTMLElement>(".directory h1")?.focus();
-			});
+			window.scrollTo(0, 0);
+			title.current?.focus({ preventScroll: true });
+			return;
 		}
-	}, [task, id, data?.person.id]);
+		const previous = origin.current;
+		const frame = requestAnimationFrame(() => {
+			const row = previous?.id
+				? document.querySelector<HTMLElement>(
+						'[data-row="' + previous.id + '"]',
+					)
+				: null;
+			if (previous && (row || !previous.id)) {
+				window.scrollTo(0, previous.top);
+				const target =
+					row ??
+					document.querySelector<HTMLElement>(".directory .client-bar button");
+				if (target) {
+					if (row) row.tabIndex = -1;
+					target.focus({ preventScroll: true });
+					target.scrollIntoView({ block: "nearest" });
+				}
+			} else document.querySelector<HTMLElement>(".directory h1")?.focus();
+			origin.current = null;
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [task, id, data?.person.id, pending, detail.isError, message]);
+	function open(value?: string) {
+		say("");
+		select(value);
+	}
 	function begin(t?: Task) {
 		dirty.current = false;
+		setSaved(false);
 		edit(t);
 		compare(undefined);
 		say("");
@@ -171,6 +190,7 @@ export function Clients({
 			if (result.status === "saved") {
 				changes.current?.postMessage("refresh");
 				begin();
+				setSaved(true);
 				say(
 					!next
 						? "Save confirmed. Showing the latest record."
@@ -182,6 +202,7 @@ export function Clients({
 				);
 				working.current = false;
 				if (task?.mode === "archive") {
+					origin.current = null;
 					filter(!task.person.archived);
 					select();
 				} else if (
@@ -190,6 +211,7 @@ export function Clients({
 					!(task?.mode === "edit" && task.target.current)
 				) {
 					// An edit to Meena's shared address must not switch away from Priya.
+					filter(false);
 					select(result.id);
 				}
 				await cache.invalidateQueries({ queryKey: [workspace, "clients"] });
@@ -246,26 +268,14 @@ export function Clients({
 		}
 	}
 	const locked = busy || !!pending;
-	const actions = (p: Person) => (
-		<Button
-			variant="outline"
-			onClick={() =>
-				begin({
-					mode: "edit",
-					target:
-						p.contact && data
-							? { current: p, parent: data.family }
-							: { current: p },
-				})
-			}
-		>
-			{p.contact ? "Edit wearer" : "Edit contact"}
-		</Button>
-	);
 	return (
-		<main className="clients" data-selected={!!id} data-editing={!!task}>
+		<main
+			className="clients"
+			data-view={task ? "task" : id ? "profile" : "directory"}
+		>
 			<div
 				className="client-feedback"
+				data-saved={saved}
 				ref={feedback}
 				tabIndex={-1}
 				aria-live="polite"
@@ -276,7 +286,12 @@ export function Clients({
 						{pending && !attempt.current ? "Checking save…" : "Saving…"}
 					</p>
 				) : (
-					message && <p>{message}</p>
+					message && (
+						<p>
+							{saved ? <CircleCheck aria-hidden /> : <Info aria-hidden />}
+							{message}
+						</p>
+					)
 				)}
 				{pending && !busy && (
 					<div className="client-actions">
@@ -292,34 +307,39 @@ export function Clients({
 					</div>
 				)}
 			</div>
-			<div className="client-grid">
-				<div className="client-list" inert={locked || !!task}>
-					<Directory
-						{...{ workspace, id, archived }}
-						select={(value) => {
-							say("");
-							select(value);
-						}}
-						filter={(value) => {
-							filter(value);
-							select();
-						}}
-						create={() => {
-							filter(false);
-							begin({ mode: "edit", target: {} });
-						}}
-					/>
-				</div>
-				{task ? (
-					<section
-						className="client-sheet"
-						onChangeCapture={() => {
-							dirty.current = true;
-						}}
-						onKeyDown={(event) => {
-							if (event.key === "Escape" && !locked) cancel();
-						}}
-					>
+			{/* Keep the in-memory query and page, never put search text in the URL. */}
+			<div hidden={!!id || !!task} inert={locked}>
+				<Directory
+					{...{ workspace, archived }}
+					select={(value) => {
+						origin.current = { id: value, top: window.scrollY };
+						open(value);
+					}}
+					filter={(value) => {
+						say("");
+						filter(value);
+					}}
+					create={() => {
+						origin.current = { top: window.scrollY };
+						begin({ mode: "edit", target: {} });
+					}}
+				/>
+			</div>
+			{task ? (
+				<section
+					className="client-task"
+					onChangeCapture={() => {
+						dirty.current = true;
+					}}
+					onKeyDown={(event) => {
+						if (event.key === "Escape" && !locked) cancel();
+					}}
+				>
+					<Button variant="ghost" disabled={locked} onClick={cancel}>
+						<ArrowLeft aria-hidden data-icon="inline-start" />
+						{id ? "Back to profile" : "Clients"}
+					</Button>
+					<div className="client-paper">
 						<h1 ref={title} tabIndex={-1}>
 							{task.mode === "edit"
 								? task.target.current
@@ -349,6 +369,7 @@ export function Clients({
 							blockedPhoto || !data ? null : (
 								<Photo
 									person={data.person}
+									contactName={data.family.name}
 									originalVersion={task.person.version}
 									checking={detail.isFetching}
 									error={detail.error}
@@ -367,10 +388,10 @@ export function Clients({
 							<>
 								<p>
 									{task.person.archived
-										? "Return this contact and all linked wearers to the active list."
+										? "Return this contact and all linked wearers to the active list. You can edit their details again."
 										: "Hide this contact and all linked wearers from the active list. Their details and photos are kept. You can restore them from Archived."}
 								</p>
-								<div className="client-actions">
+								<div className="client-actions client-footer">
 									<Button disabled={locked} variant="outline" onClick={cancel}>
 										Cancel
 									</Button>
@@ -400,133 +421,54 @@ export function Clients({
 								</div>
 							</>
 						)}
-					</section>
-				) : id ? (
-					<section className="client-sheet" inert={locked}>
-						<Button
-							variant="ghost"
-							onClick={() => {
-								say("");
-								select();
-							}}
-						>
-							<ArrowLeft aria-hidden />
-							Clients
-						</Button>
-						{detail.isError ? (
-							<p role="alert">
-								Couldn’t open this wearer.{failureReference(detail.error)}{" "}
-								<Button onClick={() => void detail.refetch()}>Retry</Button>
-							</p>
-						) : !data ? (
-							<p>Opening wearer…</p>
-						) : (
-							<>
-								<header>
-									<h1 ref={title} tabIndex={-1}>
-										For {data.person.name}
-									</h1>
-									<p>
-										Contact: {data.family.name} · {data.family.phone}
-									</p>
-									{data.family.archived && <strong>Archived</strong>}
-								</header>
-								<section>
-									<div className="client-bar">
-										<h2>Wearer details</h2>
-										{!data.family.archived &&
-											data.person.contact &&
-											actions(data.person)}
-									</div>
-									{data.person.preferences && (
-										<p>Preferences: {data.person.preferences}</p>
-									)}
-									{data.person.instructions && (
-										<p>Instructions: {data.person.instructions}</p>
-									)}
-									{!data.person.preferences && !data.person.instructions && (
-										<p>No preferences or instructions yet.</p>
-									)}
-								</section>
-								<section>
-									<div className="client-bar">
-										<h2>Contact details</h2>
-										{!data.family.archived && actions(data.family)}
-									</div>
-									<p>
-										{data.family.name} · {data.family.phone}
-									</p>
-									{data.family.email && <p>{data.family.email}</p>}
-									{data.family.address && <p>{data.family.address}</p>}
-									{data.family.whatsapp && (
-										<p>WhatsApp: {data.family.whatsapp}</p>
-									)}
-									{!data.family.archived && (
-										<Button
-											variant="ghost"
-											onClick={() =>
-												begin({ mode: "edit", target: { parent: data.family } })
-											}
-										>
-											Add wearer
-										</Button>
-									)}
-								</section>
-								<section>
-									<div className="client-bar">
-										<h2>Reference photos</h2>
-										{!data.person.minor && !data.family.archived && (
-											<Button
-												variant="outline"
-												onClick={() => {
-													begin({ mode: "photo", person: data.person });
-													void detail.refetch();
-												}}
-											>
-												<Camera aria-hidden />
-												Add photo
-											</Button>
-										)}
-									</div>
-									{data.person.minor ? (
-										<p>Photos are blocked for minors.</p>
-									) : data.photos.length ? (
-										<div className="client-photos">
-											{data.photos.map((key) => (
-												<SavedPhoto
-													key={key}
-													id={key}
-													name={data.person.name}
-												/>
-											))}
-										</div>
-									) : (
-										<p>No reference photos.</p>
-									)}
-								</section>
-								<section>
-									<h2>History</h2>
-									<p>No work recorded for {data.person.name} yet.</p>
-								</section>
-								<Button
-									variant="outline"
-									onClick={() =>
-										begin({ mode: "archive", person: data.family })
-									}
-								>
-									{data.family.archived ? "Restore contact" : "Archive contact"}
-								</Button>
-							</>
-						)}
-					</section>
-				) : (
-					<div className="client-placeholder">
-						<UsersRound aria-hidden />
-						<h2>Select a wearer</h2>
-						<p>Choose a name to see their details and private references.</p>
 					</div>
-				)}
-			</div>
+				</section>
+			) : id ? (
+				<section className="client-profile" inert={locked}>
+					<Button variant="ghost" onClick={() => open()}>
+						<ArrowLeft data-icon="inline-start" aria-hidden />
+						Clients
+					</Button>
+					{detail.isError ? (
+						<div className="client-paper" role="alert">
+							<h1 ref={title} tabIndex={-1}>
+								Couldn’t open this wearer.
+							</h1>
+							<p>
+								Check your connection or choose another name from Clients.
+								{failureReference(detail.error)}
+							</p>
+							<Button onClick={() => void detail.refetch()}>Retry</Button>
+						</div>
+					) : !data ? (
+						<h1 ref={title} tabIndex={-1}>
+							Opening wearer…
+						</h1>
+					) : (
+						<Profile
+							record={data}
+							title={title}
+							select={open}
+							edit={(person) =>
+								begin({
+									mode: "edit",
+									target: person.contact
+										? { current: person, parent: data.family }
+										: { current: person },
+								})
+							}
+							add={() =>
+								begin({ mode: "edit", target: { parent: data.family } })
+							}
+							photo={() => {
+								begin({ mode: "photo", person: data.person });
+								void detail.refetch();
+							}}
+							archive={() => begin({ mode: "archive", person: data.family })}
+						/>
+					)}
+				</section>
+			) : null}
 		</main>
 	);
 }

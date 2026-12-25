@@ -1,6 +1,7 @@
 import { useForm } from "@tanstack/react-form";
 import { useRef, useState } from "react";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/ui/field";
+import { Alert, AlertTitle } from "@/ui/alert";
 import { CheckField } from "@/ui/check-field";
 import { Input } from "@/ui/input";
 import { Button } from "@/ui/button";
@@ -57,14 +58,11 @@ export function Editor({
 				details: value,
 			});
 			if (!parsed.success) {
-				setErrors(
-					Object.fromEntries(
-						parsed.error.issues.map((issue) => [
-							String(issue.path.at(-1)),
-							issue.message,
-						]),
-					),
-				);
+				const issues: Record<string, string> = {};
+				for (const issue of parsed.error.issues) {
+					issues[String(issue.path.at(-1))] ??= issue.message;
+				}
+				setErrors(issues);
 				requestAnimationFrame(() => summary.current?.focus());
 				return;
 			}
@@ -72,97 +70,131 @@ export function Editor({
 			submit(parsed.data);
 		},
 	});
+	function control(k: keyof typeof labels) {
+		return (
+			<form.Field key={k} name={k}>
+				{(field) => {
+					const props = {
+						id: "client-" + k,
+						value: field.state.value,
+						"aria-invalid": !!errors[k],
+						"aria-describedby": errors[k] ? "error-" + k : undefined,
+						onChange: (
+							e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+						) => field.handleChange(e.target.value),
+					};
+					return (
+						<Field data-invalid={!!errors[k]}>
+							<FieldLabel htmlFor={props.id}>
+								{labels[k]}
+								{k === "name" || k === "phone" ? " (required)" : ""}
+							</FieldLabel>
+							{["address", "preferences", "instructions"].includes(k) ? (
+								<textarea {...props} rows={2} />
+							) : (
+								<Input
+									{...props}
+									type={
+										k === "email"
+											? "email"
+											: k === "phone" || k === "whatsapp"
+												? "tel"
+												: "text"
+									}
+								/>
+							)}
+							{errors[k] && (
+								<FieldError id={"error-" + k}>{errors[k]}</FieldError>
+							)}
+							{latest && current && (
+								<p className="client-context">Saved: {latest[k] || "—"}</p>
+							)}
+						</Field>
+					);
+				}}
+			</form.Field>
+		);
+	}
 	return (
 		<form
+			className="client-editor"
 			noValidate
 			onSubmit={(e) => {
 				e.preventDefault();
 				void form.handleSubmit();
 			}}
 		>
-			{parent && (
-				<p>
-					Contact: <strong>{parent.name}</strong>
+			{parent ? (
+				<p className="client-context">
+					Contact: <strong>{parent.name}</strong> · {parent.phone}
 				</p>
-			)}
-			{current && !parent && (
-				<p>
-					Phone and address apply to everyone under this contact. Notes and
-					minor status apply only to {current.name}.
+			) : (
+				<p className="client-hint">
+					{current
+						? "Contact details are shared with all linked wearers."
+						: "Start with the contact. You can add other wearers after saving."}
 				</p>
 			)}
 			{latest && (
-				<div role="alert">
-					<strong>Changed elsewhere. Compare before saving.</strong>
+				<Alert>
+					<AlertTitle>Changed elsewhere. Compare before saving.</AlertTitle>
 					{!current && (
 						<p>
 							Current contact: {latest.name} · {latest.phone}
 						</p>
 					)}
-				</div>
+				</Alert>
 			)}
 			{Object.keys(errors).length > 0 && (
-				<div role="alert" tabIndex={-1} ref={summary}>
+				<Alert variant="destructive" tabIndex={-1} ref={summary}>
 					Check these details:
 					{Object.entries(errors).map(([key, message]) => (
-						<a className="block underline" key={key} href={"#client-" + key}>
-							{message}
+						<a
+							className="flex min-h-target items-center underline"
+							key={key}
+							href={"#client-" + key}
+							onClick={(event) => {
+								event.preventDefault();
+								document.getElementById("client-" + key)?.focus();
+							}}
+						>
+							{labels[key as keyof typeof labels]}: {message}
 						</a>
 					))}
-				</div>
+				</Alert>
 			)}
 			<fieldset disabled={locked}>
+				<legend>{parent ? "Wearer details" : "Contact details"}</legend>
 				<FieldGroup>
-					{(Object.keys(labels) as (keyof typeof labels)[])
-						.filter(
-							(k) =>
-								!parent || ["name", "preferences", "instructions"].includes(k),
-						)
-						.map((k) => (
-							<form.Field key={k} name={k}>
-								{(field) => {
-									const props = {
-										id: "client-" + k,
-										value: field.state.value,
-										"aria-invalid": !!errors[k],
-										"aria-describedby": errors[k] ? "error-" + k : undefined,
-										onChange: (
-											e: React.ChangeEvent<
-												HTMLInputElement | HTMLTextAreaElement
-											>,
-										) => field.handleChange(e.target.value),
-									};
-									return (
-										<Field data-invalid={!!errors[k]}>
-											<FieldLabel htmlFor={props.id}>
-												{labels[k]}
-												{k === "name" || k === "phone" ? " (required)" : ""}
-											</FieldLabel>
-											{["address", "preferences", "instructions"].includes(
-												k,
-											) ? (
-												<textarea {...props} rows={2} />
-											) : (
-												<Input
-													{...props}
-													type={
-														k === "email"
-															? "email"
-															: k === "phone" || k === "whatsapp"
-																? "tel"
-																: "text"
-													}
-												/>
-											)}
-											{errors[k] && (
-												<FieldError id={"error-" + k}>{errors[k]}</FieldError>
-											)}
-											{latest && current && <p>Saved: {latest[k] || "—"}</p>}
-										</Field>
-									);
-								}}
-							</form.Field>
-						))}
+					{parent ? (
+						control("name")
+					) : (
+						<>
+							<div className="client-pair">
+								{control("name")}
+								{control("phone")}
+							</div>
+							<div className="client-pair">
+								{control("email")}
+								{control("whatsapp")}
+							</div>
+							{control("address")}
+						</>
+					)}
+				</FieldGroup>
+			</fieldset>
+			<fieldset disabled={locked}>
+				<legend>Wearer notes</legend>
+				<p className="client-hint">
+					{current
+						? "Only for " + current.name + "."
+						: parent
+							? "Only for this wearer."
+							: "These details belong to the contact, not to other wearers."}
+				</p>
+				<FieldGroup>
+					{control("preferences")}
+					{control("instructions")}
 					<form.Field name="minor">
 						{(f) => (
 							<CheckField
@@ -174,16 +206,20 @@ export function Editor({
 						)}
 					</form.Field>
 					{latest && current && (
-						<p>Saved minor status: {latest.minor ? "Yes" : "No"}</p>
+						<p className="client-context">
+							Saved minor status: {latest.minor ? "Yes" : "No"}
+						</p>
 					)}
 				</FieldGroup>
 			</fieldset>
-			<form.Subscribe selector={(s) => s.isDirty}>
-				{(dirty) => (
-					<p role="status">{dirty && !locked ? "Unsaved changes" : ""}</p>
-				)}
-			</form.Subscribe>
-			<div className="client-actions">
+			<div className="client-actions client-footer">
+				<form.Subscribe selector={(s) => s.isDirty}>
+					{(dirty) => (
+						<p role="status" className="client-hint">
+							{dirty && !locked ? "Unsaved changes" : ""}
+						</p>
+					)}
+				</form.Subscribe>
 				<Button type="submit" disabled={locked}>
 					{latest
 						? "Confirm new changes"

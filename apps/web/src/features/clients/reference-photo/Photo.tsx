@@ -2,6 +2,7 @@ import { photoReply } from "./response";
 import { failureReference } from "../model";
 import { lost } from "../../access/session/Workspace";
 import { useState, useEffect, useRef } from "react";
+import { LockKeyhole } from "lucide-react";
 import { CheckField } from "@/ui/check-field";
 import { Button } from "@/ui/button";
 import type { Person, Result } from "../model";
@@ -33,6 +34,7 @@ export async function sendPhoto(
 }
 export function Photo({
 	person,
+	contactName,
 	originalVersion,
 	checking,
 	error: readError,
@@ -42,6 +44,7 @@ export function Photo({
 	cancel,
 }: {
 	person: Person;
+	contactName: string;
 	originalVersion: number;
 	checking: boolean;
 	error: Error | null;
@@ -65,7 +68,12 @@ export function Photo({
 		return () => URL.revokeObjectURL(url);
 	}, [file]);
 	return (
-		<fieldset disabled={locked}>
+		<fieldset className="client-capture" disabled={locked}>
+			{person.contact && <p className="client-hint">Contact: {contactName}</p>}
+			<p className="client-context">
+				<LockKeyhole aria-hidden />
+				Private reference only. This does not give permission to share.
+			</p>
 			{readError && (
 				<p role="alert">
 					Couldn’t check photo eligibility.{failureReference(readError)}{" "}
@@ -91,13 +99,14 @@ export function Photo({
 			>
 				I have permission to take and keep this photo of {person.name}.
 			</CheckField>
-			<p>Private reference only. This does not give permission to share.</p>
+
 			{allowed && !readError && (
 				<>
-					<label>
+					<label className="client-picker">
 						Choose or take a photo
 						<input
 							className="block w-full min-h-target"
+							aria-describedby="photo-limits"
 							type="file"
 							disabled={checking || locked}
 							accept="image/jpeg,image/png,image/webp"
@@ -117,14 +126,21 @@ export function Photo({
 							}}
 						/>
 					</label>
-					<p>JPEG, PNG or WebP · up to 10 MiB and 25 megapixels · one frame</p>
+					<p className="client-hint" id="photo-limits">
+						One single-frame JPEG, PNG or WebP, up to 10 MiB and 25 megapixels.
+					</p>
 				</>
 			)}
 			{issue && <p role="alert">{issue}</p>}
 			{preview && file && !readError && (
-				<img src={preview} alt="Unsaved reference preview" />
+				<figure>
+					<img src={preview} alt="Unsaved reference preview" />
+					<figcaption className="client-hint">
+						Preview only · Not saved yet
+					</figcaption>
+				</figure>
 			)}
-			<div className="client-actions">
+			<div className="client-actions client-footer">
 				{file && (
 					<Button
 						disabled={locked || !allowed || checking || !!readError}

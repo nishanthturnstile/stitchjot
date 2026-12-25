@@ -143,6 +143,13 @@ export async function clients(c: Context, q: RequestData): Promise<Result> {
 		if (!p) return { status: "missing" };
 		const family = p.contact ? await person(c, p.contact) : p;
 		if (!family) return { status: "missing" };
+		// Siblings share a contact, not necessarily a unique phone number.
+		const members = (
+			await tx.query<Pick<Person, "id" | "name">>(
+				"select id,name from person where workspace=$1 and (id=$2 or contact=$2) order by root desc,lower(name),id",
+				[workspace, family.id],
+			)
+		).rows;
 		const photos = p.minor
 			? []
 			: (
@@ -151,7 +158,7 @@ export async function clients(c: Context, q: RequestData): Promise<Result> {
 						[workspace, q.id],
 					)
 				).rows.map((r) => r.id);
-		return { status: "opened", record: { person: p, family, photos } };
+		return { status: "opened", record: { person: p, family, members, photos } };
 	}
 	const previous = await receipt(c, q);
 	if (previous) return previous;

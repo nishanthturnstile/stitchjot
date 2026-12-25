@@ -25,6 +25,13 @@ async function family(page: Page) {
 	await expect(
 		page.getByText("Check these details:", { exact: false }),
 	).toBeFocused();
+	const firstError = page.getByRole("link", { name: "Name: Enter a name." });
+	await expect(firstError).toBeVisible();
+	expect(
+		await firstError.evaluate((link) => link.clientHeight),
+	).toBeGreaterThanOrEqual(48);
+	await firstError.click();
+	await expect(page.getByLabel("Name (required)")).toBeFocused();
 	await page.getByLabel("Name (required)").fill("Meena");
 	await page.getByLabel("Phone (required)").fill("555 4321");
 	await page.getByLabel("Preferences").fill("Meena only");
@@ -145,6 +152,7 @@ test("C09–15: private photo, denied reads and lost acknowledgement", async ({
 		(await (await post({ ...cmd, id: crypto.randomUUID() })).json()).status,
 	).toBe("blocked");
 	await click(page, "Add photo");
+	await expect(page.getByText("Contact: Meena", { exact: true })).toBeVisible();
 	await expect(page.locator('input[type="file"]')).toHaveCount(0);
 	await page.getByRole("checkbox").click();
 	await page
@@ -570,4 +578,92 @@ test("C28 browse whole families a page at a time, reset search and filter", asyn
 	await expect(page.getByRole("button", { name: "Previous" })).toHaveCount(0);
 	await click(page, "Archived");
 	await expect(page.getByRole("option")).toHaveCount(0);
+});
+
+test("C29: the directory, wearer and task each own the screen; return keeps the search", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1513, height: 900 });
+	await register(page);
+	await expect(page.getByText("No clients yet.")).toBeVisible();
+	await family(page);
+	await click(page, "Clients");
+	const search = page.getByRole("combobox");
+	await search.fill("not a match");
+	await expect(page.getByText("No matching clients.")).toBeVisible();
+	await click(page, "Clear search");
+	await expect(search).toHaveValue("");
+	await search.fill("4321");
+	const priya = page.getByRole("option", { name: /Priya/ });
+	await expect(priya).toBeVisible();
+	await expect(page.getByText("Select a wearer")).toHaveCount(0);
+	expect(
+		await priya.evaluate(
+			(row) => row.clientWidth / row.closest("main")!.clientWidth,
+		),
+	).toBeGreaterThan(0.95);
+	await priya.click();
+	await expect(page.getByRole("heading", { name: "For Priya" })).toBeFocused();
+	await expect(search).not.toBeVisible();
+	await click(page, "Meena");
+	await expect(page.getByText(/Meena only/)).toBeVisible();
+	await click(page, "Priya");
+	await expect(page.getByRole("heading", { name: "For Priya" })).toBeFocused();
+	await expect(page.getByText(/Meena only/)).toHaveCount(0);
+	await click(page, "Edit wearer");
+	await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+	await expect(search).not.toBeVisible();
+	await page.getByLabel("Name (required)").fill("Draft");
+	page.once("dialog", (d) => d.dismiss());
+	await click(page, "Back to profile");
+	await expect(page.getByLabel("Name (required)")).toHaveValue("Draft");
+	page.once("dialog", (d) => d.accept());
+	await page.keyboard.press("Escape");
+	await expect(page.getByRole("heading", { name: "For Priya" })).toBeFocused();
+	await click(page, "Clients");
+	await expect(search).toHaveValue("4321");
+	await expect(priya).toBeFocused();
+	await priya.press("Enter");
+	await expect(page.getByRole("heading", { name: "For Priya" })).toBeFocused();
+	await page.goBack();
+	await expect(priya).toBeFocused();
+	await expect(search).toHaveValue("4321");
+});
+
+test("C30: long names and large text fit the directory, profile and actions", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 320, height: 710 });
+	await register(page);
+	await click(page, "New client");
+	await expect(page.getByRole("navigation")).not.toBeVisible();
+	const name = "A".repeat(100);
+	await page.getByLabel("Name (required)").fill(name);
+	await page.getByLabel("Phone (required)").fill("+123456789012345");
+	await page.addStyleTag({ content: "html{font-size:200%}" });
+	const fits = async () => {
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+		).toBe(320);
+	};
+	await fits();
+	await click(page, "Save contact");
+	await expect(
+		page.getByRole("heading", { name: "For " + name }),
+	).toBeVisible();
+	await fits();
+	for (const action of [
+		"Edit contact",
+		"Add wearer",
+		"Add photo",
+		"Archive contact",
+	]) {
+		await click(page, action);
+		await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+		await fits();
+		await click(page, "Cancel");
+	}
+	await click(page, "Clients");
+	await expect(page.getByRole("option")).toBeVisible();
+	await fits();
 });

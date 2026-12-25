@@ -1,7 +1,19 @@
 import { Combobox } from "@base-ui/react/combobox";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { ChevronRight, Plus, Search } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Toggle } from "@base-ui/react/toggle";
+import { ToggleGroup } from "@base-ui/react/toggle-group";
+import { Monogram } from "../Monogram";
+import { Spinner } from "@/ui/spinner";
+import {
+	Archive,
+	ChevronRight,
+	Plus,
+	Search,
+	SearchX,
+	UsersRound,
+	X,
+} from "lucide-react";
 import { Input } from "@/ui/input";
 import { Button } from "@/ui/button";
 import { clientAction } from "../api";
@@ -10,19 +22,18 @@ import { failureReference } from "../model";
 import { lost } from "../../access/session/Workspace";
 export function Directory({
 	workspace,
-	id,
 	select,
 	create,
 	archived,
 	filter,
 }: {
 	workspace: string;
-	id: string | undefined;
 	select: (id: string) => void;
 	create: () => void;
 	archived: boolean;
 	filter: (v: boolean) => void;
 }) {
+	const searchBox = useRef<HTMLInputElement>(null);
 	const [input, set] = useState("");
 	const [term, search] = useState("");
 	const [position, setPosition] = useState({
@@ -36,7 +47,7 @@ export function Directory({
 			: 0;
 	function go(next: number) {
 		setPosition({ term, archived, page: next });
-		document.querySelector<HTMLInputElement>(".client-search input")?.focus();
+		searchBox.current?.focus();
 	}
 	useEffect(() => {
 		const t = setTimeout(() => search(input), 180);
@@ -60,12 +71,28 @@ export function Directory({
 	});
 	const loading = query.isPending || input !== term;
 	const rows = loading ? [] : (query.data?.rows ?? []);
+	const contacts = rows.filter((row) => !row.contact).length;
+	const empty = term
+		? "No matching clients."
+		: archived
+			? "No archived clients."
+			: "No clients yet.";
+	const EmptyIcon = term ? SearchX : archived ? Archive : UsersRound;
 	return (
 		<section className="directory" aria-label="Find a client">
 			<div className="client-bar">
-				<h1 tabIndex={-1}>Clients</h1>
+				<div>
+					<h1 tabIndex={-1}>Clients</h1>
+					{rows.length > 0 && (
+						<p className="client-hint" aria-live="polite">
+							{contacts} {contacts === 1 ? "contact" : "contacts"} ·{" "}
+							{rows.length} {rows.length === 1 ? "wearer" : "wearers"}
+							{page || query.data?.more ? " on this page" : ""}
+						</p>
+					)}
+				</div>
 				<Button onClick={create}>
-					<Plus aria-hidden />
+					<Plus data-icon="inline-start" aria-hidden />
 					New client
 				</Button>
 			</div>
@@ -86,73 +113,124 @@ export function Directory({
 					if (r) select(r.id);
 				}}
 			>
-				<Combobox.Label>Search name or phone</Combobox.Label>
-				<div className="client-search">
-					<Search aria-hidden />
-					<Combobox.Input
-						maxLength={100}
-						autoComplete="off"
-						render={<Input />}
-					/>
+				<div className="client-tools">
+					<div className="client-search">
+						<Search aria-hidden />
+						<Combobox.Input
+							ref={searchBox}
+							aria-label="Search name or phone"
+							placeholder="Search by name or phone"
+							maxLength={100}
+							autoComplete="off"
+							render={<Input />}
+						/>
+						{input && (
+							<Button
+								aria-label="Clear search"
+								title="Clear search"
+								size="icon"
+								variant="ghost"
+								onClick={() => {
+									set("");
+									setPosition({ term: "", archived, page: 0 });
+									searchBox.current?.focus();
+								}}
+							>
+								<X aria-hidden />
+							</Button>
+						)}
+					</div>
+					<ToggleGroup
+						className="client-filters"
+						aria-label="Show clients"
+						value={[archived ? "Archived" : "Active"]}
+						onValueChange={([next]) => {
+							if (!next) return;
+							const showArchived = next === "Archived";
+							setPosition({ term, archived: showArchived, page: 0 });
+							filter(showArchived);
+						}}
+					>
+						{["Active", "Archived"].map((label) => (
+							<Toggle
+								key={label}
+								value={label}
+								render={<Button variant="ghost" />}
+							>
+								{label}
+							</Toggle>
+						))}
+					</ToggleGroup>
 				</div>
-				<div className="client-actions" role="group" aria-label="Show clients">
-					{["Active", "Archived"].map((label, i) => (
-						<Button
-							key={label}
-							variant={archived === !!i ? "secondary" : "ghost"}
-							aria-pressed={archived === !!i}
-							onClick={() => {
-								setPosition({ term, archived: !!i, page: 0 });
-								filter(!!i);
-							}}
-						>
-							{label}
-						</Button>
-					))}
-				</div>
-				<Combobox.Status>
-					{loading
-						? "Searching…"
-						: query.isError
-							? "Couldn’t load clients." + failureReference(query.error)
-							: rows.length
-								? ""
-								: term
-									? "No matching clients."
+				<Combobox.Status className="client-empty">
+					{loading ? (
+						<>
+							<Spinner />
+							Searching…
+						</>
+					) : query.isError ? (
+						<>Couldn’t load clients.{failureReference(query.error)}</>
+					) : rows.length ? null : (
+						<>
+							<EmptyIcon aria-hidden />
+							<strong>{empty}</strong>
+							<span>
+								{term
+									? "Try a shorter name or part of a phone number."
 									: archived
-										? "No archived clients."
-										: "No clients yet. Add your first contact."}
+										? "Contacts you archive will appear here with their wearers."
+										: "Start with a name and phone number. You can add other wearers later."}
+							</span>
+						</>
+					)}
 				</Combobox.Status>
-				{query.isError && (
+				{!loading && query.isError && (
 					<Button variant="outline" onClick={() => void query.refetch()}>
 						Retry search
 					</Button>
 				)}
-				<Combobox.List aria-label="Wearers">
-					{(r: Summary, i: number) => (
-						<Combobox.Item
-							key={r.id}
-							value={r}
-							index={i}
-							data-contact={!r.contact}
-							data-current={id === r.id}
-							data-row={r.id}
-						>
-							<span>
-								<strong>{r.name}</strong>
-								<small>
+				<div className="client-ledger" hidden={!rows.length}>
+					<div className="client-columns" aria-hidden>
+						<span>Name</span>
+						<span>Relationship</span>
+						<span>Phone</span>
+					</div>
+					<Combobox.List aria-label="Wearers">
+						{(r: Summary, i: number) => (
+							<Combobox.Item
+								key={r.id}
+								value={r}
+								index={i}
+								data-contact={!r.contact}
+								data-row={r.id}
+								onKeyDown={(event) => {
+									if (event.key === "Enter" || event.key === " ") {
+										event.preventDefault();
+										select(r.id);
+									}
+									if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+										event.preventDefault();
+										searchBox.current?.focus();
+									}
+								}}
+							>
+								<span className="client-name">
+									<Monogram name={r.name} />
+									<strong>{r.name}</strong>
+								</span>
+								<span className="client-role">
 									{r.contact
 										? "Wearer · Contact: " + r.family
 										: "Contact and wearer"}
-								</small>
-							</span>
-							<span className="phone-end">
-								•••• {r.phone.replace(/\D/g, "").slice(-4)}
-							</span>
-							<ChevronRight aria-hidden />
-						</Combobox.Item>
-					)}
-				</Combobox.List>
+								</span>
+								<span className="phone-end">
+									•••• {r.phone.replace(/\D/g, "").slice(-4)}
+								</span>
+								<ChevronRight aria-hidden />
+							</Combobox.Item>
+						)}
+					</Combobox.List>
+				</div>
 			</Combobox.Root>
 			{(page > 0 || query.data?.more) && (
 				<div className="client-actions" role="group" aria-label="Client pages">
