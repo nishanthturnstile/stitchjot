@@ -5,6 +5,9 @@ umask 077
 unset COMPOSE_FILE COMPOSE_PROFILES ARCHIVE_DIR RESTORE_SET BACKUP_RECIPIENT RESTORE_IDENTITY
 export COMPOSE_PROJECT_NAME="sjrehearse-$(node -p 'crypto.randomUUID()')"
 root=$(mktemp -d "$HOME/.sj-rehearse.XXXXXXXX")
+browser_check="$PWD/apps/web/tests/reopen-restore.mjs"
+export APP_PORT=$(node -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+export APP_ORIGIN="http://localhost:$APP_PORT"
 source_project=$COMPOSE_PROJECT_NAME
 target_project="$source_project-target"
 cleanup() {
@@ -27,7 +30,7 @@ sql() { docker compose exec -T db psql -X -U postgres -d stitch -Atq -v ON_ERROR
 job() { docker compose run --no-deps --rm -T "$@"; }
 refuse() { if "$@"; then echo 'Expected a refusal' >&2; exit 1; fi; }
 docker compose build migrate app backup
-docker compose up -d --wait db
+docker compose up -d --wait db media
 # Run precisely the first two journal entries inside this throwaway container.
 job migrate node --input-type=module <<'JS'
 import fs from "node:fs";
@@ -56,10 +59,30 @@ snapshot() {
  sql -c 'select md5(string_agg(w::text || o::text || u::text, $$;$$ order by w.id)) from workspace w join owner o on o.workspace=w.id join "user" u on u.id=o.actor'
 }
 before=$(sql -c "select md5(string_agg(id::text||coalesce(unit,'')||version::text,';' order by id)) from workspace")
+# Exercise a populated v4 upgrade, preserving the old receipt format.
+job migrate node --input-type=module <<'JS'
+import fs from "node:fs";
+import pg from "pg";
+import {connection} from "./src/server/config.ts";
+import {migrate} from "drizzle-orm/node-postgres/migrator";
+import {drizzle} from "drizzle-orm/node-postgres";
+const path="drizzle/meta/_journal.json", journal=JSON.parse(fs.readFileSync(path));
+journal.entries=journal.entries.slice(0,4);
+fs.writeFileSync(path,JSON.stringify(journal));
+const db=new pg.Client(connection("stitch_migrate"));
+await db.connect();
+try { await migrate(drizzle(db),{migrationsFolder:"drizzle"}) } finally { await db.end() }
+JS
+test "$(sql -c 'select version from foundation_version')" = 4
 job migrate
+test "$(sql -c 'select version from foundation_version')" = 5
 test "$before" = "$(sql -c "select md5(string_agg(id::text||coalesce(unit,'')||version::text,';' order by id)) from workspace")"
 job provision-ops
 job provision-ops checks-only
+docker compose up -d --no-deps app
+curl -fsS --retry 12 --retry-all-errors --retry-delay 1 "$APP_ORIGIN/health/ready" >/dev/null
+node "$browser_check" source "$root/$source_project"
+docker compose stop app
 expected=$(snapshot)
 sql <<'SQL'
 INSERT INTO session(id,user_id,token,expires_at,updated_at) SELECT gen_random_uuid(),actor,gen_random_uuid(),now()+interval '1 day',now() FROM owner;
@@ -78,9 +101,58 @@ sql -c 'create policy ops_read on receipt for select to stitch_backup,stitch_res
 refuse job backup
 sql -c 'drop policy fewer on receipt'
 test -z "$(find .secrets/archives -mindepth 1 -print -quit)"
-job backup
+# Exercise the actual runtime codecs and leave an unrelated uncommitted
+# object in the source. Listing this bucket instead of using SQL would leak it.
+photo=$(job app bun --eval '
+import sharp from "sharp";
+import {sanitise} from "./src/server/media/images.ts";
+import {upload} from "./src/server/media/objects.ts";
+const input=await sharp({create:{width:2400,height:1200,channels:3,background:"navy"}})
+ .withExif({IFD3:{GPSLatitudeRef:"N",GPSLatitude:"1/1 2/1 3/1"}}).withMetadata({orientation:6}).jpeg().toBuffer();
+if(!(await sharp(input).metadata()).exif)throw Error("Missing EXIF fixture");
+const image=await sanitise(input,"image/jpeg");
+if(!image||image.width!==1024||image.height!==2048)throw Error("Orientation failed");
+const object=crypto.randomUUID(),later=crypto.randomUUID();
+for(const key of [object,later,crypto.randomUUID()])await upload({...image,object:key},image.data);
+console.log(object,image.bytes,image.checksum,later)')
+read -r key bytes checksum later <<<"$photo"
+sql -v key="$key" -v bytes="$bytes" -v checksum="$checksum" <<'SQL'
+SELECT actor,workspace,gen_random_uuid() AS contact,gen_random_uuid() AS wearer,gen_random_uuid() AS photo FROM owner WHERE actor<>'second' \gset
+INSERT INTO person(workspace,id,contact,root,name,phone,digits,address,email,whatsapp,preferences,instructions,minor)
+VALUES (:'workspace',:'contact',null,true,'Meena','555 4321','5554321','','','','','','f'),
+(:'workspace',:'wearer',:'contact',false,'Priya','','','','','','','','f');
+INSERT INTO photo_consent(workspace,id,subject,actor,capture,revision) VALUES (:'workspace',:'photo',:'wearer',:'actor',true,1);
+INSERT INTO attachment(workspace,id,subject,object,bytes,checksum,mime,width,height)
+VALUES (:'workspace',:'photo',:'wearer',:'key',:'bytes',:'checksum','image/webp',1024,2048);
+SQL
+sql -c "update attachment set bytes=bytes+1"
+refuse job backup
+sql -c "update attachment set bytes=bytes-1"
+# Pause only this disposable job between the dump and manifest. A new
+# attachment committed then must appear in neither member of the pair.
+sed '/^\\setenv EXPECTED_COUNTS/r /dev/stdin' ops/archive.sh > "$root/paused.sh" <<'PAUSE'
+\! touch /archives/snapshot; timeout 30 bash -c 'until test -f /archives/resume; do sleep .1; done'
+PAUSE
+job -v "$root/paused.sh:/archive.sh:ro" backup &
+copy=$!
+for i in {1..200}; do test ! -f .secrets/archives/snapshot || break; sleep .1; done
+test -f .secrets/archives/snapshot
+sql -v later="$later" <<'SQL'
+BEGIN;
+SELECT gen_random_uuid() AS new_id \gset
+INSERT INTO photo_consent(workspace,id,subject,actor,capture,revision)
+ SELECT workspace,:'new_id',subject,actor,capture,revision FROM photo_consent;
+INSERT INTO attachment(workspace,id,subject,object,bytes,checksum,mime,width,height)
+ SELECT workspace,:'new_id',subject,:'later',bytes,checksum,mime,width,height FROM attachment;
+COMMIT;
+SQL
+touch .secrets/archives/resume
+wait "$copy"
+test "$(sql -c 'select count(*) from attachment')" = 2
 export RESTORE_SET=$(find "$PWD/.secrets/archives" -name 'studio-*' -type d)
 test -s "$RESTORE_SET/studio.age"
+test -s "$RESTORE_SET/manifest.age"
+test "$(find "$RESTORE_SET/objects" -type f | wc -l | tr -d ' ')" = 1
 test "$(sql -c 'select count(password) from account')" = 1
 sql -c "select json_build_object('actor',actor,'workspace',workspace,'email','owner@example.test','approval',gen_random_uuid(),'independentlyVerified',true) from owner where actor<>'second'" >.secrets/request
 node -e 'const r=JSON.parse(require("fs").readFileSync(".secrets/request"));r.workspace=crypto.randomUUID();console.log(JSON.stringify(r))' >.secrets/wrong
@@ -94,23 +166,31 @@ test "$(sql -c 'select count(*) from recovery_code where revoked is not null')" 
 test "$(sql -c "select has_table_privilege('stitch_assist','workspace','SELECT') or has_table_privilege('stitch_backup','account','SELECT')")" = f
 export COMPOSE_PROJECT_NAME=$target_project
 cd "$root/$target_project"
-docker compose build migrate restore
-docker compose up -d --wait db
+docker compose build migrate restore app
+docker compose up -d --wait db media
 job migrate
 job provision-ops
 job -e ISOLATED_TARGET=empty-rehearsal enable-restore
 docker run --rm --entrypoint age-keygen "$target_project-restore" >"$root/wrong" 2>/dev/null
 export RESTORE_IDENTITY="$root/key"
 RESTORE_IDENTITY="$root/wrong" refuse job restore
+cp -R "$RESTORE_SET" "$root/incomplete"
+mv "$root/incomplete/objects/$key.age" "$root/removed.age"
+RESTORE_SET="$root/incomplete" refuse job restore
+cp -R "$RESTORE_SET" "$root/corrupt-photo"
+printf x >>"$root/corrupt-photo/objects/$key.age"
+(cd "$root/corrupt-photo"; shasum -a 256 studio.age counts.age manifest.age objects/*.age > SHA256SUMS)
+RESTORE_SET="$root/corrupt-photo" refuse job restore
+test "$(sql -c 'select count(*) from attachment')" = 0
 cp -R "$RESTORE_SET" "$root/damaged"
 printf x >>"$root/damaged/studio.age"
 RESTORE_SET="$root/damaged" refuse job restore
-(cd "$root/damaged"; shasum -a 256 studio.age counts.age > SHA256SUMS)
+(cd "$root/damaged"; shasum -a 256 studio.age counts.age manifest.age objects/*.age > SHA256SUMS)
 RESTORE_SET="$root/damaged" refuse job restore
 test "$(sql -c 'select count(*) from owner')" = 0
 cp -R "$RESTORE_SET" "$root/mismatch"
-printf '0,0,0,0,0\n' | docker run --rm -i --entrypoint age "$source_project-backup" -r "$(cat "$root/$source_project/.secrets/ops/recipient")" > "$root/mismatch/counts.age"
-(cd "$root/mismatch"; shasum -a 256 studio.age counts.age > SHA256SUMS)
+printf '0,0,0,0,0,0,0,0\n' | docker run --rm -i --entrypoint age "$source_project-backup" -r "$(cat "$root/$source_project/.secrets/ops/recipient")" > "$root/mismatch/counts.age"
+(cd "$root/mismatch"; shasum -a 256 studio.age counts.age manifest.age objects/*.age > SHA256SUMS)
 RESTORE_SET="$root/mismatch" refuse job restore
 test "$(sql -c 'select count(*) from owner')" = 0
 # Hold the actual restore lock until both jobs are queued. Identical dumps
@@ -143,6 +223,14 @@ wait "$barrier"
 test "$wins" = 1
 refuse job restore
 test "$expected" = "$(snapshot)"
+test "$(sql -c "select count(*) from attachment a join person p on p.id=a.subject join person f on f.id=p.contact join photo_consent c on c.id=a.id where p.name='Priya' and f.name='Meena' and c.capture and not c.sharing and a.object='$key'")" = 1
+job -e OBJECT="$key" -e SIZE="$bytes" -e CHECKSUM="$checksum" app bun --eval '
+import sharp from "sharp";
+import {download} from "./src/server/media/objects.ts";
+const data=await download({object:process.env.OBJECT,bytes:Number(process.env.SIZE),checksum:process.env.CHECKSUM});
+const m=await sharp(data).metadata();
+if(m.width!==1024||m.height!==2048||m.exif||m.xmp||m.iptc||m.orientation)throw Error("Restored metadata or geometry");
+console.log("Restored private WebP: checksum, dimensions and metadata passed")'
 test "$(sql -c 'select count(*) from receipt')" = 1
 test "$(sql -c 'select count(*) from account')" = 2
 test "$(sql -c 'select (select count(password) from account)+(select count(*) from session)+(select count(*) from recovery_code)+(select count(*) from verification)')" = 0
@@ -155,4 +243,11 @@ SELECT count(*)=1 AND bool_and(NOT onboarded AND unit IS NULL) FROM workspace;
 ROLLBACK;
 SQL
 )" = t
+unset RESTORE_IDENTITY RESTORE_SET
+sql -c 'BEGIN; ALTER ROLE stitch_restore NOLOGIN; ALTER ROLE stitch_app LOGIN; COMMIT'
+sql -c "select json_build_object('actor',actor,'workspace',workspace,'email','owner@example.test','approval',gen_random_uuid(),'independentlyVerified',true) from owner where actor<>'second'" >.secrets/request
+node ops/assist.mjs .secrets/reopen <.secrets/request
+docker compose up -d --no-deps app
+curl -fsS --retry 12 --retry-all-errors --retry-delay 1 "$APP_ORIGIN/health/ready" >/dev/null
+node "$browser_check" target "$root/$source_project"
 echo 'R10–R13, R21–R22: upgrade, scoped assistance, backup integrity and concurrent restore checks passed'

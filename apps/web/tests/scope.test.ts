@@ -25,7 +25,7 @@ test("scoped transactions, lost reply, forged scope, rollback and concurrent sav
 					"select count(*)::int as n from drizzle.__drizzle_migrations",
 				)
 			).rows[0].n,
-		).toBe(4);
+		).toBe(5);
 		expect((await admin.query("select 1 from owner")).rowCount).toBe(0);
 		for (const id of [a, b]) {
 			await admin.query(
@@ -342,5 +342,236 @@ test("R05 concurrent attempts share a trusted source even with forged forwarding
 		if (previous === undefined) delete process.env.TRUST_PROXY;
 		else process.env.TRUST_PROXY = previous;
 		await pool.end();
+	}
+});
+
+import sharp from "sharp";
+import {
+	clients,
+	run,
+	type Identity,
+} from "../src/features/clients/store.server";
+import {
+	blank,
+	type RequestData,
+	type Photo,
+} from "../src/features/clients/model";
+import {
+	attach,
+	cleanup,
+	fence,
+	readable,
+} from "../src/features/clients/reference-photo/photo.server";
+import { digest } from "../src/server/media/images";
+test("C03–16: command replay, session scope, fenced uploads and one visible photo", async () => {
+	const admin = new pg.Client(connection("stitch_migrate"));
+	const pool = new pg.Pool({ ...connection(), max: 2 });
+	const uuid = () => crypto.randomUUID();
+	const a = { actor: uuid(), session: uuid() },
+		b = { actor: uuid(), session: uuid() };
+	const act = (user: Identity, q: RequestData) =>
+		run(pool, user, true, (c) => clients(c, q));
+	try {
+		await admin.connect();
+		for (const { actor, session } of [a, b]) {
+			await admin.query(
+				"insert into \"user\"(id,name,email) values($1,'Test',$2)",
+				[actor, actor + "@example.test"],
+			);
+			await admin.query(
+				"insert into workspace(id,studio,tailor,onboarded,unit) values($1,'Test','Test',true,'cm')",
+				[actor],
+			);
+			await admin.query("insert into owner(actor,workspace) values($1,$2)", [
+				actor,
+				actor,
+			]);
+			await admin.query(
+				"insert into session(id,user_id,token,expires_at,updated_at) values($1,$2,$3,now()+interval '1 hour',now())",
+				[session, actor, uuid()],
+			);
+		}
+		const create = {
+			op: "save" as const,
+			id: null,
+			contact: null,
+			version: 0,
+			command: uuid(),
+			details: { ...blank, name: "Meena", phone: "555 4321" },
+		};
+		const saved = await act(a, create);
+		if (saved.status !== "saved") throw Error("Create");
+		expect(await act(a, create)).toEqual(saved);
+		expect(
+			await act(a, {
+				...create,
+				details: { ...create.details, name: "Someone else" },
+			}),
+		).toMatchObject({ status: "conflict" });
+		expect(await act(b, { op: "open", id: saved.id })).toMatchObject({
+			status: "missing",
+		});
+		expect(await act({ ...a, session: b.session }, create)).toMatchObject({
+			status: "denied",
+		});
+		const child = {
+			...create,
+			command: uuid(),
+			contact: saved.id,
+			version: 1,
+			details: { ...blank, name: "Priya" },
+		};
+		expect(await act(b, child)).toMatchObject({ status: "blocked" });
+		const wearer = await act(a, child);
+		if (wearer.status !== "saved") throw Error("Add wearer");
+		await act(a, { ...create, command: uuid() });
+		const list = await act(a, { op: "find", term: "43 21", archived: false });
+		expect(list.status === "found" && list.rows.length).toBe(3);
+		// Both contacts have identical names and phone digits. The UUID tie-break
+		// must keep their pages stable, and Priya must travel with her own contact.
+		for (let i = 0; i < 19; i++)
+			await act(a, {
+				...create,
+				command: uuid(),
+				details: { ...create.details, name: "A" + i },
+			});
+		for (const term of ["", "4321"]) {
+			const first = await act(a, {
+				op: "find",
+				term,
+				archived: false,
+				page: 0,
+			});
+			const second = await act(a, {
+				op: "find",
+				term,
+				archived: false,
+				page: 1,
+			});
+			if (first.status !== "found" || second.status !== "found")
+				throw Error("Directory");
+			expect(first.more).toBe(true);
+			expect(second.more).toBe(false);
+			expect(first.rows.filter((r) => !r.contact)).toHaveLength(20);
+			expect(second.rows.filter((r) => !r.contact)).toHaveLength(1);
+			expect(
+				new Set([...first.rows, ...second.rows].map((r) => r.id)).size,
+			).toBe(22);
+			for (const part of [first, second]) {
+				expect(part.rows.some((r) => r.id === wearer.id)).toBe(
+					part.rows.some((r) => r.id === saved.id),
+				);
+			}
+		}
+		expect(
+			await act(b, { op: "find", term: "", archived: false }),
+		).toMatchObject({ rows: [], more: false });
+		expect(
+			await act(a, { op: "find", term: "priy", archived: false }),
+		).toMatchObject({
+			rows: [{ id: saved.id }, { id: wearer.id }],
+			more: false,
+		});
+		const file = await sharp({
+			create: { width: 8, height: 8, channels: 3, background: "navy" },
+		})
+			.jpeg()
+			.toBuffer();
+		const photo: Photo = {
+			command: uuid(),
+			op: "photo",
+			id: wearer.id,
+			capture: true,
+			version: 1,
+			digest: digest(file),
+		};
+		const candidates: string[] = [];
+		await expect(
+			attach(pool, a, photo, file, "image/jpeg", async (f) => {
+				candidates.push(f.object);
+				expect(await run(pool, a, true, fence)).toEqual([]);
+				expect(await attach(pool, a, photo, file, "image/jpeg")).toMatchObject({
+					status: "processing",
+				});
+				throw Error("Interrupted after put");
+			}),
+		).rejects.toThrow("Interrupted");
+		expect(await run(pool, a, true, fence)).toEqual([{ id: candidates[0] }]);
+		const success = await attach(
+			pool,
+			a,
+			photo,
+			file,
+			"image/jpeg",
+			async (f) => {
+				candidates.push(f.object);
+			},
+		);
+		if (success.status !== "saved") throw Error("Commit");
+		expect(
+			await attach(pool, a, photo, file, "image/jpeg", async () => {
+				throw Error("Duplicate");
+			}),
+		).toEqual(success);
+		expect(await run(pool, a, true, fence)).toEqual([{ id: candidates[0] }]);
+		expect(
+			await run(pool, b, false, (c) => readable(c, success.id)),
+		).toBeUndefined();
+		expect(await act(a, { op: "open", id: wearer.id })).toMatchObject({
+			record: { photos: [success.id] },
+		});
+		expect(await act(a, { op: "open", id: saved.id })).toMatchObject({
+			record: { photos: [] },
+		});
+		// A timed-out PUT may become visible *after* a first sweep. Absent
+		// objects must stay tracked, and a later retry's successful key is off limits.
+		const late = candidates[0]!;
+		const objects = new Set([candidates[1]!]);
+		const reap = async (key: string) => objects.delete(key);
+		await cleanup(pool, a, reap);
+		expect(await run(pool, a, true, fence)).toEqual([{ id: late }]);
+		objects.add(late);
+		await cleanup(pool, b, reap);
+		expect(objects.has(late)).toBe(true);
+		await cleanup(pool, a, reap);
+		expect(objects).toEqual(new Set([candidates[1]]));
+		expect(await run(pool, a, true, fence)).toEqual([]);
+		const edit = {
+			...child,
+			id: wearer.id,
+			command: uuid(),
+			details: { ...child.details, minor: true },
+		};
+		expect(
+			await attach(
+				pool,
+				a,
+				{ ...photo, command: uuid() },
+				file,
+				"image/jpeg",
+				async () => {
+					await act(a, edit);
+				},
+			),
+		).toMatchObject({ status: "blocked" });
+		expect(
+			await run(pool, a, false, (c) => readable(c, success.id)),
+		).toBeUndefined();
+		expect(await act(a, { ...edit, command: uuid() })).toMatchObject({
+			status: "conflict",
+		});
+		expect(await act(a, edit)).toMatchObject({ status: "saved", version: 2 });
+		const delayed = { ...create, command: uuid() };
+		await act(a, { op: "check", command: delayed.command, abandon: true });
+		expect(await act(a, delayed)).toMatchObject({ status: "abandoned" });
+		for (const table of [
+			"person",
+			"photo_consent",
+			"attachment",
+			"upload_attempt",
+		])
+			expect((await pool.query("select * from " + table)).rowCount).toBe(0);
+	} finally {
+		await Promise.all([pool.end(), admin.end()]);
 	}
 });

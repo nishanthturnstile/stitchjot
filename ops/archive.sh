@@ -17,11 +17,11 @@ BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 DO $$
 BEGIN
  IF (SELECT count(*) FROM pg_policies
-     WHERE schemaname='public' AND tablename IN ('workspace','owner','receipt','operator_audit')
+     WHERE schemaname='public' AND tablename IN ('workspace','owner','receipt','operator_audit','person','photo_consent','attachment')
        AND policyname='ops_read' AND cmd='SELECT' AND permissive='PERMISSIVE'
-       AND current_user=ANY(roles) AND qual='true')<>4
+       AND current_user=ANY(roles) AND qual='true')<>7
  OR EXISTS (SELECT FROM pg_policies WHERE schemaname='public'
-       AND tablename IN ('user','workspace','owner','receipt','operator_audit')
+       AND tablename IN ('user','workspace','owner','receipt','operator_audit','person','photo_consent','attachment')
        AND cmd IN ('ALL','SELECT') AND permissive='RESTRICTIVE')
  OR public.archive_counts()<>public.visible_archive_counts()
  THEN RAISE EXCEPTION 'Backup visibility or counts differ'; END IF;
@@ -37,29 +37,31 @@ SELECT pg_export_snapshot() AS snapshot,public.archive_counts() AS counts \gset
 \if :SHELL_ERROR
   DO $$ BEGIN RAISE EXCEPTION 'Count encryption failed'; END $$;
 \endif
+\setenv EXPECTED_COUNTS :counts
+\copy (select object,bytes,checksum,subject,id from public.attachment order by object) to program 'bash /objects.sh backup'
 COMMIT;
 SQL
   test -s "$work/counts.age"
   test -s "$work/studio.age"
-  (cd "$work"; sha256sum studio.age counts.age > SHA256SUMS)
+  (cd "$work"; { sha256sum studio.age counts.age manifest.age; find objects -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum; } > SHA256SUMS)
   name="studio-$(date -u +%Y%m%dT%H%M%SZ)-${work#.partial-}"
   mv -T "$work" "$name"
   echo "Encrypted archive: $name"
   ;;
  stream)
   pg_dump -Fc --snapshot="$snapshot" --strict-names --data-only --enable-row-security --inserts --no-owner --no-privileges \
-    -t public.user -t public.workspace -t public.owner -t public.receipt -t public.operator_audit |
+    -t public.user -t public.workspace -t public.owner -t public.receipt -t public.operator_audit -t public.person -t public.photo_consent -t public.attachment |
     age -R /run/secrets/recipient > "$work/studio.age"
   ;;
  restore)
   export PGUSER=stitch_restore
   export PGPASSWORD=$(cat /run/secrets/stitch_restore)
   cd /archive
-  actual=$(sha256sum studio.age counts.age)
+  actual=$(sha256sum studio.age counts.age manifest.age; find objects -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum)
   test "$actual" = "$(cat SHA256SUMS)"
   decrypt() { age -d -i /run/secrets/identity "$1"; }
   counts=$(decrypt counts.age)
-  [[ $counts =~ ^[0-9]+(,[0-9]+){4}$ ]]
+  [[ $counts =~ ^[0-9]+(,[0-9]+){7}$ ]]
   export EXPECTED_COUNTS="$counts"
   decrypt studio.age >/dev/null
   # The lock, empty check, load and validation share one connection. A
@@ -70,7 +72,7 @@ BEGIN ISOLATION LEVEL READ COMMITTED;
 SELECT pg_advisory_xact_lock(3004);
 DO $$
 BEGIN
- IF public.archive_counts()<>'0,0,0,0,0'
+ IF public.archive_counts()<>'0,0,0,0,0,0,0,0'
     OR EXISTS(SELECT FROM pg_roles WHERE rolname='stitch_app' AND rolcanlogin)
  THEN RAISE EXCEPTION 'Target must be isolated and empty'; END IF;
 END $$;
@@ -88,9 +90,10 @@ BEGIN
  OR public.visible_archive_counts()<>current_setting('app.archive_counts')
  THEN RAISE EXCEPTION 'Restore counts differ'; END IF;
 END $$;
+\copy (select object,bytes,checksum,subject,id from public.attachment order by object) to program 'bash /objects.sh restore'
 COMMIT;
 SQL
-  } | psql -X -q -v ON_ERROR_STOP=1 >/dev/null 2>/dev/null
+  } | psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate >/dev/null
   echo 'Restored with access disabled. Validate before reopening.'
   ;;
  *) exit 2;;

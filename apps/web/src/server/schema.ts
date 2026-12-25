@@ -6,6 +6,9 @@ import {
 	integer,
 	boolean,
 	primaryKey,
+	foreignKey,
+	unique,
+	index,
 	check,
 	timestamp,
 } from "drizzle-orm/pg-core";
@@ -51,6 +54,7 @@ export const receipt = pgTable(
 		command: uuid().notNull(),
 		fingerprint: text().notNull(),
 		operation: text().notNull(),
+		resource: uuid(),
 		version: integer().notNull(),
 	},
 	(t) => [primaryKey({ columns: [t.workspace, t.actor, t.command] })],
@@ -86,3 +90,130 @@ export const operatorAudit = pgTable("operator_audit", {
 		.references(() => workspace.id),
 	at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 });
+
+const businessKey = () => ({
+	workspace: uuid()
+		.notNull()
+		.references(() => workspace.id),
+	id: uuid().notNull(),
+});
+export const person = pgTable(
+	"person",
+	{
+		...businessKey(),
+		contact: uuid(),
+		root: boolean().notNull(),
+		parentRoot: boolean("parent_root").notNull().default(true),
+		name: text().notNull(),
+		phone: text().notNull(),
+		digits: text().notNull(),
+		address: text().notNull(),
+		email: text().notNull(),
+		whatsapp: text().notNull(),
+		preferences: text().notNull(),
+		instructions: text().notNull(),
+		minor: boolean().notNull(),
+		archived: timestamp({ withTimezone: true }),
+		version: integer().notNull().default(1),
+		saved: timestamp({ withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.id] }),
+		unique().on(t.workspace, t.id, t.root),
+		foreignKey({
+			columns: [t.workspace, t.contact, t.parentRoot],
+			foreignColumns: [t.workspace, t.id, t.root],
+		}),
+		check(
+			"family_shape",
+			sql`${t.parentRoot} and ${t.root}=(${t.contact} is null) and (${t.root} or ${t.archived} is null) and ${t.version}>0 and length(trim(${t.name})) between 1 and 100`,
+		),
+		check(
+			"contact_phone",
+			sql`${t.digits}=regexp_replace(${t.phone},'[^0-9]','','g') and (case when ${t.root} then length(${t.digits}) between 6 and 15 else ${t.phone}='' and ${t.address}='' and ${t.email}='' and ${t.whatsapp}='' end)`,
+		),
+		index().on(t.workspace, t.contact),
+		index().on(t.workspace, t.digits),
+		index().on(t.workspace, t.name),
+	],
+);
+export const photoConsent = pgTable(
+	"photo_consent",
+	{
+		...businessKey(),
+		subject: uuid().notNull(),
+		actor: text()
+			.notNull()
+			.references(() => owner.actor),
+		capture: boolean().notNull(),
+		sharing: boolean().notNull().default(false),
+		revision: integer().notNull(),
+		recorded: timestamp({ withTimezone: true }).defaultNow().notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.id] }),
+		unique().on(t.workspace, t.subject, t.id),
+		foreignKey({
+			columns: [t.workspace, t.subject],
+			foreignColumns: [person.workspace, person.id],
+		}),
+		check(
+			"capture_only",
+			sql`${t.capture} and not ${t.sharing} and ${t.revision}>0`,
+		),
+	],
+);
+export const attachment = pgTable(
+	"attachment",
+	{
+		...businessKey(),
+		subject: uuid().notNull(),
+		object: uuid().unique().notNull(),
+		bytes: integer().notNull(),
+		checksum: text().notNull(),
+		mime: text().notNull(),
+		width: integer().notNull(),
+		height: integer().notNull(),
+		active: boolean().default(true).notNull(),
+		version: integer().default(1).notNull(),
+		saved: timestamp({ withTimezone: true }).defaultNow().notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.id] }),
+		foreignKey({
+			columns: [t.workspace, t.subject, t.id],
+			foreignColumns: [
+				photoConsent.workspace,
+				photoConsent.subject,
+				photoConsent.id,
+			],
+		}),
+		check(
+			"photo_limits",
+			sql`${t.bytes} between 1 and 2097152 and ${t.mime}='image/webp' and ${t.checksum} ~ '^[0-9a-f]{64}$' and ${t.width} between 1 and 2048 and ${t.height} between 1 and 2048`,
+		),
+		index().on(t.workspace, t.subject),
+	],
+);
+export const uploadAttempt = pgTable(
+	"upload_attempt",
+	{
+		...businessKey(),
+		actor: text()
+			.notNull()
+			.references(() => owner.actor),
+		command: uuid().notNull(),
+		fingerprint: text().notNull(),
+		state: text().notNull().default("pending"),
+		expires: timestamp({ withTimezone: true }).notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.id] }),
+		unique().on(t.id),
+		index().on(t.workspace, t.actor, t.command),
+		check(
+			"attempt_state",
+			sql`${t.state} in ('pending','discard','committed')`,
+		),
+	],
+);

@@ -10,8 +10,13 @@ const protect = createMiddleware().server(async ({ request, next }) => {
 	)
 		return new Response(null, { status: 403 });
 	const path = new URL(request.url).pathname;
+	const photo =
+		(request.method === "POST" && path === "/api/attachments") ||
+		(request.method === "GET" &&
+			/^\/api\/attachments\/[a-f0-9-]{36}$/i.test(path));
 	if (
 		/^\/(api|health)(\/|$)/.test(path) &&
+		!photo &&
 		![
 			"/health/live",
 			"/health/ready",
@@ -29,7 +34,7 @@ const protect = createMiddleware().server(async ({ request, next }) => {
 	result.response.headers.set("Cache-Control", "private, no-store");
 	result.response.headers.set(
 		"Content-Security-Policy",
-		"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+		"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
 	);
 	return result;
 });

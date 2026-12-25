@@ -66,15 +66,27 @@ test("responsive controls, offline fallback and private cache", async ({
 	context,
 }) => {
 	await login(page);
+	await expect(
+		page.getByRole("heading", { name: "Active sessions" }),
+	).toBeVisible();
 	for (const width of [320, 390, 768, 1440]) {
 		await page.setViewportSize({ width, height: 720 });
+		// Wait for the new navigation variant before enumerating its controls.
+		await expect(
+			page
+				.getByRole("navigation")
+				.getByRole("button", { name: "Collapse sidebar" }),
+		).toHaveCount(width >= 768 ? 1 : 0);
 		await expect
 			.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
 			.toBeLessThanOrEqual(width);
-		for (const element of await page.locator("button,.choice").all()) {
-			const box = await element.boundingBox();
-			expect(Math.min(box!.height, box!.width)).toBeGreaterThanOrEqual(48);
-		}
+		const sizes = await page.locator("button,.choice").evaluateAll((nodes) =>
+			nodes.map((node) => {
+				const box = node.getBoundingClientRect();
+				return Math.min(box.height, box.width);
+			}),
+		);
+		expect(Math.min(...sizes)).toBeGreaterThanOrEqual(48);
 	}
 	await page.emulateMedia({ forcedColors: "active" });
 	await page.reload();

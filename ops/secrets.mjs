@@ -25,3 +25,4 @@ put(
 		],
 	}),
 );
+await import("./media-secrets.mjs");

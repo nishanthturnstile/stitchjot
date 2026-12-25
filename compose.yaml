@@ -43,7 +43,8 @@ services:
   app:
     <<: *runtime
     environment: *db
-    secrets: [auth, stitch_app]
+    secrets: [auth, stitch_app, media]
+    networks: [default, storage]
     ports: ["127.0.0.1:${APP_PORT:-3000}:3000"]
     depends_on:
       db: { condition: service_healthy }
@@ -52,7 +53,7 @@ services:
     image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
     entrypoint: ["/bin/sh", "/start.sh"]
     volumes: [media-data:/data, ./ops/media.sh:/start.sh:ro]
-    secrets: [media]
+    secrets: [media, media-backup, media-restore]
     networks: [storage]
   owner:
     <<: *runtime
@@ -89,7 +90,8 @@ services:
   backup:
     profiles: [ops]
     build: ./ops
-    secrets: [stitch_backup, recipient]
+    secrets: [stitch_backup, recipient, media-backup]
+    networks: [default, storage]
     volumes:
       - type: bind
         source: ${ARCHIVE_DIR:-./.secrets/archives}
@@ -99,7 +101,8 @@ services:
   restore:
     profiles: [ops]
     build: ./ops
-    secrets: [stitch_restore, identity]
+    secrets: [stitch_restore, identity, media-restore]
+    networks: [default, storage]
     volumes:
       - type: bind
         source: ${RESTORE_SET:-./.secrets/restore-set}
@@ -133,6 +136,8 @@ secrets:
   stitch_app: { file: .secrets/stitch_app }
   auth: { file: .secrets/auth }
   media: { file: .secrets/media }
+  media-backup: { file: .secrets/media-backup }
+  media-restore: { file: .secrets/media-restore }
   owner: { file: .secrets/owner }
   stitch_backup: { file: .secrets/ops/stitch_backup }
   stitch_restore: { file: .secrets/ops/stitch_restore }

@@ -1,4 +1,4 @@
-# T004 · Recovery operations
+# T004–T005 · Recovery operations
 
 [Design and evidence sources](T004-account-recovery-and-backup.md) · [Verification](T004-verification.md) · [Local setup](../../README.md)
 
@@ -6,11 +6,11 @@
 
 Use Node 26.15, a restricted Docker host and the matching reviewed release. Run from its root. Export the correct COMPOSE_PROJECT_NAME, inspect `docker compose ps --all` privately and confirm the database/volumes. Do not run the entire ops profile with `up`. The jobs below are one-shot commands. Docker administration is privileged: do not give a recovery operator unrestricted shell, Docker socket, database administration or direct access to application secrets. Use a controlled runner limited to the authorised job. Keep job inputs, database access, recovery handoff and independent approval records protected. Do not enable shell tracing, request/SQL body logging or CI capture of input files.
 
-For a synthetic rehearsal from a working tree run **`bash ops/rehearse.sh`**. It creates two random projects under a private host directory, generates throwaway secrets and age identities, uses no published port and deletes its own projects and files. Expected negative cases print failures. Require exit zero and the final R10–R13, R21–R22 message. The Docker engine must support bind mounts under the user's home directory. This isn't a production backup.
+For a synthetic rehearsal from a working tree run **`bash ops/rehearse.sh`**. It creates two random projects under a private host directory, generates throwaway secrets and age identities, uses a temporary loopback-only app port for the installed Playwright Chromium browser and deletes its own projects and files. Expected negative cases print failures. Require exit zero and the final R10–R13, R21–R22 message. The Docker engine must support bind mounts under the user's home directory. This isn't a production backup.
 
 ### Provision once per cluster
 
-The normal migration job creates schema version 4, including the restricted function, not privileged cluster roles. Drain old writers during upgrade. Preserve the original secrets and volumes. After a successful migration, the installation administrator runs:
+The normal migration job creates schema version 5, including the restricted function, not privileged cluster roles. Drain old writers during upgrade. Preserve the original secrets and volumes. After a successful migration, the installation administrator runs:
 
 ```sh
 node ops/ops-secrets.mjs
@@ -19,14 +19,14 @@ docker compose run --rm --no-deps provision-ops
 docker compose build backup restore
 ```
 
-**Existing version 3 installation with roles already provisioned:** migrate to version 4, rebuild both job images and run `docker compose run --rm --no-deps provision-ops checks-only` instead of generating credentials or recreating roles. This installs only the [count checks](../../ops/archive-checks.sql). A new cluster receives them automatically. The updated restore requires a matching encrypted count file. Take and rehearse a new set; retain older archives and use their matching isolated release for recovery, never fabricate missing counts.
+**Existing installation with operations roles:** run `node ops/media-secrets.mjs` to add only missing storage identities. Recreate media, migrate to version 5, rebuild both job images and run `docker compose run --rm --no-deps provision-ops checks-only` instead of recreating roles. This refreshes [count checks and scoped operations grants](../../ops/archive-checks.sql). Take and rehearse a new set. Use the matching isolated release for older archives; never invent counts or photo manifests.
 
 The [generator](../../ops/ops-secrets.mjs) creates a new private subdirectory, not new application keys. Do not regenerate for an existing cluster. The [provisioner](../../ops/provision.sh) uses the existing postgres credential for a single transaction. It refuses existing roles. On interruption inspect role existence and grants privately before retrying; don't overwrite credentials. No extra extensions are needed. Use matching restricted secret mounts on a managed host.
 
 | Login | Allowed | Not supplied to the job |
 | --- | --- | --- |
 | stitch_assist | Execute the targeted assist function only | Auth signing key, application, migration and dump credentials |
-| stitch_backup | SELECT the five allowlisted data tables across workspaces plus schema version | Password table, sessions, codes, private age key |
+| stitch_backup | SELECT the eight allowlisted data tables across workspaces plus schema version | Password table, sessions, codes, private age key |
 | stitch_restore | NOLOGIN by default. On the isolated target only: select/insert approved data and insert credential identifiers without password | Superuser, signing secret, password write or schema ownership |
 
 The web role cannot run the operator function. All three roles are non-superuser without BYPASSRLS. Explicit policies grant all-studio read or load only where needed. Keep both role administration and custody of private restore keys separate from routine backups.
@@ -56,17 +56,21 @@ Set BACKUP_RECIPIENT to the absolute public file path and ARCHIVE_DIR to an exis
 docker compose run --rm --no-deps -T backup
 ```
 
-The [archive job](../../ops/archive.sh) checks version 4, one-to-one owner mappings, receipt ownership, grants and required read policies. In a read-only repeatable-read transaction it compares the backup role’s five visible counts with an administrator-owned aggregate that fails closed if filtered. The job holds the [exported PostgreSQL snapshot](https://www.postgresql.org/docs/18/functions-admin.html#FUNCTIONS-SNAPSHOT-SYNCHRONIZATION) open for [pg_dump --snapshot](https://www.postgresql.org/docs/18/app-pgdump.html), encrypting both the custom-format stream and counts. An interrupted bootstrap or missing policy fails the job. Reconcile bootstrap using the verified resume procedure in the setup guide or repair the reviewed grants; do not discard an identity to make counts agree. Explicit table selection includes user identity, owner, workspace, receipt and operator audit. It deliberately omits accounts, sessions, verification tokens, throttles and recovery codes. Keep this allowlist in sync with future migrations. INSERT format honours forced row policies at restore; slower than COPY, acceptable for this slice. Both pipelines must succeed. Only a renamed studio-* directory containing studio.age, counts.age and SHA256SUMS is a candidate set. Never use a .partial directory. Record successful time, checksum and destination independently. A local digest detects damage, **not sender identity**; age authenticates ciphertext but anyone with the public recipient can create a new archive. Restore only trusted sets with independently verified provenance.
+The [archive job](../../ops/archive.sh) checks schema 5, owner mappings, receipt ownership, read policies and privileged versus visible counts for eight tables: user, workspace, owner, receipt, operator audit, person, photo consent and attachment. No accounts, sessions, verification tokens, recovery codes, throttles or upload attempts. The dedicated backup identity can read objects but cannot write them. Keep both stores on encrypted storage; Compose volumes alone do not encrypt them.
+
+The read-only repeatable-read transaction exports a snapshot for the custom-format dump and produces the sorted attachment manifest from that same transaction. The [object job](../../ops/objects.sh) fetches exactly those immutable keys, verifies bytes and SHA-256 in temporary memory, and encrypts each object with age. The encrypted manifest binds the dump and counts by digest and lists key, size, digest, wearer and attachment. A missing or corrupt object fails the job. No bucket listing determines backup contents.
+
+Only a renamed studio-* directory with studio.age, counts.age, manifest.age, objects/ (possibly empty) and SHA256SUMS is a candidate. Never use a .partial directory. Keep the entire set together. Independently record the checksum of SHA256SUMS, timestamp and destination. Verify provenance before restore: an outer checksum detects damage, not identity, and anyone with the public recipient can create an encrypted set.
 
 Proposed, not enabled: daily host invocation, encrypted off-host replication, 30 daily copies and monthly timed isolated rehearsal. Alert on failed jobs, stale copies or failed rehearsal. Confirm recovery point, downtime, retention, deletion policy, key custody and off-host location before real use. Keep earlier identities until all their sets expire. No scheduling, external transfer or live restore is performed here.
 
 ## Restore in isolation
 
-Use an isolated host or separate clean checkout with **new project name, fresh secrets including auth, separate network/volume and no app traffic**. Never reuse the source directory's secret files, public routing or volumes. Do not publish a new app yet. Use the version that produced the set. Verify provenance and compare both encrypted checksums to the independently kept value before invoking PostgreSQL tools; archives are trusted executable input.
+Use an isolated host or separate clean checkout with **new project name, fresh secrets including auth, separate network/volume and no app traffic**. Never reuse the source directory's secret files, public routing or volumes. Do not publish a new app yet. Use the version that produced the set. Verify provenance and compare the checksum inventory with the independently kept digest before invoking PostgreSQL tools; archives are trusted executable input.
 
 ```sh
 node ops/secrets.mjs
-docker compose up -d --wait db
+docker compose up -d --wait db media
 docker compose run --rm --build migrate
 node ops/ops-secrets.mjs
 docker compose run --rm --no-deps provision-ops
@@ -77,9 +81,9 @@ docker compose run --rm --no-deps -e ISOLATED_TARGET=empty-rehearsal enable-rest
 docker compose run --rm --no-deps -T restore
 ```
 
-[Enablement](../../ops/enable-restore.sh) rejects populated databases and connected application users, locks the app role and temporarily allows the restore role. The restore job verifies both SHA-256 checksums and authenticates both age files before loading. It acquires transaction advisory lock 3004 and checks the closed application role and empty target in the next statement on the same connection. Concurrent jobs wait and recheck after the first commit. It decrypts again through pg_restore into psql; the pipeline sends COMMIT only after success. It checks mapping cardinality, receipt ownership and both privileged and restore-role counts against the encrypted values before commit. A mismatch rolls back all inserts. The credential records have no usable passwords. The registration trigger runs only for stitch_app, so loading identities cannot create extra studios. A wrong key, corrupted set, nonempty target or unexpected schema is a failure. On interruption keep the target closed, inspect privately and recreate a new isolated target if uncertain. Never merge into populated data.
+[Enablement](../../ops/enable-restore.sh) rejects populated databases and connected application users, locks the app role and temporarily allows the restore role. The restore job checks the ciphertext inventory and authenticates the dump and counts before loading. It acquires transaction advisory lock 3004 and checks the closed application role and empty target in the next statement on the same connection. Concurrent jobs wait and recheck after the first commit. It decrypts again through pg_restore into psql; the pipeline sends COMMIT only after success. It checks mapping cardinality, receipt ownership and both privileged and restore-role counts against the encrypted values before commit. Before commit the object job requires a fresh, empty private target bucket, compares the loaded references to the decrypted manifest, authenticates each object and checks its size and hash before upload and after read-back. A mismatch rolls back database inserts, not object writes. Keep the target closed and discard the failed disposable pair, not the source. The credential records have no usable passwords. The registration trigger runs only for stitch_app, so loading identities cannot create extra studios. A wrong key, corrupted set, nonempty target or unexpected schema is a failure. On interruption keep the target closed, inspect privately and recreate a new isolated target if uncertain. Never merge into populated data.
 
-Before any app access, the administrator compares counts, mapping, profiles, units, setup progress, receipts and audit facts to independent expected evidence. Check every owner has a disabled credential; session, verification and recovery_code counts and non-null password count must all be zero. Validate forced policies and scoped isolation as in [the rehearsal](../../ops/rehearse.sh). Reconcile later identity disables, approvals and erasures independently. **Do not promote an older set that could undo a privacy or ownership change.** This release cannot restore future photos or replay later person erasures.
+Before any app access, the administrator compares counts, mapping, profiles, units, setup progress, receipts and audit facts to independent expected evidence. Check every owner has a disabled credential; session, verification and recovery_code counts and non-null password count must all be zero. Validate forced policies and scoped isolation as in [the rehearsal](../../ops/rehearse.sh). Reconcile later identity disables, approvals and erasures independently. **Do not promote an older set that could undo a privacy or ownership change.** Inspect a restored reference for the right subject and absence of location metadata. This release cannot replay later person erasures (T019).
 
 Only on the checked isolated target, remove the identity mount from further work and close restore access before allowing the app role:
 

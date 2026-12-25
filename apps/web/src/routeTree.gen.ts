@@ -11,14 +11,17 @@
 import { Route as rootRouteImport } from "./routes/__root";
 import { Route as IndexRouteImport } from "./routes/index";
 import { Route as WorkspaceRouteImport } from "./routes/_workspace";
+import { Route as WorkspaceClientsRouteImport } from "./routes/_workspace.clients";
 import { Route as WorkspaceDashboardRouteImport } from "./routes/_workspace.dashboard";
 import { Route as WorkspaceOnboardingRouteImport } from "./routes/_workspace.onboarding";
 import { Route as WorkspaceSettingsRouteImport } from "./routes/_workspace.settings";
 import { Route as WorkspaceSignInRouteImport } from "./routes/_workspace.sign-in";
 import { Route as WorkspaceSignUpRouteImport } from "./routes/_workspace.sign-up";
 import { Route as WorkspaceStudioRouteImport } from "./routes/_workspace.studio";
+import { Route as ApiAttachmentsRouteImport } from "./routes/api.attachments";
 import { Route as HealthLiveRouteImport } from "./routes/health.live";
 import { Route as HealthReadyRouteImport } from "./routes/health.ready";
+import { Route as ApiAttachmentsIdRouteImport } from "./routes/api.attachments.$id";
 import { Route as ApiAuthSplatRouteImport } from "./routes/api.auth.$";
 
 const IndexRoute = IndexRouteImport.update({
@@ -29,6 +32,11 @@ const IndexRoute = IndexRouteImport.update({
 const WorkspaceRoute = WorkspaceRouteImport.update({
 	id: "/_workspace",
 	getParentRoute: () => rootRouteImport,
+} as any);
+const WorkspaceClientsRoute = WorkspaceClientsRouteImport.update({
+	id: "/clients",
+	path: "/clients",
+	getParentRoute: () => WorkspaceRoute,
 } as any);
 const WorkspaceDashboardRoute = WorkspaceDashboardRouteImport.update({
 	id: "/dashboard",
@@ -60,6 +68,11 @@ const WorkspaceStudioRoute = WorkspaceStudioRouteImport.update({
 	path: "/studio",
 	getParentRoute: () => WorkspaceRoute,
 } as any);
+const ApiAttachmentsRoute = ApiAttachmentsRouteImport.update({
+	id: "/api/attachments",
+	path: "/api/attachments",
+	getParentRoute: () => rootRouteImport,
+} as any);
 const HealthLiveRoute = HealthLiveRouteImport.update({
 	id: "/health/live",
 	path: "/health/live",
@@ -70,6 +83,11 @@ const HealthReadyRoute = HealthReadyRouteImport.update({
 	path: "/health/ready",
 	getParentRoute: () => rootRouteImport,
 } as any);
+const ApiAttachmentsIdRoute = ApiAttachmentsIdRouteImport.update({
+	id: "/$id",
+	path: "/$id",
+	getParentRoute: () => ApiAttachmentsRoute,
+} as any);
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
 	id: "/api/auth/$",
 	path: "/api/auth/$",
@@ -78,85 +96,104 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
 
 export interface FileRoutesByFullPath {
 	"/": typeof IndexRoute;
+	"/clients": typeof WorkspaceClientsRoute;
 	"/dashboard": typeof WorkspaceDashboardRoute;
 	"/onboarding": typeof WorkspaceOnboardingRoute;
 	"/settings": typeof WorkspaceSettingsRoute;
 	"/sign-in": typeof WorkspaceSignInRoute;
 	"/sign-up": typeof WorkspaceSignUpRoute;
 	"/studio": typeof WorkspaceStudioRoute;
+	"/api/attachments": typeof ApiAttachmentsRouteWithChildren;
 	"/health/live": typeof HealthLiveRoute;
 	"/health/ready": typeof HealthReadyRoute;
+	"/api/attachments/$id": typeof ApiAttachmentsIdRoute;
 	"/api/auth/$": typeof ApiAuthSplatRoute;
 }
 export interface FileRoutesByTo {
 	"/": typeof IndexRoute;
+	"/clients": typeof WorkspaceClientsRoute;
 	"/dashboard": typeof WorkspaceDashboardRoute;
 	"/onboarding": typeof WorkspaceOnboardingRoute;
 	"/settings": typeof WorkspaceSettingsRoute;
 	"/sign-in": typeof WorkspaceSignInRoute;
 	"/sign-up": typeof WorkspaceSignUpRoute;
 	"/studio": typeof WorkspaceStudioRoute;
+	"/api/attachments": typeof ApiAttachmentsRouteWithChildren;
 	"/health/live": typeof HealthLiveRoute;
 	"/health/ready": typeof HealthReadyRoute;
+	"/api/attachments/$id": typeof ApiAttachmentsIdRoute;
 	"/api/auth/$": typeof ApiAuthSplatRoute;
 }
 export interface FileRoutesById {
 	__root__: typeof rootRouteImport;
 	"/": typeof IndexRoute;
 	"/_workspace": typeof WorkspaceRouteWithChildren;
+	"/_workspace/clients": typeof WorkspaceClientsRoute;
 	"/_workspace/dashboard": typeof WorkspaceDashboardRoute;
 	"/_workspace/onboarding": typeof WorkspaceOnboardingRoute;
 	"/_workspace/settings": typeof WorkspaceSettingsRoute;
 	"/_workspace/sign-in": typeof WorkspaceSignInRoute;
 	"/_workspace/sign-up": typeof WorkspaceSignUpRoute;
 	"/_workspace/studio": typeof WorkspaceStudioRoute;
+	"/api/attachments": typeof ApiAttachmentsRouteWithChildren;
 	"/health/live": typeof HealthLiveRoute;
 	"/health/ready": typeof HealthReadyRoute;
+	"/api/attachments/$id": typeof ApiAttachmentsIdRoute;
 	"/api/auth/$": typeof ApiAuthSplatRoute;
 }
 export interface FileRouteTypes {
 	fileRoutesByFullPath: FileRoutesByFullPath;
 	fullPaths:
 		| "/"
+		| "/clients"
 		| "/dashboard"
 		| "/onboarding"
 		| "/settings"
 		| "/sign-in"
 		| "/sign-up"
 		| "/studio"
+		| "/api/attachments"
 		| "/health/live"
 		| "/health/ready"
+		| "/api/attachments/$id"
 		| "/api/auth/$";
 	fileRoutesByTo: FileRoutesByTo;
 	to:
 		| "/"
+		| "/clients"
 		| "/dashboard"
 		| "/onboarding"
 		| "/settings"
 		| "/sign-in"
 		| "/sign-up"
 		| "/studio"
+		| "/api/attachments"
 		| "/health/live"
 		| "/health/ready"
+		| "/api/attachments/$id"
 		| "/api/auth/$";
 	id:
 		| "__root__"
 		| "/"
 		| "/_workspace"
+		| "/_workspace/clients"
 		| "/_workspace/dashboard"
 		| "/_workspace/onboarding"
 		| "/_workspace/settings"
 		| "/_workspace/sign-in"
 		| "/_workspace/sign-up"
 		| "/_workspace/studio"
+		| "/api/attachments"
 		| "/health/live"
 		| "/health/ready"
+		| "/api/attachments/$id"
 		| "/api/auth/$";
 	fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
 	IndexRoute: typeof IndexRoute;
 	WorkspaceRoute: typeof WorkspaceRouteWithChildren;
+	ApiAttachmentsRoute: typeof ApiAttachmentsRouteWithChildren;
 	HealthLiveRoute: typeof HealthLiveRoute;
 	HealthReadyRoute: typeof HealthReadyRoute;
 	ApiAuthSplatRoute: typeof ApiAuthSplatRoute;
@@ -177,6 +214,13 @@ declare module "@tanstack/react-router" {
 			fullPath: "/";
 			preLoaderRoute: typeof WorkspaceRouteImport;
 			parentRoute: typeof rootRouteImport;
+		};
+		"/_workspace/clients": {
+			id: "/_workspace/clients";
+			path: "/clients";
+			fullPath: "/clients";
+			preLoaderRoute: typeof WorkspaceClientsRouteImport;
+			parentRoute: typeof WorkspaceRoute;
 		};
 		"/_workspace/dashboard": {
 			id: "/_workspace/dashboard";
@@ -220,6 +264,13 @@ declare module "@tanstack/react-router" {
 			preLoaderRoute: typeof WorkspaceStudioRouteImport;
 			parentRoute: typeof WorkspaceRoute;
 		};
+		"/api/attachments": {
+			id: "/api/attachments";
+			path: "/api/attachments";
+			fullPath: "/api/attachments";
+			preLoaderRoute: typeof ApiAttachmentsRouteImport;
+			parentRoute: typeof rootRouteImport;
+		};
 		"/health/live": {
 			id: "/health/live";
 			path: "/health/live";
@@ -234,6 +285,13 @@ declare module "@tanstack/react-router" {
 			preLoaderRoute: typeof HealthReadyRouteImport;
 			parentRoute: typeof rootRouteImport;
 		};
+		"/api/attachments/$id": {
+			id: "/api/attachments/$id";
+			path: "/$id";
+			fullPath: "/api/attachments/$id";
+			preLoaderRoute: typeof ApiAttachmentsIdRouteImport;
+			parentRoute: typeof ApiAttachmentsRoute;
+		};
 		"/api/auth/$": {
 			id: "/api/auth/$";
 			path: "/api/auth/$";
@@ -245,6 +303,7 @@ declare module "@tanstack/react-router" {
 }
 
 interface WorkspaceRouteChildren {
+	WorkspaceClientsRoute: typeof WorkspaceClientsRoute;
 	WorkspaceDashboardRoute: typeof WorkspaceDashboardRoute;
 	WorkspaceOnboardingRoute: typeof WorkspaceOnboardingRoute;
 	WorkspaceSettingsRoute: typeof WorkspaceSettingsRoute;
@@ -254,6 +313,7 @@ interface WorkspaceRouteChildren {
 }
 
 const WorkspaceRouteChildren: WorkspaceRouteChildren = {
+	WorkspaceClientsRoute: WorkspaceClientsRoute,
 	WorkspaceDashboardRoute: WorkspaceDashboardRoute,
 	WorkspaceOnboardingRoute: WorkspaceOnboardingRoute,
 	WorkspaceSettingsRoute: WorkspaceSettingsRoute,
@@ -266,9 +326,22 @@ const WorkspaceRouteWithChildren = WorkspaceRoute._addFileChildren(
 	WorkspaceRouteChildren,
 );
 
+interface ApiAttachmentsRouteChildren {
+	ApiAttachmentsIdRoute: typeof ApiAttachmentsIdRoute;
+}
+
+const ApiAttachmentsRouteChildren: ApiAttachmentsRouteChildren = {
+	ApiAttachmentsIdRoute: ApiAttachmentsIdRoute,
+};
+
+const ApiAttachmentsRouteWithChildren = ApiAttachmentsRoute._addFileChildren(
+	ApiAttachmentsRouteChildren,
+);
+
 const rootRouteChildren: RootRouteChildren = {
 	IndexRoute: IndexRoute,
 	WorkspaceRoute: WorkspaceRouteWithChildren,
+	ApiAttachmentsRoute: ApiAttachmentsRouteWithChildren,
 	HealthLiveRoute: HealthLiveRoute,
 	HealthReadyRoute: HealthReadyRoute,
 	ApiAuthSplatRoute: ApiAuthSplatRoute,

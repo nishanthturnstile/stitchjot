@@ -26,6 +26,7 @@ self.addEventListener("fetch", (event) => {
 			"/onboarding",
 			"/studio",
 			"/dashboard",
+			"/clients",
 		].includes(new URL(url).pathname)
 	)
 		return;

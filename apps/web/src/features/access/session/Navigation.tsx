@@ -1,6 +1,12 @@
 import { memo, useSyncExternalStore } from "react";
 import { Link } from "@tanstack/react-router";
-import { LayoutDashboard, Store, Settings, UserRound } from "lucide-react";
+import {
+	LayoutDashboard,
+	Store,
+	Settings,
+	UsersRound,
+	UserRound,
+} from "lucide-react";
 import { Brand } from "@/ui/Brand";
 import {
 	Sidebar,
@@ -21,6 +27,7 @@ import { useWorkspace } from "./useWorkspace";
 
 const destinations = [
 	{ to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+	{ to: "/clients", label: "Clients", icon: UsersRound },
 	{ to: "/studio", label: "Studio", icon: Store },
 	{ to: "/settings", label: "Settings", icon: Settings },
 ] as const;

@@ -1,13 +1,13 @@
 # StitchJot · private workspace
 
-T003 implements email/password registration, sign-in, studio onboarding, a responsive dashboard and measurement units. T004 adds recovery codes, session controls, restricted operator assistance and encrypted database recovery. Customer records and photo capture come later. Use synthetic data only. [Acceptance evidence](docs/implementation-plans/T003-verification.md) · [Plan](docs/implementation-plans/T003-workspace-foundation.md)
+T003 implements email/password registration, sign-in, studio onboarding, a responsive dashboard and measurement units. T004 adds recovery codes, session controls, restricted operator assistance and encrypted database recovery. T005 adds Clients, private reference photos and paired database/photo recovery. Use synthetic data only. [T005 evidence](docs/implementation-plans/T005-verification.md) · [T003 evidence](docs/implementation-plans/T003-verification.md) · [Plan](docs/implementation-plans/T003-workspace-foundation.md)
 
 ## Start a disposable workspace
 
 Use Docker with Compose v2+ and Node 26.15.0. Run from the repository root. Choose a new project name per test stack and keep it for every command, including restart. No host database, Bun or AWS account is needed for Compose.
 
 ```sh
-export COMPOSE_PROJECT_NAME=sjfoundation-demo
+export COMPOSE_PROJECT_NAME=sjfoundation-t005-demo
 cp .env.example .env
 node ops/secrets.mjs
 docker compose config --quiet
@@ -22,9 +22,17 @@ Wait for **live** and **ready**. Only the app is published, on loopback. If 3000
 
 For the optional test owner, use **/sign-in** and read the local `.secrets/owner` input in a private editor. Don’t print or commit credentials. Enter your name and studio name, then confirm units. The next sign-in opens **/dashboard**. Use **/studio** to edit names and **/settings** to change units. Existing installations migrate on rebuild; prior units remain selected for confirmation.
 
-The generator refuses to replace an existing private directory. It writes read-only files under a mode-0700 directory, mounted individually at /run/secrets by [Compose](compose.yaml). Keep the parent private. The database gets postgres, stitch_migrate and stitch_app on first boot. The migration job gets only stitch_migrate; app gets only stitch_app and auth; owner gets stitch_migrate, auth and owner (JSON email/password); media and storage get only media (strict single-line S3 identity). Keep these files with their matching volumes. Never regenerate credentials as a restart procedure.
+The generator refuses to replace an existing private directory. It writes read-only files under a mode-0700 directory, mounted individually at /run/secrets by [Compose](compose.yaml). Keep the parent private. The database gets postgres, stitch_migrate and stitch_app on first boot. The migration job gets only stitch_migrate; app gets stitch_app, auth and the bucket-scoped media identity; owner gets stitch_migrate, auth and owner (JSON email/password); the storage probe gets only media; SeaweedFS also receives separate backup and restore identities. Keep these files with their matching volumes. Never regenerate credentials as a restart procedure.
 
 The owner job never runs automatically. A repeat is refused. If setup was interrupted, privately verify the single unmapped identity in PostgreSQL against the original input and confirm no owner exists. Only then use `docker compose run --rm -e RESUME_ID owner` with RESUME_ID exported as that stable user ID. Resume rechecks the email and password and never changes credentials. Investigate inconsistent partial accounts rather than adopting them.
+
+## Clients and reference photos
+
+**Upgrading a T004 workspace:** preserve the existing secrets and volumes. Run `node ops/media-secrets.mjs` once before rebuilding to add the two missing storage credentials. Recreate the media service so it loads the new identities. Migrate, refresh existing operations grants with `docker compose run --rm --no-deps provision-ops checks-only`, rebuild backup/restore and follow the [paired recovery runbook](docs/implementation-plans/T004-operations.md#encrypted-backup). A fresh installation already generates the storage credentials.
+
+Open **Clients → New client**. A contact is also a wearer. Use **Add wearer** for another person on the same number. Search by either name or part of the number, then choose the wearer explicitly. Results show up to 20 contacts per page and keep each family together. Contact edits apply to the family; preferences, instructions and photos belong to the named person. Archive hides the family without erasing anything. Choose **Archived → Restore contact** to bring it back.
+
+Save the wearer before adding a private photo. Confirm permission for that person before capture. No sharing or photos of flagged minors. Choose a single JPEG, PNG or WebP (≤10 MiB, ≤25 megapixels). Only the reoriented, metadata-free WebP (≤2,048 px, ≤2 MiB) is kept. Storage downtime does not prevent saving a wearer. Check an interrupted save before retrying; reload loses unsaved input. A change to an eligible wearer keeps the selected file on screen but requires fresh permission. If the wearer becomes ineligible, capture closes and the preview is cleared. For a technical error, use the displayed reference to find the matching diagnostic without copying client details. **Stop attempt** checks for a committed result and prevents a late write if one has not committed. Abandoned objects are fenced and swept after upload attempts; failures remain retryable on subsequent uploads.
 
 ## Account recovery and backups
 
@@ -47,7 +55,7 @@ docker compose restart app
 docker compose run --rm -T storage   # expected to fail while media is down
 ```
 
-In a fresh desktop browser confirm Inches, change to Centimetres and reload. Restore media with `docker compose start media`, then repeat the two storage commands with a new reference. The first phase writes 4096 random bytes and returns only an object key and SHA-256. The second reads without rewriting, checks permissions and deletes, then lists the exact prefix to verify absence. Both use private path-style http://media:8333, us-east-1, stitch-private; stitch-denied is a second empty bucket for the negative check. If verification fails retain the reference, correct storage/configuration and retry. No anonymous identity, S3 host port, browser key or application upload route.
+In a fresh desktop browser confirm Inches, change to Centimetres and reload. Restore media with `docker compose start media`, then repeat the two storage commands with a new reference. The first phase writes 4096 random bytes and returns only an object key and SHA-256. The second reads without rewriting, checks permissions and deletes, then lists the exact prefix to verify absence. Both use private path-style http://media:8333, us-east-1, stitch-private; stitch-denied is a second empty bucket for the negative check. If verification fails retain the reference, correct storage/configuration and retry. No anonymous identity, S3 host port or browser key. Only the application serves authorised attachments.
 
 - **Database unhealthy:** check `docker compose ps --all`, the db service and volume. PostgreSQL 18 stores its cluster under /var/lib/postgresql; DB_HOST=db, DB_PORT=5432, DB_NAME=stitch. Role setup runs only on empty volumes.
 - **Migration failed:** inspect `docker compose logs migrate`, schema version, grants and matching role secrets. Apply a reviewed forward migration, not schema push. Restart with `docker compose up --build -d`. Liveness is process-only; readiness also checks connectivity, schema and policies.
