@@ -17,3 +17,7 @@ todos.json
 !.env.example
 test-results/
 playwright-report/
+
+*.age
+*.agekey
+*.dump

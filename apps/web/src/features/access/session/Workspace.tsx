@@ -1,7 +1,8 @@
 import { flushSync } from "react-dom";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Outlet } from "@tanstack/react-router";
+import { pendingSheet } from "../recovery/pending";
+import { Outlet, useRouter } from "@tanstack/react-router";
 import { LogOut } from "lucide-react";
 import { Button } from "@/ui/button";
 import { auth } from "./client";
@@ -10,6 +11,7 @@ import { Brand } from "@/ui/Brand";
 import { Navigation } from "./Navigation";
 const pending = "pending-unit";
 function clear() {
+	pendingSheet.clear();
 	sessionStorage.removeItem(pending);
 	sessionStorage.removeItem("pending-studio");
 	document.body.hidden = true;
@@ -20,7 +22,9 @@ export function lost() {
 	clear();
 }
 export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
+	const router = useRouter();
 	const query = useQueryClient();
+	const [masked, mask] = useState(false);
 	const [locked, lock] = useState(localStorage.getItem("signing-out") !== null);
 	const [waiting, wait] = useState(false);
 	const [blocked, block] = useState(false);
@@ -28,6 +32,7 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 		lock(true);
 		wait(true);
 		query.clear();
+		pendingSheet.clear();
 		sessionStorage.removeItem(pending);
 		sessionStorage.removeItem("pending-studio");
 		localStorage.setItem("signing-out", "1");
@@ -42,14 +47,18 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 	}
 	useEffect(() => {
 		if (entry === "denied") {
+			pendingSheet.clear();
 			sessionStorage.removeItem(pending);
 			sessionStorage.removeItem("pending-studio");
 		}
 		if ("serviceWorker" in navigator && import.meta.env.PROD)
 			void navigator.serviceWorker.register("/sw.js");
 		let revision = 0;
+		let navigation: number | undefined;
 		function hide() {
-			document.body.hidden = true;
+			window.clearTimeout(navigation);
+			navigation = undefined;
+			flushSync(() => mask(true));
 			revision++;
 		}
 		async function resume() {
@@ -57,11 +66,13 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 			const ticket = revision;
 			if (document.hidden) return;
 			if (!locked && entry !== "unavailable") {
-				const fresh = await read().catch(() => null);
+				const fresh = await read({ signal: AbortSignal.timeout(10000) }).catch(
+					() => null,
+				);
 				if (ticket !== revision) return;
 				if (!fresh || fresh.status === "unavailable") {
 					flushSync(() => block(true));
-					document.body.hidden = false;
+					mask(false);
 					return;
 				}
 				if (fresh.status === "denied" && entry !== "denied") {
@@ -82,7 +93,7 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 					query.setQueryData(settings(entry).queryKey, fresh);
 			}
 			block(false);
-			document.body.hidden = false;
+			mask(false);
 		}
 		function storage(e: StorageEvent) {
 			if (
@@ -97,18 +108,76 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 		function restore(e: PageTransitionEvent) {
 			if (e.persisted) void resume();
 		}
+
+		// Remote session revocation cannot send a storage event. Check only
+		// while visible, without reloading workspace data or dropping edits.
+		let checking = false;
+		async function checkSession() {
+			if (
+				checking ||
+				locked ||
+				document.hidden ||
+				entry === "denied" ||
+				entry === "unavailable"
+			)
+				return;
+			const ticket = revision;
+			checking = true;
+			try {
+				const response = await fetch("/api/auth/get-session", {
+					cache: "no-store",
+					signal: AbortSignal.timeout(8000),
+				});
+				if (
+					response.ok &&
+					(await response.json()) === null &&
+					ticket === revision
+				) {
+					query.clear();
+					lost();
+				}
+			} catch {
+				// A failed probe isn't proof of logout. Resume and navigation still fail closed.
+			} finally {
+				checking = false;
+			}
+		}
+		const timer = window.setInterval(checkSession, 15000);
+		// Router already rechecks access in beforeLoad on Back/Forward. Keep
+		// the mask on this keyed layout, never on the next route's document.
+		function historyChange() {
+			hide();
+			if (document.hidden) return;
+			navigation = window.setTimeout(() => {
+				navigation = undefined;
+				block(true);
+				mask(false);
+			}, 12000);
+		}
+		const unsubscribe = router.subscribe("onResolved", () => {
+			if (navigation === undefined || document.hidden) return;
+			window.clearTimeout(navigation);
+			navigation = undefined;
+			block(false);
+			mask(false);
+		});
+		window.addEventListener("popstate", historyChange);
 		window.addEventListener("storage", storage);
 		window.addEventListener("pagehide", hide);
 		window.addEventListener("pageshow", restore);
 		document.addEventListener("visibilitychange", resume);
 		return () => {
 			revision++;
+			window.clearInterval(timer);
+			window.clearTimeout(navigation);
+			unsubscribe();
+			window.removeEventListener("popstate", historyChange);
 			window.removeEventListener("storage", storage);
 			window.removeEventListener("pagehide", hide);
 			window.removeEventListener("pageshow", restore);
 			document.removeEventListener("visibilitychange", resume);
 		};
-	}, [entry, locked, query, ready]);
+	}, [entry, locked, query, ready, router]);
 
 	if (locked)
 		return (
@@ -151,7 +220,7 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 				</main>
 			)}
 			<div
-				hidden={blocked}
+				hidden={blocked || masked}
 				className={ready ? "studio-layout" : "entry-layout"}
 			>
 				{entry !== "denied" && (

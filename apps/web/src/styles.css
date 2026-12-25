@@ -715,3 +715,115 @@
 		}
 	}
 }
+
+@layer components {
+	.security,
+	.code-sheet,
+	.security-group,
+	.print-codes,
+	.security li {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0.75rem;
+	}
+	.security {
+		margin-top: 1.25rem;
+		gap: 1.5rem;
+	}
+	.security h2,
+	.code-sheet h2 {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		font-size: 1.5rem;
+		font-weight: 700;
+		line-height: 1.2;
+	}
+	.security h3,
+	.code-sheet h3 {
+		font-size: 1.175rem;
+		font-weight: 650;
+	}
+	.security li,
+	.security-group + .security-group {
+		padding-block: 1rem;
+		border-top: 1px solid var(--border);
+	}
+	.security li {
+		gap: 0.3rem;
+	}
+	.security li span {
+		color: var(--muted-foreground);
+		font-size: 0.95rem;
+	}
+	.security li button {
+		margin-top: 0.5rem;
+	}
+	.security form {
+		margin: 0;
+		gap: 1rem;
+	}
+	.print-codes {
+		background: var(--secondary);
+		padding: 1rem;
+		border-radius: var(--radius);
+	}
+	.print-codes li {
+		border: none;
+		display: block;
+		padding: 0.45rem 0;
+		overflow-wrap: anywhere;
+	}
+	.print-codes code {
+		font-size: 0.95rem;
+		font-weight: 600;
+		line-height: 1.55;
+	}
+}
+.security button,
+.code-sheet button,
+.account-form .forgot {
+	height: auto;
+	white-space: normal;
+	padding-block: 0.55rem;
+}
+.account-form .forgot {
+	width: 100%;
+	margin-top: 0.5rem;
+}
+@media print {
+	body:has(.print-codes)
+		*:not(:has(.print-codes), .print-codes, .print-codes *) {
+		display: none !important;
+	}
+	body:not([hidden]):has(.print-codes) *:not([hidden]):has(.print-codes) {
+		display: block !important;
+		margin: 0 !important;
+		padding: 0 !important;
+		border: none !important;
+		box-shadow: none !important;
+		max-width: none !important;
+		min-height: 0 !important;
+	}
+	.print-codes {
+		color: black;
+		background: white;
+		break-inside: avoid;
+	}
+	.print-codes code {
+		font-size: 13pt;
+	}
+	body:has(.print-codes) [hidden] {
+		display: none !important;
+	}
+}
+
+/* A browser shortcut must not bypass the online print check. */
+@media print {
+	.code-sheet:not([data-print-ready="true"]) .print-codes {
+		display: none !important;
+	}
+	.code-sheet:not([data-print-ready="true"])::before {
+		content: "Use Print or save as PDF in StitchJot to check your codes first.";
+	}
+}

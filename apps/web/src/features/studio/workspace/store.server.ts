@@ -1,3 +1,4 @@
+import { live, resolveWorkspace } from "../../../server/transaction";
 import type { Setup } from "../profile/model";
 import type { Pool } from "pg";
 import { createHash } from "node:crypto";
@@ -8,21 +9,17 @@ export async function scoped(
 	pool: Pool,
 	actor: string,
 	request?: Command | Setup | string,
+	sessionId?: string,
 ) {
 	const tx = await pool.connect();
 	try {
 		await tx.query("begin");
-		await tx.query("select set_config('app.actor',$1,true)", [actor]);
-		const mapping = await tx.query(
-			"select workspace from owner where actor=$1 and active",
-			[actor],
-		);
-		if (!mapping.rowCount) {
+		const key = await resolveWorkspace(tx, actor);
+		if (!key) {
 			await tx.query("rollback");
 			return { status: "denied" } as const;
 		}
-		const key = mapping.rows[0].workspace;
-		await tx.query("select set_config('app.workspace',$1,true)", [key]);
+
 		const { rows } = await tx.query<Saved>(
 			"select " +
 				columns +
@@ -30,6 +27,10 @@ export async function scoped(
 				(typeof request === "object" ? " for update" : ""),
 			[key],
 		);
+		if (sessionId && !(await live(tx, actor, sessionId))) {
+			await tx.query("rollback");
+			return { status: "denied" } as const;
+		}
 		const current = rows[0];
 		if (!current) throw Error();
 		let status: "read" | "missing" | "saved" | "conflict" = "read";

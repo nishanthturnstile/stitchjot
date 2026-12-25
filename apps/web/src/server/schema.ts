@@ -15,6 +15,7 @@ export const workspace = pgTable(
 	"workspace",
 	{
 		id: uuid().primaryKey(),
+		securityVersion: integer("security_version").default(0).notNull(),
 		zone: text().default("Asia/Kolkata").notNull(),
 		unit: text(),
 		studio: text(),
@@ -58,4 +59,30 @@ export const throttle = pgTable("throttle", {
 	key: text().primaryKey(),
 	count: integer().notNull(),
 	starts: timestamp({ withTimezone: true }).notNull(),
+});
+
+export const recoveryCode = pgTable(
+	"recovery_code",
+	{
+		workspace: uuid()
+			.notNull()
+			.references(() => workspace.id),
+		actor: text()
+			.notNull()
+			.references(() => owner.actor),
+		verifier: text().notNull(),
+		generation: uuid().notNull().defaultRandom(),
+		expires: timestamp({ withTimezone: true }).notNull(),
+		used: timestamp({ withTimezone: true }),
+		revoked: timestamp({ withTimezone: true }),
+	},
+	(t) => [primaryKey({ columns: [t.workspace, t.actor, t.verifier] })],
+);
+
+export const operatorAudit = pgTable("operator_audit", {
+	approval: uuid().primaryKey(),
+	workspace: uuid()
+		.notNull()
+		.references(() => workspace.id),
+	at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 });

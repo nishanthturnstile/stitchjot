@@ -1,6 +1,6 @@
 # StitchJot · private workspace
 
-T003 implements email/password registration, sign-in, studio onboarding, a responsive dashboard and measurement units. Recovery, customer records and photo capture come later. Use synthetic data only. [Acceptance evidence](docs/implementation-plans/T003-verification.md) · [Plan](docs/implementation-plans/T003-workspace-foundation.md)
+T003 implements email/password registration, sign-in, studio onboarding, a responsive dashboard and measurement units. T004 adds recovery codes, session controls, restricted operator assistance and encrypted database recovery. Customer records and photo capture come later. Use synthetic data only. [Acceptance evidence](docs/implementation-plans/T003-verification.md) · [Plan](docs/implementation-plans/T003-workspace-foundation.md)
 
 ## Start a disposable workspace
 
@@ -25,6 +25,14 @@ For the optional test owner, use **/sign-in** and read the local `.secrets/owner
 The generator refuses to replace an existing private directory. It writes read-only files under a mode-0700 directory, mounted individually at /run/secrets by [Compose](compose.yaml). Keep the parent private. The database gets postgres, stitch_migrate and stitch_app on first boot. The migration job gets only stitch_migrate; app gets only stitch_app and auth; owner gets stitch_migrate, auth and owner (JSON email/password); media and storage get only media (strict single-line S3 identity). Keep these files with their matching volumes. Never regenerate credentials as a restart procedure.
 
 The owner job never runs automatically. A repeat is refused. If setup was interrupted, privately verify the single unmapped identity in PostgreSQL against the original input and confirm no owner exists. Only then use `docker compose run --rm -e RESUME_ID owner` with RESUME_ID exported as that stable user ID. Resume rechecks the email and password and never changes credentials. Investigate inconsistent partial accounts rather than adopting them.
+
+## Account recovery and backups
+
+In **Settings → Security**, confirm your password and generate a sheet. Print or save as PDF on a private device, away from shared printers. The eight codes are shown once and expire after a year. Using one or replacing the sheet cancels the whole previous set. Use **Print or save as PDF** so StitchJot can check that the sheet is still valid. Switching away or two minutes of inactivity hides the codes. After a lost reply, reopen Settings in the same tab to check whether the sheet changed. Replace it if you missed the codes; they cannot be redisplayed. Review the browser list to end one session or all others while staying signed in here.
+
+On **Sign in → Forgot password?**, enter your email, a code and a different new password twice. Save the new sheet, then sign in. All old sessions end. If the reply is interrupted, try the new password first. If it works, replace any missed codes in Settings. Otherwise try the original code again. Password recovery and Settings confirmation have separate limits of six per account and 30 per trusted source per minute, including successful requests.
+
+No sheet or password? A new account cannot open an old studio. See [restricted assistance, key handling and isolated restore](docs/implementation-plans/T004-operations.md). Database recovery intentionally restores no usable credentials. For a disposable two-project test run `bash ops/rehearse.sh`. No production scheduling or external transfers are enabled. [T004 plan](docs/implementation-plans/T004-account-recovery-and-backup.md) · [Verification](docs/implementation-plans/T004-verification.md).
 
 ## Persistence and outage demonstration
 

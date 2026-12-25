@@ -9,6 +9,8 @@ x-runtime: &runtime
   image: ${COMPOSE_PROJECT_NAME}-web
 services:
   db:
+    # Don't log statement text or constraint details containing private rows.
+    command: ["postgres", "-c", "log_min_error_statement=panic", "-c", "log_error_verbosity=terse"]
     image: postgres:18-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0
     environment:
       { POSTGRES_DB: stitch, POSTGRES_PASSWORD_FILE: /run/secrets/postgres }
@@ -64,11 +66,52 @@ services:
     networks: [storage]
     secrets: [media]
     command: ["bun", "src/server/media/check.ts"]
+  provision-ops:
+    profiles: [ops]
+    image: postgres:18-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0
+    volumes:
+      - ./ops/provision.sh:/provision.sh:ro
+      - ./ops/archive-checks.sql:/archive-checks.sql:ro
+    secrets: [postgres, stitch_backup, stitch_restore, stitch_assist]
+    entrypoint: ["bash","/provision.sh"]
+  enable-restore:
+    profiles: [ops]
+    image: postgres:18-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0
+    volumes: [./ops/enable-restore.sh:/enable.sh:ro]
+    secrets: [postgres]
+    entrypoint: ["bash","/enable.sh"]
+  assist:
+    <<: *runtime
+    profiles: [ops]
+    environment: *db
+    secrets: [stitch_assist]
+    command: ["bun","src/server/assist.ts"]
+  backup:
+    profiles: [ops]
+    build: ./ops
+    secrets: [stitch_backup, recipient]
+    volumes:
+      - type: bind
+        source: ${ARCHIVE_DIR:-./.secrets/archives}
+        target: /archives
+        bind: { create_host_path: false }
+    command: ["backup"]
+  restore:
+    profiles: [ops]
+    build: ./ops
+    secrets: [stitch_restore, identity]
+    volumes:
+      - type: bind
+        source: ${RESTORE_SET:-./.secrets/restore-set}
+        target: /archive
+        read_only: true
+        bind: { create_host_path: false }
+    command: ["restore"]
   integration:
     build: { context: ., target: tooling }
     profiles: [ops]
     environment: *db
-    secrets: [stitch_migrate, stitch_app]
+    secrets: [stitch_migrate, stitch_app, auth]
     command:
       [
         "pnpm",
@@ -91,3 +134,8 @@ secrets:
   auth: { file: .secrets/auth }
   media: { file: .secrets/media }
   owner: { file: .secrets/owner }
+  stitch_backup: { file: .secrets/ops/stitch_backup }
+  stitch_restore: { file: .secrets/ops/stitch_restore }
+  stitch_assist: { file: .secrets/ops/stitch_assist }
+  recipient: { file: "${BACKUP_RECIPIENT:-./.secrets/ops/recipient}" }
+  identity: { file: "${RESTORE_IDENTITY:-./.secrets/ops/identity}" }

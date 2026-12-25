@@ -3,12 +3,15 @@ import { read, settings } from "@/features/studio/workspace/api";
 import { Workspace } from "@/features/access/session/Workspace";
 export const Route = createFileRoute("/_workspace")({
 	beforeLoad: async ({ context, location }) => {
-		const result = await read().catch(() => ({
-			status: "unavailable" as const,
-		}));
+		const result = await read({ signal: AbortSignal.timeout(10000) }).catch(
+			() => ({
+				status: "unavailable" as const,
+			}),
+		);
 		const path = location.pathname.replace(/\/$/, "");
 		const publicPage = path === "/sign-in" || path === "/sign-up";
 		if (!("current" in result)) {
+			if (result.status === "denied") context.query.clear();
 			if (result.status === "denied" && !publicPage)
 				throw redirect({ to: "/sign-in", replace: true });
 			return { entry: result.status, ready: false };

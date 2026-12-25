@@ -7,7 +7,7 @@ export async function access(request?: Command | Setup | string) {
 	try {
 		const session = await auth.api.getSession({ headers: getRequestHeaders() });
 		if (!session) return { status: "denied" } as const;
-		return await scoped(pool, session.user.id, request);
+		return await scoped(pool, session.user.id, request, session.session.id);
 	} catch {
 		return { status: "unavailable" } as const;
 	}
