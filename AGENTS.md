@@ -12,16 +12,16 @@ Build a private, phone-friendly working tool for a home tailor. The order book m
 
 ## Read only the relevant sources
 
-| Question | Authority |
-| --- | --- |
-| Who is this for, and what stays out of scope? | [Product plan](docs/core/01-product-plan.md) |
-| What must the user be able to do? | [Requirements and worked scenarios](docs/core/02-requirements.md) |
-| Where does the behaviour live? Which versions and boundaries apply? | [Architecture and tech stack](docs/core/03-architecture-and-tech-stack.md) |
-| How should a screen look and behave? | [Selvedge design system](docs/design/01-design-system.md) and [theme tokens](docs/design/selvedge.css) |
-| How are readings taken, compared and reused? | [Measurement specification](docs/engineering/01-measurement-specification.md) |
-| How are pieces constructed, checked and versioned? | [Pattern engine specification](docs/engineering/02-pattern-engine-specification.md) |
-| How does a saved drawing reach paper or cloth? | [Transfer specification](docs/engineering/03-pattern-transfer-specification.md) and [calibration sheet](docs/engineering/assets/a4-calibration-sheet.pdf) |
-| Which physical use has actually been demonstrated? | [Physical validation guide](docs/engineering/04-physical-validation-guide.md) plus recorded workshop evidence |
+| Question                                                            | Authority                                                                                                                                                 |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Who is this for, and what stays out of scope?                       | [Product plan](docs/core/01-product-plan.md)                                                                                                              |
+| What must the user be able to do?                                   | [Requirements and worked scenarios](docs/core/02-requirements.md)                                                                                         |
+| Where does the behaviour live? Which versions and boundaries apply? | [Architecture and tech stack](docs/core/03-architecture-and-tech-stack.md)                                                                                |
+| How should a screen look and behave?                                | [Selvedge design system](docs/design/01-design-system.md) and [theme tokens](docs/design/selvedge.css)                                                    |
+| How are readings taken, compared and reused?                        | [Measurement specification](docs/engineering/01-measurement-specification.md)                                                                             |
+| How are pieces constructed, checked and versioned?                  | [Pattern engine specification](docs/engineering/02-pattern-engine-specification.md)                                                                       |
+| How does a saved drawing reach paper or cloth?                      | [Transfer specification](docs/engineering/03-pattern-transfer-specification.md) and [calibration sheet](docs/engineering/assets/a4-calibration-sheet.pdf) |
+| Which physical use has actually been demonstrated?                  | [Physical validation guide](docs/engineering/04-physical-validation-guide.md) plus recorded workshop evidence                                             |
 
 Use the current request for scope. Surface material conflicts rather than silently changing a business rule. Keep task and requirement IDs stable. Do not treat archived prototypes, example numbers or the [visual preview](docs/design/preview.html) as production logic.
 

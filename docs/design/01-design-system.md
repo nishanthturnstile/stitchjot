@@ -20,12 +20,12 @@ This is a design contract for [one vertical slice at a time](../core/04-implemen
 
 Use **shadcn/ui with Base UI**, the **base-nova** preset and Lucide icons. Do not mix in Radix components or copy its trigger APIs. The [candidate pins](../core/03-architecture-and-tech-stack.md#2-stack-and-library-choices) checked 25 December 2026 are Tailwind CSS and its Vite plugin **4.3.5** (latest stable at review), shadcn CLI **4.24.1**, `@base-ui/react` **1.10.0**, `lucide-react` **1.96.0**, `tw-animate-css` **1.5.0** and `@fontsource-variable/source-sans-3` **5.3.2**. Pin reviewed versions and the pnpm lockfile at scaffold; review upgrades rather than floating production builds to latest.
 
-| Owner in the planned app | Contract |
-| --- | --- |
-| `apps/web/src/styles.css` | Import Tailwind v4 once via the Vite setup. Merge [Selvedge](./selvedge.css) in place of conflicting generated theme values. Keep CSS variables, font, focus and shared sizing here, not in route-specific themes. |
-| `apps/web/src/ui` | Own the generated React source. Configure `components.json` with `rsc: false`, `aliases.ui` → `@/ui`, `aliases.utils` → `@/lib/utils`, CSS variables on and the global stylesheet above. Check actual imports and Base UI selection after generation. Keep the local class helper at the configured alias. |
-| `apps/web/src/features` | Compose shared controls into a measurement field, order item row, transfer checklist or evidence panel. Pass in findings from the domain; never calculate eligibility, price or measurement policy inside a badge or button. |
-| `apps/web/src/routes` | Own shell, navigation, focus on route changes and page composition. Keep private data out of the public boot shell, page titles, URLs and diagnostics. |
+| Owner in the planned app  | Contract                                                                                                                                                                                                                                                                                                   |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/styles.css` | Import Tailwind v4 once via the Vite setup. Merge [Selvedge](./selvedge.css) in place of conflicting generated theme values. Keep CSS variables, font, focus and shared sizing here, not in route-specific themes.                                                                                         |
+| `apps/web/src/ui`         | Own the generated React source. Configure `components.json` with `rsc: false`, `aliases.ui` → `@/ui`, `aliases.utils` → `@/lib/utils`, CSS variables on and the global stylesheet above. Check actual imports and Base UI selection after generation. Keep the local class helper at the configured alias. |
+| `apps/web/src/features`   | Compose shared controls into a measurement field, order item row, transfer checklist or evidence panel. Pass in findings from the domain; never calculate eligibility, price or measurement policy inside a badge or button.                                                                               |
+| `apps/web/src/routes`     | Own shell, navigation, focus on route changes and page composition. Keep private data out of the public boot shell, page titles, URLs and diagnostics.                                                                                                                                                     |
 
 When scaffolding the Start workspace, register the Tailwind Vite plugin as specified in the architecture. Use the following import order at the top of the app's global stylesheet, then include the supplied theme body **once**. Remove conflicting starter variables and automatic dark-mode rules. Import the variable font package at app entry.
 
@@ -46,18 +46,18 @@ Use the [shadcn theme contract](https://ui.shadcn.com/docs/theming), [Tailwind t
 
 The working surface is light: cool paper under white sheets, dark ink, indigo for actions. In the stylesheet, a root variable such as `--primary` maps through `@theme inline` to `--color-primary: var(--primary)`. Use the resulting semantic utilities. Sidebar tokens reuse sheet, ink, selection, rule and focus colours; avoid a second navigation palette. Do not invert the Studio or print artwork when the device changes theme.
 
-| Role | Value | Use |
-| --- | --- | --- |
-| Paper / ink | `#F5F7FA` / `#172438` | `bg-background text-foreground` |
-| Sheet / floating surface | `#FFFFFF` with ink | `bg-card text-card-foreground`; same pair for popovers |
-| Quiet fill / supporting text | `#EEF2F7` / `#526176` | `bg-muted text-muted-foreground`; secondary actions use ink on that fill |
-| Rule / control boundary | `#D7DEE8` / `#728095` | `border-border` for grouping only; `border-input` where a control needs an edge |
-| Thread / on thread / hover | `#3347A3` / `#FFFFFF` / `#293A86` | `bg-primary text-primary-foreground hover:bg-primary-hover` |
-| Selection / label | `#E9EDFF` / `#3347A3` | `bg-accent text-accent-foreground` with selection mark and semantic state |
-| Focus | `#173ECB` | `outline-ring` at full opacity, separate from selection |
-| Review / warning | `#FFF2D7` / `#814A06` | `bg-warning text-warning-foreground` · triangle + “Check the tape level” |
-| Stop / error | `#FDECEE` / `#A42636` | `bg-danger text-danger-foreground` · stop icon + “Scale failed”; destructive button uses white on `bg-destructive` |
-| Verified fact | `#E6F5EF` / `#156349` | `bg-success text-success-foreground` · check + “Payment recorded” |
+| Role                         | Value                             | Use                                                                                                                |
+| ---------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Paper / ink                  | `#F5F7FA` / `#172438`             | `bg-background text-foreground`                                                                                    |
+| Sheet / floating surface     | `#FFFFFF` with ink                | `bg-card text-card-foreground`; same pair for popovers                                                             |
+| Quiet fill / supporting text | `#EEF2F7` / `#526176`             | `bg-muted text-muted-foreground`; secondary actions use ink on that fill                                           |
+| Rule / control boundary      | `#D7DEE8` / `#728095`             | `border-border` for grouping only; `border-input` where a control needs an edge                                    |
+| Thread / on thread / hover   | `#3347A3` / `#FFFFFF` / `#293A86` | `bg-primary text-primary-foreground hover:bg-primary-hover`                                                        |
+| Selection / label            | `#E9EDFF` / `#3347A3`             | `bg-accent text-accent-foreground` with selection mark and semantic state                                          |
+| Focus                        | `#173ECB`                         | `outline-ring` at full opacity, separate from selection                                                            |
+| Review / warning             | `#FFF2D7` / `#814A06`             | `bg-warning text-warning-foreground` · triangle + “Check the tape level”                                           |
+| Stop / error                 | `#FDECEE` / `#A42636`             | `bg-danger text-danger-foreground` · stop icon + “Scale failed”; destructive button uses white on `bg-destructive` |
+| Verified fact                | `#E6F5EF` / `#156349`             | `bg-success text-success-foreground` · check + “Payment recorded”                                                  |
 
 Calculated sRGB contrast on white: ink **15.60:1**, muted ink **6.31:1**, thread **8.17:1**, input boundary **4.01:1**, focus **8.11:1**. Warning, stop and verified text on their own fills each exceed **6.3:1**. Do not lower foreground opacity to create hierarchy. Replace any generated focus utility that suppresses the outline or halves its opacity. Use neutral text for ordinary stages, amber for attention and red for errors or stops, not for a wearer’s size.
 
@@ -65,14 +65,14 @@ Calculated sRGB contrast on white: ink **15.60:1**, muted ink **6.31:1**, thread
 
 Load **Source Sans 3 Variable** locally at app entry, with `"Source Sans 3", system-ui, sans-serif` as fallbacks; keep the UI usable before it loads. Set type in rem relative to the user’s default. Use sentence case and left alignment for labels. Right-align amounts and comparable numbers with `workshop-value` (lining and tabular numerals); keep sign, value and unit together.
 
-| Role | Size / line height at 16 px root | Weight |
-| --- | --- | --- |
-| Page title · `workshop-title` | 28/34 below 64 rem, 32/38 from 64 rem | 650 |
-| Section / key amount | 20/26 | 600 / 700 |
-| Active tape reading | 24/32 | 600 |
-| Body, inputs, actions | 16/24 | 400 body; 600 actions |
-| Labels, hints, dates | 14/20 | 600 labels; 400 supporting text |
-| Compact bottom navigation only | 12/16 | 600 |
+| Role                           | Size / line height at 16 px root      | Weight                          |
+| ------------------------------ | ------------------------------------- | ------------------------------- |
+| Page title · `workshop-title`  | 28/34 below 64 rem, 32/38 from 64 rem | 650                             |
+| Section / key amount           | 20/26                                 | 600 / 700                       |
+| Active tape reading            | 24/32                                 | 600                             |
+| Body, inputs, actions          | 16/24                                 | 400 body; 600 actions           |
+| Labels, hints, dates           | 14/20                                 | 600 labels; 400 supporting text |
+| Compact bottom navigation only | 12/16                                 | 600                             |
 
 - **Rhythm:** 4 px base. Use 4 between label and hint, 8 between related controls, 12 for row padding, 16 between fields, 24 between groups and 32 between major sections. Prefer flex/grid with `gap-*`. Keep explanations under 68 characters per line where space permits.
 - **Shape:** 8 px radius for controls (`rounded-lg`), 12 px for a grouped sheet (`rounded-xl`); 1 px rules, 3 px inset selection mark. No shadow on lists; reserve a soft shadow for a floating menu or dialog. Round pills are for compact labels, not every action.
@@ -81,38 +81,42 @@ Load **Source Sans 3 Variable** locally at app entry, with `"Source Sans 3", sys
 
 ## 4. Layout and navigation
 
+All routes use the [shared mobile viewport](02-mobile-viewport.md). Apply device insets once in the root shell, not in each screen. Fixed bars and portals need their own edge checks.
+
 Use **Overview → Clients → Orders → Pattern Studio → Settings** in that order. Show only available destinations. Before Overview exists, open the most useful available workspace, not a blank dashboard. Studio opens on an item; its global entry offers item selection or recent work, not a blank free-drawing canvas.
 
-| Width | Shell | Work area |
-| --- | --- | --- |
-| Below 48 rem | 16 px gutters; labelled bottom navigation, “Studio” for Pattern Studio; reserve safe-area inset | One column. Put the next action after its context. On focused entry or marking screens, replace bottom navigation with Back and a task action bar; never stack two fixed bars. |
-| 48 to under 64 rem | 24 px gutters; retain labelled bottom navigation | Use extra space for a tape guide beside entry or two related fields. Keep reading order intact in portrait and landscape. |
-| 64 rem and above | 224 px left navigation, full labels; 32 px gutters | Centre a work area up to 1,200 px wide. Main record plus 320 px summary with a 24 px gap when they fit; otherwise stack. Single forms stay within 640 px. Studio may use the full remaining width. |
+| Width              | Shell                                                                                           | Work area                                                                                                                                                                                          |
+| ------------------ | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Below 48 rem       | 16 px gutters; labelled bottom navigation, “Studio” for Pattern Studio; reserve safe-area inset | One column. Put the next action after its context. On focused entry or marking screens, replace bottom navigation with Back and a task action bar; never stack two fixed bars.                     |
+| 48 to under 64 rem | 24 px gutters; left navigation on tablets, bottom navigation on short landscape phones          | Use extra space for a tape guide beside entry or two related fields. Keep reading order intact in portrait and landscape.                                                                          |
+| 64 rem and above   | 224 px left navigation, full labels; 32 px gutters                                              | Centre a work area up to 1,200 px wide. Main record plus 320 px summary with a 24 px gap when they fit; otherwise stack. Single forms stay within 640 px. Studio may use the full remaining width. |
+
+The access shell uses a left rail from 44 rem wide and 30 rem tall (including compact iPads), or at desktop widths from 64 rem. The [shadcn Base UI sidebar](../../apps/web/src/ui/sidebar.tsx) uses a 224 px panel or an 80 px icon rail, plus the left safe area. Toggle with the header button or Cmd/Ctrl+B outside text fields. Keep accessible names, tooltips and 48 px targets in icon mode. Narrow or short phone views keep bottom navigation. Onboarding has no workspace navigation until both steps are committed. Dashboard, Studio details and Settings are the only current destinations.
 
 Each page has one descriptive heading, one leading action per task and an obvious way back. Mark the current link with `aria-current="page"`. Move focus to the main heading on forward navigation. On return restore list position, filters and focus to the originating row. Provide a skip link and labelled landmarks. At 320 CSS px or large text, let labels wrap and stack trailing actions; if navigation labels cannot fit, use a labelled menu. Only a drawing or genuinely two-dimensional comparison may scroll locally in two axes.
 
 ## 5. Components and interaction
 
-| Need | Shared parts and behaviour |
-| --- | --- |
-| Action | `Button`: filled for the next step, outline for alternatives, ghost for quiet utilities, destructive for confirmed loss. “Record ₹500” beats “Submit”. Links navigate; buttons act. No clickable row wrapping other buttons. |
-| Entry | `FieldGroup` → `Field`, persistent `FieldLabel`, description and `FieldError`. Group related options with `FieldSet` and `FieldLegend`. TanStack Form owns edits; Query owns saved data. Bind `data-invalid` on the field, `aria-invalid` and associated descriptions on the control. |
-| Choice | `RadioGroup` for one consequential choice, `Checkbox` for independent facts, `ToggleGroup` for short view filters, `Combobox` for finding a wearer. Show the selected value in text. Do not precheck an observed fact. |
-| Lists | Semantic list for work; `Table` with headers for aligned histories. On narrow screens repeat column meanings beside values. Use a neutral `Badge` for stage; put holds, missing facts and due dates in readable text. |
-| Interruption | `Sheet` for a short contextual edit, `Dialog` for a contained task, `AlertDialog` for consequential confirmation. Title, consequence, safe initial focus, Escape/cancel and focus return. Full route for long work; no nested modals or accidental discard on backdrop tap. |
-| Feedback | `Skeleton` reserves initial space; retain existing content on refresh. `Empty` distinguishes “No orders yet” from “No matches”: offer a first action or **Clear filters**, respectively. `Alert` holds blockers and recovery. Base UI toast only supplements a durable result; never make it the sole receipt. |
+| Need         | Shared parts and behaviour                                                                                                                                                                                                                                                                                     |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Action       | `Button`: filled for the next step, outline for alternatives, ghost for quiet utilities, destructive for confirmed loss. “Record ₹500” beats “Submit”. Links navigate; buttons act. No clickable row wrapping other buttons.                                                                                   |
+| Entry        | `FieldGroup` → `Field`, persistent `FieldLabel`, description and `FieldError`. Group related options with `FieldSet` and `FieldLegend`. TanStack Form owns edits; Query owns saved data. Bind `data-invalid` on the field, `aria-invalid` and associated descriptions on the control.                          |
+| Choice       | `RadioGroup` for one consequential choice, `Checkbox` for independent facts, `ToggleGroup` for short view filters, `Combobox` for finding a wearer. Show the selected value in text. Do not precheck an observed fact.                                                                                         |
+| Lists        | Semantic list for work; `Table` with headers for aligned histories. On narrow screens repeat column meanings beside values. Use a neutral `Badge` for stage; put holds, missing facts and due dates in readable text.                                                                                          |
+| Interruption | `Sheet` for a short contextual edit, `Dialog` for a contained task, `AlertDialog` for consequential confirmation. Title, consequence, safe initial focus, Escape/cancel and focus return. Full route for long work; no nested modals or accidental discard on backdrop tap.                                    |
+| Feedback     | `Skeleton` reserves initial space; retain existing content on refresh. `Empty` distinguishes “No orders yet” from “No matches”: offer a first action or **Clear filters**, respectively. `Alert` holds blockers and recovery. Base UI toast only supplements a durable result; never make it the sole receipt. |
 
 **Access target: [WCAG 2.2 AA](https://www.w3.org/TR/WCAG22/).** Use minimum 48 × 48 CSS px touch targets (`min-h-target min-w-target`) for standalone controls and 8 px between adjacent actions. Keyboard focus gets a 2 px solid outline with a 3 px offset; keep it visible above sticky bars and the software keyboard. Test forced colours, 200% text resizing and 400% zoom. Preserve native Tab, Enter, Space, Escape and arrow-key behaviour. Support paste and password managers. No hover-only instructions, gesture-only commands or colour-only findings.
 
 **Save and recovery language** follows the [write protocol](../core/03-architecture-and-tech-stack.md#the-write-protocol):
 
-| State | What the tailor sees and can do |
-| --- | --- |
-| Editing / saving / committed | “Unsaved changes” → “Saving…” with spinner and duplicate submit blocked → “Saved at 3:42 pm” only after acknowledgement. Announce the result politely. Warn before discarding unsaved edits. |
-| Invalid / blocked | Focus a linked summary on failed submission, preserve input and explain each field in place. For a business stop show **all** unmet conditions with a route to resolve each, not a disabled button with a hidden tooltip. |
-| Offline / unknown result | “Connection lost. Unsaved changes stay on this screen.” For an uncertain commit: “Checking whether ₹500 was recorded.” Reconcile the receipt and history, then retry the same intent with the same command ID if appropriate. Never ask the tailor to cut again. |
-| Stale / failed | “This order changed elsewhere. Compare changes.” Show saved versus edited values before a fresh confirmation. A technical failure offers retry and a safe request ID; a refused draft explains the actual limitation instead. |
-| Session ended | Conceal records, clear private state across tabs and require sign-in before restoring a route. Do not promise that unsaved input survives sign-out or reload. Home-screen installation does not enable offline writes. |
+| State                        | What the tailor sees and can do                                                                                                                                                                                                                                  |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Editing / saving / committed | “Unsaved changes” → “Saving…” with spinner and duplicate submit blocked → “Saved at 3:42 pm” only after acknowledgement. Announce the result politely. Warn before discarding unsaved edits.                                                                     |
+| Invalid / blocked            | Focus a linked summary on failed submission, preserve input and explain each field in place. For a business stop show **all** unmet conditions with a route to resolve each, not a disabled button with a hidden tooltip.                                        |
+| Offline / unknown result     | “Connection lost. Unsaved changes stay on this screen.” For an uncertain commit: “Checking whether ₹500 was recorded.” Reconcile the receipt and history, then retry the same intent with the same command ID if appropriate. Never ask the tailor to cut again. |
+| Stale / failed               | “This order changed elsewhere. Compare changes.” Show saved versus edited values before a fresh confirmation. A technical failure offers retry and a safe request ID; a refused draft explains the actual limitation instead.                                    |
+| Session ended                | Conceal records, clear private state across tabs and require sign-in before restoring a route. Do not promise that unsaved input survives sign-out or reload. Home-screen installation does not enable offline writes.                                           |
 
 ## 6. Workshop screens
 
@@ -120,11 +124,11 @@ Each page has one descriptive heading, one leading action per task and an obviou
 
 Use English first, shop-local dates (initially Asia/Kolkata) and Indian rupee grouping. Pair relative dates with the calendar date and show the year when ambiguous. Keep paise when non-zero. Lead with the date and **New order**. Group late and due work first, then upcoming trials, work that can proceed, pickups, outstanding money and property. A row names the wearer, garment, actual date, issue and next action. Link to the exact item or order. Example for **Friday 25 Dec 2026**:
 
-| Promise | Work | Next action |
-| --- | --- | --- |
-| Overdue · 24 Dec | Meena’s blouse · on hold for customer lining | Contact Meena |
-| Trial today · 25 Dec | Priya’s kurti · stitching | Open fitting details |
-| Delivery · 26 Dec | Priya’s straight pant · ready | Arrange collection |
+| Promise              | Work                                         | Next action          |
+| -------------------- | -------------------------------------------- | -------------------- |
+| Overdue · 24 Dec     | Meena’s blouse · on hold for customer lining | Contact Meena        |
+| Trial today · 25 Dec | Priya’s kurti · stitching                    | Open fitting details |
+| Delivery · 26 Dec    | Priya’s straight pant · ready                | Arrange collection   |
 
 Today is not overdue. Keep held pieces in the week’s unfinished commitments; exclude drafts and cancellations. Show trials separately from workload and compare the week with capacity and delivery buffer before promising another date. Put monthly order count, booked value and net receipts below daily work. An unpaid delivered garment leaves sewing, not collections.
 
@@ -134,12 +138,12 @@ Search by name or partial phone. A shared result lists **Meena · contact and we
 
 **Meena’s festival order · Partly delivered** is one page, not four disconnected orders:
 
-| Section | Example |
-| --- | --- |
-| Pieces | Meena’s first blouse ₹600 delivered; second blouse ₹600 held for lining. Priya’s kurti and pant share one ₹1,000 suit price; each keeps its own stage, trial and promised date. |
-| Money | Agreed ₹2,200 · Net cash ₹500 · Credits ₹0 · **Due ₹1,700**. Show allocations, not a second charge for the set. A negative balance reads “Refund or credit due”, never ₹0. |
+| Section  | Example                                                                                                                                                                                                   |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pieces   | Meena’s first blouse ₹600 delivered; second blouse ₹600 held for lining. Priya’s kurti and pant share one ₹1,000 suit price; each keeps its own stage, trial and promised date.                           |
+| Money    | Agreed ₹2,200 · Net cash ₹500 · Credits ₹0 · **Due ₹1,700**. Show allocations, not a second charge for the set. A negative balance reads “Refund or credit due”, never ₹0.                                |
 | Property | “Meena’s sample blouse: return pending.” Offer **Record return** independently of delivery or payment. Received cloth can still be too narrow. Require permission before detaching or substituting cloth. |
-| Actions | Select ready pieces for handover. Keep **Record payment**, **Return property** and **Preview customer slip** separate. Review the selected names and consequences before committing. |
+| Actions  | Select ready pieces for handover. Keep **Record payment**, **Return property** and **Preview customer slip** separate. Review the selected names and consequences before committing.                      |
 
 Show item progress as **Booked → Cut → Stitching ↔ Trial/alteration → Ready → Delivered** with dated history, not a freely editable status picker. Trial can repeat; only no-cut services bypass Cut. Hold preserves the stage. Cancel undelivered work with reason, retained charges, deposit and outstanding property visible. Delivered and cancelled pieces stay closed. Corrections to money use linked entries. Read the order’s aggregate stage from the saved result.
 
@@ -174,11 +178,11 @@ Lead with **“Meena’s darted blouse · Plain cotton · Revision 3”** and se
 
 On a phone put the selected piece above a short inspector, with **Pieces / Checks / Compare** available without covering the drawing. On desktop keep the SVG beside the inspector. Offer whole pattern, named piece, zoom, fit view, pan controls, point list and two-point distance. Pair drag/pinch with keyboard and single-tap alternatives. Provide a text inventory of pieces, quantities, sides, dimensions and findings. Without calibrated display say **“Not actual size”**.
 
-| Mark | Screen convention, readable in greyscale |
-| --- | --- |
-| Cut / stitch | Solid 2 px ink outer cut path; 1.5 px indigo stitch path with 6 px dash / 4 px gap. Label both. Show allowance between them, not another cut line. |
-| Fold / grain | Dash-dot line labelled “Place on fold”; double-headed directional arrow labelled “Grain”. |
-| Dart / notch / quantity | Paired legs meeting at a marked tip; short matching ticks; explicit “Cut 2, mirrored” or “Cut 1 on fold”. Separate fabric and lining. |
+| Mark                    | Screen convention, readable in greyscale                                                                                                           |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cut / stitch            | Solid 2 px ink outer cut path; 1.5 px indigo stitch path with 6 px dash / 4 px gap. Label both. Show allowance between them, not another cut line. |
+| Fold / grain            | Dash-dot line labelled “Place on fold”; double-headed directional arrow labelled “Grain”.                                                          |
+| Dart / notch / quantity | Paired legs meeting at a marked tip; short matching ticks; explicit “Cut 2, mirrored” or “Cut 1 on fold”. Separate fabric and lining.              |
 
 Use screen-stable stroke weights and selectable labels. Magnification never changes geometry. Print uses physical units from the [saved drawing](../engineering/02-pattern-engine-specification.md#2-shared-drawing-contract), not CSS pixels. Show a legend and equivalent descriptions. Label pattern points consistently in the SVG, the keyboard list and both transfer guides. Compare labelled previous and current contours, changed inputs and numerical differences; offer separate views if lines coincide. Undo/redo affects preview edits only.
 
@@ -194,13 +198,13 @@ Follow the [transfer specification](../engineering/03-pattern-transfer-specifica
 
 Show plain-language permissions, not an editable qualification switch. The [physical validation guide](../engineering/04-physical-validation-guide.md#2-permitted-use) owns these cumulative limits:
 
-| Evidence for this scope | What the UI may offer |
-| --- | --- |
-| R0 · Untested | Inspect; only after approval, test on paper. No cloth. |
-| R1 · Full-size paper, seams, closed sizes and folded darts checked | Supervised trial in inexpensive cotton only. |
-| R2 · Three passing wearers spanning small, medium and plus sizes, at most one correction each, final fit verified | Low-risk family cotton within tested range. |
-| R3 · R2 plus supervised results on ≥10 distinct wearers **or** ≥15 garments, ≥80% unchanged, no re-cut, alterations recorded | Everyday customer cotton within demonstrated scope. |
-| R4 · R3 plus this wearer’s prior good fit, relevant style and fabric evidence and explicit tailor review | Consider this particular precious-cloth job only. |
+| Evidence for this scope                                                                                                      | What the UI may offer                                  |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| R0 · Untested                                                                                                                | Inspect; only after approval, test on paper. No cloth. |
+| R1 · Full-size paper, seams, closed sizes and folded darts checked                                                           | Supervised trial in inexpensive cotton only.           |
+| R2 · Three passing wearers spanning small, medium and plus sizes, at most one correction each, final fit verified            | Low-risk family cotton within tested range.            |
+| R3 · R2 plus supervised results on ≥10 distinct wearers **or** ≥15 garments, ≥80% unchanged, no re-cut, alterations recorded | Everyday customer cotton within demonstrated scope.    |
+| R4 · R3 plus this wearer’s prior good fit, relevant style and fabric evidence and explicit tailor review                     | Consider this particular precious-cloth job only.      |
 
 Show counts, failures, pending outcomes and scope, not a confidence percentage. Do not inherit evidence across changed method, variation, fabric, body range or unverified route. A straight-grain blouse does not prove bias or patti. Each new style needs its own tests.
 

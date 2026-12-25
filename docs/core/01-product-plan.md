@@ -4,7 +4,7 @@
 
 **Delivery order:** [owner sign-in and saved units](./04-implementation-roadmap.md#1-private-access) → [private order book](./04-implementation-roadmap.md#4-delivery-and-repeat-work) → [one generated pattern](./04-implementation-roadmap.md#5-one-generated-pattern) → [remaining styles](./04-implementation-roadmap.md#6-core-collection). See the [requirements and examples](./02-requirements.md), [architecture](./03-architecture-and-tech-stack.md) and [task-to-requirement map](./04-implementation-roadmap.md#requirement-mapping) for implementation.
 
-**Initial access:** The owner signs in with email and password. One-time passcode (OTP) sign-in is deferred; the [initial access and recovery flow](./02-requirements.md#req-001--open-and-recover-a-private-workspace) does not depend on it.
+**Initial access:** An owner registers with a unique email and password. Each account has its own private workspace. First access collects the owner and studio names, then units; later visits open the dashboard. One-time passcode (OTP) sign-in is deferred; the [initial access and recovery flow](./02-requirements.md#req-001--open-and-recover-a-private-workspace) does not depend on it.
 
 ## 1. The product
 
@@ -38,7 +38,7 @@ The blouse due tomorrow may still be waiting for lining, while a kurti due later
 
 Fit belongs to the wearer, even when one person places an order for several family members. Start with the garment she liked and the measurements taken for it. Check what still applies, what has changed and what the new design calls for. A booking can begin with incomplete information; cutting calls for greater certainty.
 
-A well-fitting sample garment, often called an *alavu*, is a legitimate starting point. Its finished dimensions already include room to move. Treating them as body measurements and adding that room again could spoil the fit. A request for a deeper back or a longer sleeve is a choice for this garment, not a change to the wearer’s body.
+A well-fitting sample garment, often called an _alavu_, is a legitimate starting point. Its finished dimensions already include room to move. Treating them as body measurements and adding that room again could spoil the fit. A request for a deeper back or a longer sleeve is a choice for this garment, not a change to the wearer’s body.
 
 ### Am I ready to cut?
 
@@ -56,23 +56,23 @@ That distinction is the basis of personalisation. A successful adjustment is a s
 
 ### From product decisions to planned work
 
-| Decision | Start with | Implementation |
-| --- | --- | --- |
-| Can I promise this order? | [Booking](./02-requirements.md#req-003--book-one-job-with-incomplete-information), [price](./02-requirements.md#req-005--agree-a-price-once) and [capacity](./02-requirements.md#req-015--decide-what-to-work-on-today) | T006–T010, T018 |
-| What needs attention today? | [Property](./02-requirements.md#req-008--account-for-cloth-samples-and-missing-supplies), [handover](./02-requirements.md#req-013--finish-deliver-or-cancel-individual-pieces) and [Overview](./02-requirements.md#req-015--decide-what-to-work-on-today) | T011, T016, T018 |
-| What can I reuse? | [Wearer identity](./02-requirements.md#req-002--find-the-right-wearer), [samples](./02-requirements.md#req-010--work-from-a-sample-garment) and [measurement selection](./02-requirements.md#req-011--prepare-the-right-measurements-for-this-item) | T005, T012–T014 |
-| Am I ready to cut? | [Independent hand draft](./02-requirements.md#req-012--record-an-actual-hand-drafted-cut) or [generated pattern](./02-requirements.md#req-022--use-a-proven-drawing-for-the-right-cloth) | T015 independently; T021–T029 for the first generated style |
-| What should I remember? | [Fitting and repeat order](./02-requirements.md#req-014--learn-from-a-fitting-without-rewriting-the-past) | T017 |
+| Decision                    | Start with                                                                                                                                                                                                                                                | Implementation                                              |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Can I promise this order?   | [Booking](./02-requirements.md#req-003--book-one-job-with-incomplete-information), [price](./02-requirements.md#req-005--agree-a-price-once) and [capacity](./02-requirements.md#req-015--decide-what-to-work-on-today)                                   | T006–T010, T018                                             |
+| What needs attention today? | [Property](./02-requirements.md#req-008--account-for-cloth-samples-and-missing-supplies), [handover](./02-requirements.md#req-013--finish-deliver-or-cancel-individual-pieces) and [Overview](./02-requirements.md#req-015--decide-what-to-work-on-today) | T011, T016, T018                                            |
+| What can I reuse?           | [Wearer identity](./02-requirements.md#req-002--find-the-right-wearer), [samples](./02-requirements.md#req-010--work-from-a-sample-garment) and [measurement selection](./02-requirements.md#req-011--prepare-the-right-measurements-for-this-item)       | T005, T012–T014                                             |
+| Am I ready to cut?          | [Independent hand draft](./02-requirements.md#req-012--record-an-actual-hand-drafted-cut) or [generated pattern](./02-requirements.md#req-022--use-a-proven-drawing-for-the-right-cloth)                                                                  | T015 independently; T021–T029 for the first generated style |
+| What should I remember?     | [Fitting and repeat order](./02-requirements.md#req-014--learn-from-a-fitting-without-rewriting-the-past)                                                                                                                                                 | T017                                                        |
 
 ## 4. Garment focus
 
 **Keep the order book broad and the promise of automatic drafting narrow.** The initial focus is made-to-measure woven saree blouses and chudidar or salwar-suit sets for adult women. The tailor can manage the whole job even when she drafts some or all of it herself.
 
-| Scope | Product decision |
-| --- | --- |
-| First pattern to implement | Build the darted saree blouse in plain cotton first unless the owner requests a straight kameez or straight pant instead. Finish the full workflow for one style before adding the others. |
-| Core pattern collection | Darted saree blouse, straight pant, straight kameez with side slits and A-line kurti. These cover a blouse and two everyday suit silhouettes. Each needs its own evidence of fit. |
-| Other work | Princess blouses, gathered churidar bottoms and plain salwars are candidates for further drafting support. They remain valid orders in the meantime. A straight pant is never a substitute for a churidar. Dupatta finishing and alterations need no generated pattern. |
+| Scope                      | Product decision                                                                                                                                                                                                                                                        |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First pattern to implement | Build the darted saree blouse in plain cotton first unless the owner requests a straight kameez or straight pant instead. Finish the full workflow for one style before adding the others.                                                                              |
+| Core pattern collection    | Darted saree blouse, straight pant, straight kameez with side slits and A-line kurti. These cover a blouse and two everyday suit silhouettes. Each needs its own evidence of fit.                                                                                       |
+| Other work                 | Princess blouses, gathered churidar bottoms and plain salwars are candidates for further drafting support. They remain valid orders in the meantime. A straight pant is never a substitute for a churidar. Dupatta finishing and alterations need no generated pattern. |
 
 A neckline or sleeve preference need not become a new garment category. A change that affects how the garment hangs or is assembled, such as cutting a blouse on the bias, deserves a fresh trial even when the style looks familiar.
 
@@ -96,10 +96,10 @@ A future 3D preview could help a customer choose between necklines or sleeve sty
 
 The first sign of success is **a repeat order the tailor completes independently, using a previous fitting to make a better decision**. Compare the experience with her current practice, including time spent measuring, printing, assembling, marking and correcting. A quicker drawing is of little value if it adds more work at the cutting table.
 
-| Question | Evidence worth looking for |
-| --- | --- |
-| Has it earned a place in her working day? | She chooses it over a parallel notebook for eight consecutive weeks of real orders after the first successful cotton trials. She can account for promised dates, customer property and money still due. |
+| Question                                           | Evidence worth looking for                                                                                                                                                                                                               |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Has it earned a place in her working day?          | She chooses it over a parallel notebook for eight consecutive weeks of real orders after the first successful cotton trials. She can account for promised dates, customer property and money still due.                                  |
 | Is drafting helping without putting cloth at risk? | Across at least 15 garments made from the first trialled pattern, at least 80% need no pattern change, none need a re-cut and no customer cloth is ruined. Count failed attempts, unsupported cases and help needed alongside successes. |
-| Is it worth offering to others? | Independent tailors return to it, complete real garments without coaching, and succeed even without a printer. Some pay to keep using it, and the time needed to support them is sustainable. |
+| Is it worth offering to others?                    | Independent tailors return to it, complete real garments without coaching, and succeed even without a printer. Some pay to keep using it, and the time needed to support them is sustainable.                                            |
 
 These are [evaluation targets](./02-requirements.md#5-success-criteria-and-boundaries) for real use, not development tasks, cut permissions, results or guarantees. Assessing demand from other shops is a future business decision, not a reason to add subscriptions or staff accounts now. If the order book proves useful but drafting falls short, keep the order book and narrow the drafting scope. If the product works well for one household but not for other shops, **a dependable private assistant is a successful outcome in its own right.**

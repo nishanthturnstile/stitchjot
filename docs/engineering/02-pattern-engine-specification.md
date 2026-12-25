@@ -8,13 +8,13 @@ Use the [measurement specification](./01-measurement-specification.md) for input
 
 Implement the first choice as one complete journey, normally a darted blouse. Use the same pure calculations in a browser worker and on the server. Inputs include no client name, phone number, image or clock. Let the caller supply the reference date and policy for resolving measurements. A preview must not write a cut, an approval or a fit adjustment.
 
-| Record | Required content |
-| --- | --- |
-| `DraftRequest` | Stable recipe ID and version, body or supported sample route, qualified input keys, resolved options and defaults, accepted fit deltas with sources, explicit edits and reasons. |
-| Input | Dictionary ID plus side, view, level and method where applicable; body/sample/design basis, original observations and units, source/date, chosen or measured status, resolved mm, sample ID where relevant. Preserve raw readings and how they were resolved in the snapshot. |
-| `DraftOutcome` | Either a complete document or a refusal with rule ID, explanation and named fields to revisit. Preserve a refusal for evaluation; never return a partially drawable cutting template. |
-| `RuleSet` | Separately versioned recipe rules, required keys per route, supported material and option combinations, tolerance ceilings, mandatory versus optional checks, explanations and exclusions. A document cannot relax its own rules. |
-| `PatternRevision` | Per-item immutable snapshot, request, parent, method, engine/build, dictionary, rule, contract and hash versions; document, fingerprints, findings and omissions. An approval is a separate record referring to this exact revision. |
+| Record            | Required content                                                                                                                                                                                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DraftRequest`    | Stable recipe ID and version, body or supported sample route, qualified input keys, resolved options and defaults, accepted fit deltas with sources, explicit edits and reasons.                                                                                              |
+| Input             | Dictionary ID plus side, view, level and method where applicable; body/sample/design basis, original observations and units, source/date, chosen or measured status, resolved mm, sample ID where relevant. Preserve raw readings and how they were resolved in the snapshot. |
+| `DraftOutcome`    | Either a complete document or a refusal with rule ID, explanation and named fields to revisit. Preserve a refusal for evaluation; never return a partially drawable cutting template.                                                                                         |
+| `RuleSet`         | Separately versioned recipe rules, required keys per route, supported material and option combinations, tolerance ceilings, mandatory versus optional checks, explanations and exclusions. A document cannot relax its own rules.                                             |
+| `PatternRevision` | Per-item immutable snapshot, request, parent, method, engine/build, dictionary, rule, contract and hash versions; document, fingerprints, findings and omissions. An approval is a separate record referring to this exact revision.                                          |
 
 **Resolve one target per finished dimension.** Body → measured size + approved total ease. Sample → finished measurement + explicit agreed alteration, normally zero. Design → agreed finished size. Each delta enters exactly once. Do not add wearing ease to a sample, mistake overlap for girth or include inlay in a finished size. Example: body bust 914.4 mm and finished sample 952.5 mm describe a 38.1 mm difference. A request to copy the sample targets **952.5**, not 990.6 mm.
 
@@ -24,17 +24,17 @@ Check freshness and repeat results again using [§3 of the measurement specifica
 
 Lengths are millimetres. In a piece’s face-up frame, x increases right, y down. Outer contours run clockwise on screen, holes counter-clockwise. Use double precision internally; publish coordinates once to 0.001 mm, normalise negative zero, then validate the published result. Reject non-finite coordinates, duplicate identifiers and dangling references. Omit missing optional fields rather than inventing zeroes.
 
-| Element | What every producer and reader must agree on |
-| --- | --- |
-| Document | `contract`, `recipeId`, required reader features (`needs`), explicit exclusions (`omits`), targets, solver adjustments, materials, pieces, instances, joins and finished-size check paths. Unknown required feature or incompatible contract blocks transfer. |
-| Piece | Stable ID and label; half or full shape; closed stitch outline, engine-produced cut path and holes; named points, internal lines, darts, notches, closure marks, grain, quantity, orientation, material and marking frame. |
-| Edge | Ordered lines or cubic Béziers with stable IDs, roles, endpoints, controls, walked lengths, finish, seam and inlay. A fold has zero cutting allowance. Distinguish a cutout from an internal marking. |
-| Material and instance | Main cloth, lining, interfacing or binding; direction, permitted rotation and grain. A mirrored pair needs both hands. One back cut on a fold counts as **one cloth piece** with two reflected garment instances. Never assume asymmetry can be mirrored. |
-| Dart and notch | Tip, paired legs, mouth, pressed direction and retained cap. Locate a notch by edge and walked distance; include its stitch and cut positions. A mark is not permission to snip. |
-| Frame | Named origin, orthogonal baselines, diagonals with expected distances and tolerances, placement labels and dependencies. A named Studio point must identify the same physical point on paper and chalk guides. |
-| Join | Receiving spans A, fed spans B, ordered matching pins, operation (stitch, close dart, lap or closure), intended feed per interval and assembly prerequisites. Reverse a span by reversing its distances. |
-| Check path | Ordered instance/path spans measured along the **sewn** route. Skip closed dart mouths and duplicate overlap. Multiply a centre-to-centre half route by two only for confirmed symmetry. |
-| Adjustment | Parameter, starting value, allowed interval, attempts, residuals, selected value and rule. Never replace a measured value to make a calculation work. |
+| Element               | What every producer and reader must agree on                                                                                                                                                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Document              | `contract`, `recipeId`, required reader features (`needs`), explicit exclusions (`omits`), targets, solver adjustments, materials, pieces, instances, joins and finished-size check paths. Unknown required feature or incompatible contract blocks transfer. |
+| Piece                 | Stable ID and label; half or full shape; closed stitch outline, engine-produced cut path and holes; named points, internal lines, darts, notches, closure marks, grain, quantity, orientation, material and marking frame.                                    |
+| Edge                  | Ordered lines or cubic Béziers with stable IDs, roles, endpoints, controls, walked lengths, finish, seam and inlay. A fold has zero cutting allowance. Distinguish a cutout from an internal marking.                                                         |
+| Material and instance | Main cloth, lining, interfacing or binding; direction, permitted rotation and grain. A mirrored pair needs both hands. One back cut on a fold counts as **one cloth piece** with two reflected garment instances. Never assume asymmetry can be mirrored.     |
+| Dart and notch        | Tip, paired legs, mouth, pressed direction and retained cap. Locate a notch by edge and walked distance; include its stitch and cut positions. A mark is not permission to snip.                                                                              |
+| Frame                 | Named origin, orthogonal baselines, diagonals with expected distances and tolerances, placement labels and dependencies. A named Studio point must identify the same physical point on paper and chalk guides.                                                |
+| Join                  | Receiving spans A, fed spans B, ordered matching pins, operation (stitch, close dart, lap or closure), intended feed per interval and assembly prerequisites. Reverse a span by reversing its distances.                                                      |
+| Check path            | Ordered instance/path spans measured along the **sewn** route. Skip closed dart mouths and duplicate overlap. Multiply a centre-to-centre half route by two only for confirmed symmetry.                                                                      |
+| Adjustment            | Parameter, starting value, allowed interval, attempts, residuals, selected value and rule. Never replace a measured value to make a calculation work.                                                                                                         |
 
 A path span is `(instance, path, fromMm, toMm)`. Distances follow the curve, not its chord. Verify each interval between successive pins, including the endpoints. For walked lengths A and B, the expected B is A for equal seams, A + planned excess for ease, A × ratio for gathers or A + take-up for a pleat. Compare residuals with the independent rule ceiling. An apparent zero total difference can hide two displaced notches.
 
@@ -46,11 +46,11 @@ A path span is `(instance, path, fromMm, toMm)`. Distances follow the curve, not
 4. **Create cut paths once.** For a clockwise outer edge with tangent (dx,dy), outward normal is (dy,−dx) divided by its length. Offset by seam + inlay, not by an arbitrary translation of cubic control points. Respect hole orientation and check that offsets extend away from material. Handle corners, dart caps, reflected turn-ups and changing allowances. Reject crossings, backtracking, collapsed holes, detached loops and inadequate short-edge margins. Use an independent offset comparison in tests.
 5. **Publish, then remeasure.** Derive actual closed sizes, widths, clearances, grain and joins from geometry, never from stored lengths alone. Require every target to have an independent check. Reject a check comparing a value with itself, even under different labels. Record the observed value, expected band, affected IDs, consequence and next action.
 
-| Report | Decision |
-| --- | --- |
-| Required check failed, unavailable or unsupported | Block approval and transfer. Permit saving observations and viewing the reason. |
-| Warning or unavailable optional check | Show the limitation, require explicit acknowledgement of the individual findings, then allow drawing approval only if nothing blocks. |
-| All applicable checks passed | Report “Seam lengths and outlines checked. Fit not tested.” Physical-use limits still apply. |
+| Report                                            | Decision                                                                                                                              |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Required check failed, unavailable or unsupported | Block approval and transfer. Permit saving observations and viewing the reason.                                                       |
+| Warning or unavailable optional check             | Show the limitation, require explicit acknowledgement of the individual findings, then allow drawing approval only if nothing blocks. |
+| All applicable checks passed                      | Report “Seam lengths and outlines checked. Fit not tested.” Physical-use limits still apply.                                          |
 
 Use 0.25 mm maximum difference between sewn dart legs. For the trial blouse compare closed bust, hem, shoulder pair, side pair and sleeve dimensions with their targets within 1 mm. Check sleeve planned differential within 0.5 mm per matching interval. These are digital tolerances, not allowances for paper or sewing error. Do not inherit an old exemption for a short S-bend at the front side seam: straighten, re-walk the back and inspect before trial.
 
@@ -107,14 +107,14 @@ Use the tested straight upper block only where unchanged. Allocate the confirmed
 
 ## 7. Regression cases for the first implementation
 
-| Perturbation | Required result |
-| --- | --- |
-| Shift matching sleeve pins 6 mm while preserving total length | At least one local interval fails. |
-| Move one dart leg 0.4 mm from equality; omit a pant waist dart | Both fail independently, including a finished waist comparison. |
-| Armhole below the body loop; sample receives wearing ease twice | Block each and name the faulty route. |
-| Change through-crotch 700 → 720 mm at fixed other inputs | Achieved path increases by 20 ± 2 mm or the second draft refuses. A changed label alone fails. |
-| Increase a side reserve until an offset crosses or turns back; duplicate a right front instead of mirroring | Refuse invalid contours or the wrong instance inventory. |
-| Change a neckline after printing, then submit the old transfer | History remains visible; no new cut from the stale proof. |
-| Run the same 100 fixed requests in the browser worker and on the deployed server (Bun) | Compare published geometry, fingerprints, refusals and findings. Include boundary and unsupported cases. No fixture proves physical fit. |
+| Perturbation                                                                                                | Required result                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Shift matching sleeve pins 6 mm while preserving total length                                               | At least one local interval fails.                                                                                                       |
+| Move one dart leg 0.4 mm from equality; omit a pant waist dart                                              | Both fail independently, including a finished waist comparison.                                                                          |
+| Armhole below the body loop; sample receives wearing ease twice                                             | Block each and name the faulty route.                                                                                                    |
+| Change through-crotch 700 → 720 mm at fixed other inputs                                                    | Achieved path increases by 20 ± 2 mm or the second draft refuses. A changed label alone fails.                                           |
+| Increase a side reserve until an offset crosses or turns back; duplicate a right front instead of mirroring | Refuse invalid contours or the wrong instance inventory.                                                                                 |
+| Change a neckline after printing, then submit the old transfer                                              | History remains visible; no new cut from the stale proof.                                                                                |
+| Run the same 100 fixed requests in the browser worker and on the deployed server (Bun)                      | Compare published geometry, fingerprints, refusals and findings. Include boundary and unsupported cases. No fixture proves physical fit. |
 
 For automatic drafting, a passing drawing now goes to [transfer](./03-pattern-transfer-specification.md), then [physical validation](./04-physical-validation-guide.md). The optional estimator and 3D view consume the document but cannot issue evidence, increase permission or alter geometry.

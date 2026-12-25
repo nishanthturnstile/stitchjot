@@ -1,0 +1,93 @@
+x-db: &db
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: stitch
+  APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
+  TRUST_PROXY: ${TRUST_PROXY:-no}
+x-runtime: &runtime
+  build: { context: ., target: runtime }
+  image: ${COMPOSE_PROJECT_NAME}-web
+services:
+  db:
+    image: postgres:18-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0
+    environment:
+      { POSTGRES_DB: stitch, POSTGRES_PASSWORD_FILE: /run/secrets/postgres }
+    secrets: [postgres, stitch_app, stitch_migrate]
+    volumes:
+      [
+        pgdata:/var/lib/postgresql,
+        ./ops/init.sh:/docker-entrypoint-initdb.d/init.sh:ro,
+      ]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "postgres",
+          "-d",
+          "stitch",
+        ]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+  migrate:
+    build: { context: ., target: migrate }
+    environment: *db
+    secrets: [stitch_migrate]
+    depends_on: { db: { condition: service_healthy } }
+  app:
+    <<: *runtime
+    environment: *db
+    secrets: [auth, stitch_app]
+    ports: ["127.0.0.1:${APP_PORT:-3000}:3000"]
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+  media:
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+    entrypoint: ["/bin/sh", "/start.sh"]
+    volumes: [media-data:/data, ./ops/media.sh:/start.sh:ro]
+    secrets: [media]
+    networks: [storage]
+  owner:
+    <<: *runtime
+    profiles: [ops]
+    environment: *db
+    secrets: [auth, stitch_migrate, owner]
+    command: ["bun", "src/server/owner.ts"]
+  storage:
+    <<: *runtime
+    profiles: [ops]
+    networks: [storage]
+    secrets: [media]
+    command: ["bun", "src/server/media/check.ts"]
+  integration:
+    build: { context: ., target: tooling }
+    profiles: [ops]
+    environment: *db
+    secrets: [stitch_migrate, stitch_app]
+    command:
+      [
+        "pnpm",
+        "exec",
+        "vitest",
+        "run",
+        "tests/scope.test.ts",
+        "--config",
+        "vitest.config.ts",
+      ]
+volumes:
+  pgdata:
+  media-data:
+networks:
+  storage: { internal: true }
+secrets:
+  postgres: { file: .secrets/postgres }
+  stitch_migrate: { file: .secrets/stitch_migrate }
+  stitch_app: { file: .secrets/stitch_app }
+  auth: { file: .secrets/auth }
+  media: { file: .secrets/media }
+  owner: { file: .secrets/owner }

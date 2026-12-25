@@ -1,0 +1,31 @@
+import pg from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { connection } from "./config.ts";
+const client = new pg.Client(connection("stitch_migrate"));
+try {
+	await client.connect();
+	await client.query("select pg_advisory_lock(3001)");
+	await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
+	if (
+		!(
+			await client.query(
+				"select version from foundation_version where version=2",
+			)
+		).rowCount
+	)
+		throw Error();
+	const { rows } = await client.query(
+		"select 1 from pg_roles where rolname='stitch_app' and not rolsuper and not rolbypassrls and has_table_privilege(oid,'workspace','SELECT')",
+	);
+	if (!rows.length) throw Error();
+	await client.query("select pg_advisory_unlock(3001)");
+} catch (e) {
+	console.error(
+		"Migration failed; inspect schema and grants.",
+		e instanceof pg.DatabaseError ? e.code : "configuration or journal",
+	);
+	process.exitCode = 1;
+} finally {
+	await client.end();
+}

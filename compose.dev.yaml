@@ -1,0 +1,7 @@
+services:
+  app:
+    image: ${COMPOSE_PROJECT_NAME}-dev
+    build: { target: tooling }
+    environment: { STITCH_DEV_BRIDGE: "yes" }
+    volumes: [./apps/web/src:/work/apps/web/src]
+    command: ["pnpm", "dev", "--host", "0.0.0.0"]

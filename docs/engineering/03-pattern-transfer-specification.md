@@ -4,11 +4,11 @@
 
 ## 1. Choose and identify the route
 
-| Situation | Route | What the tailor verifies |
-| --- | --- | --- |
-| Small pieces or a reusable paper master | Calibrated, tiled A4 PDF | Scale, page set, alignment, assembly span and marks |
-| Long panels, no printer or normal chalk workflow | Guided marking from the approved drawing | Reference frame, points, contours, distances and diagonals |
-| Tailor uses her own independent method | Hand-drafted cut under REQ-012 | Her measured basis or available approved sample and her own markings. No generated revision is invented. |
+| Situation                                        | Route                                    | What the tailor verifies                                                                                 |
+| ------------------------------------------------ | ---------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Small pieces or a reusable paper master          | Calibrated, tiled A4 PDF                 | Scale, page set, alignment, assembly span and marks                                                      |
+| Long panels, no printer or normal chalk workflow | Guided marking from the approved drawing | Reference frame, points, contours, distances and diagonals                                               |
+| Tailor uses her own independent method           | Hand-drafted cut under REQ-012           | Her measured basis or available approved sample and her own markings. No generated revision is invented. |
 
 A guided chalk copy is **generated work**. Changing its label to “manual” cannot bypass a blocked drawing. Both generated routes require a current approval, matching item and snapshot, compatible reader and verified stored drawing. For untested methods, allow the paper test first; withhold cloth use until the [physical-use decision](./04-physical-validation-guide.md#2-permitted-use) permits it.
 

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#F5F7FA" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <title>StitchJot offline</title>
+    <style>
+      /* Standalone fallback: never depend on a network stylesheet or font. */
+      body {
+        background: #f5f7fa;
+        font: 1.125rem system-ui;
+        color: #172438;
+        margin: 0;
+        padding: 16px;
+        padding-top: calc(16px + env(safe-area-inset-top, 0px));
+        padding-right: calc(16px + env(safe-area-inset-right, 0px));
+        padding-bottom: calc(
+          16px +
+            max(
+              env(safe-area-inset-bottom, 0px),
+              env(safe-area-max-inset-bottom, 0px)
+            )
+        );
+        padding-left: calc(16px + env(safe-area-inset-left, 0px));
+        overflow-wrap: anywhere;
+      }
+      main {
+        max-width: 29rem;
+        margin: 8svh auto;
+      }
+      button {
+        background: #3347a3;
+        color: white;
+        min-height: 48px;
+        min-width: 48px;
+        padding: 0.75rem 1.5rem;
+        font: inherit;
+        border: 0;
+        border-radius: 0.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>You’re offline</h1>
+      <p>Reconnect to open StitchJot.</p>
+      <button onclick="location.reload()">Retry</button>
+    </main>
+  </body>
+</html>

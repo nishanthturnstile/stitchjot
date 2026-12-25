@@ -1,0 +1,84 @@
+# StitchJot · private workspace
+
+T003 implements email/password registration, sign-in, studio onboarding, a responsive dashboard and measurement units. Recovery, customer records and photo capture come later. Use synthetic data only. [Acceptance evidence](docs/implementation-plans/T003-verification.md) · [Plan](docs/implementation-plans/T003-workspace-foundation.md)
+
+## Start a disposable workspace
+
+Use Docker with Compose v2+ and Node 26.15.0. Run from the repository root. Choose a new project name per test stack and keep it for every command, including restart. No host database, Bun or AWS account is needed for Compose.
+
+```sh
+export COMPOSE_PROJECT_NAME=sjfoundation-demo
+cp .env.example .env
+node ops/secrets.mjs
+docker compose config --quiet
+docker compose up --build -d
+docker compose ps --all
+curl -fsS http://localhost:3000/health/live
+curl -fsS http://localhost:3000/health/ready
+docker compose run --rm owner  # optional; run before self-registration for browser test fixtures
+```
+
+Wait for **live** and **ready**. Only the app is published, on loopback. If 3000 is occupied, set both APP_PORT and APP_ORIGIN in the local environment file (e.g. 3317 and http://localhost:3317). For local Chromium use localhost, not the IP. Use trusted HTTPS for WebKit and phones; secure cookies stay enabled. Open **/sign-up** to create a private workspace. Use a unique synthetic email and a password of 12–128 characters. No email or OTP is sent. A login address is not proof of mailbox ownership. Anyone who can reach the app can register a separate workspace; keep access private.
+
+For the optional test owner, use **/sign-in** and read the local `.secrets/owner` input in a private editor. Don’t print or commit credentials. Enter your name and studio name, then confirm units. The next sign-in opens **/dashboard**. Use **/studio** to edit names and **/settings** to change units. Existing installations migrate on rebuild; prior units remain selected for confirmation.
+
+The generator refuses to replace an existing private directory. It writes read-only files under a mode-0700 directory, mounted individually at /run/secrets by [Compose](compose.yaml). Keep the parent private. The database gets postgres, stitch_migrate and stitch_app on first boot. The migration job gets only stitch_migrate; app gets only stitch_app and auth; owner gets stitch_migrate, auth and owner (JSON email/password); media and storage get only media (strict single-line S3 identity). Keep these files with their matching volumes. Never regenerate credentials as a restart procedure.
+
+The owner job never runs automatically. A repeat is refused. If setup was interrupted, privately verify the single unmapped identity in PostgreSQL against the original input and confirm no owner exists. Only then use `docker compose run --rm -e RESUME_ID owner` with RESUME_ID exported as that stable user ID. Resume rechecks the email and password and never changes credentials. Investigate inconsistent partial accounts rather than adopting them.
+
+## Persistence and outage demonstration
+
+```sh
+ref=$(docker compose run --rm -T storage)
+test -n "$ref" || exit 1
+docker compose up -d --force-recreate
+# Wait for database readiness and S3 startup; keep the original ref on failure.
+docker compose run --rm -T storage bun src/server/media/check.ts "$ref"
+docker compose stop media
+docker compose restart app
+docker compose run --rm -T storage   # expected to fail while media is down
+```
+
+In a fresh desktop browser confirm Inches, change to Centimetres and reload. Restore media with `docker compose start media`, then repeat the two storage commands with a new reference. The first phase writes 4096 random bytes and returns only an object key and SHA-256. The second reads without rewriting, checks permissions and deletes, then lists the exact prefix to verify absence. Both use private path-style http://media:8333, us-east-1, stitch-private; stitch-denied is a second empty bucket for the negative check. If verification fails retain the reference, correct storage/configuration and retry. No anonymous identity, S3 host port, browser key or application upload route.
+
+- **Database unhealthy:** check `docker compose ps --all`, the db service and volume. PostgreSQL 18 stores its cluster under /var/lib/postgresql; DB_HOST=db, DB_PORT=5432, DB_NAME=stitch. Role setup runs only on empty volumes.
+- **Migration failed:** inspect `docker compose logs migrate`, schema version, grants and matching role secrets. Apply a reviewed forward migration, not schema push. Restart with `docker compose up --build -d`. Liveness is process-only; readiness also checks connectivity, schema and policies.
+- **Media unavailable:** inspect media status and the mounted identity format; retry the manual check. No change to app readiness is expected. Treat cleanup failures as unresolved until the run's own test key is removed.
+- **Stop:** `docker compose down` retains volumes. Bring them back with `docker compose up -d`. Never use the volume-removal flag on data you need. Volume retention is not backup.
+
+## HTTPS and installation
+
+For a phone, use a hostname resolving to the host on the private network and a certificate trusted by that phone. Set APP_ORIGIN to the exact external HTTPS origin without a trailing slash and recreate the app. Example Caddy site (replace hostname; provision a valid certificate):
+
+```caddyfile
+tailor.example.org {
+  reverse_proxy 127.0.0.1:3000 {
+    header_up X-Real-IP {remote_host}
+  }
+}
+```
+
+Set TRUST_PROXY=yes only when the proxy **overwrites** that header and only trusted local processes can reach the backend. Otherwise leave it off: localhost is a shared source. Login limits are 12 attempts per account and 60 per source per minute, including successes. Never expose the development server or internal services. In Chrome on Android or Safari on iPhone, open the trusted origin, install/add to Home Screen, launch and sign in. Check background/resume, sign-out across tabs, Back, offline cold launch and Retry online. Repeat an update with an unsaved edit open. The worker caches only the offline page and waits for old tabs to close.
+
+## Develop and verify
+
+Use pnpm 12.23.0 and the pinned Node version. For host builds put Bun 1.5.0 on PATH as well: Vite runs on Node but Nitro launches Bun briefly for Start shell generation. Docker supplies both. The generated route tree is checked in; build regenerates it without DB access or secrets.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm test:integration
+sh ops/faults.sh
+pnpm -C apps/web exec playwright install chromium
+export APP_ORIGIN=http://localhost:3000  # match the running disposable stack
+SJ_DISPOSABLE=1 pnpm test:browser
+```
+
+Use the frozen install in CI. Integration and fault checks create unique projects and remove only their own disposable volumes. Browser tests use the running stack and generated owner, change units and revoke test sessions. The outage test stops and restores PostgreSQL only with SJ_DISPOSABLE=1 and an exported project name beginning with sjfoundation. Allow a minute between repeated suites if throttled. For a restart between phone and desktop, run the browser script with `--grep 'phone save'`, recreate with the same volumes, then use `--grep 'desktop reopen'`.
+
+For live source changes use `docker compose -f compose.yaml -f compose.dev.yaml up --build` instead of ordinary Compose. This runs the dev script with Linux dependencies, a source bind mount and local gateway access. Switch back with ordinary `docker compose up --build -d` before acceptance checks. Keep development and production data separate.
+
+The [schema generator](apps/web/schema-gen.ts) uses the same Better Auth factory with a mock adapter, not runtime credentials. From the web workspace, generate auth schema with `pnpm dlx auth@1.7.32 generate --config ./schema-gen.ts --output ./src/server/auth-schema.ts -y` and SQL with `pnpm exec drizzle-kit generate --name change_name`. Inspect constraints, forced RLS, grants, journal and changes before applying. Never edit a deployed migration.

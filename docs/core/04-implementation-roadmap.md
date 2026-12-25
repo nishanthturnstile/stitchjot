@@ -1,20 +1,20 @@
 # StitchJot — Implementation roadmap
 
-**First command: implement T003 — sign in and save the owner’s units.** Build the real application, database and Compose runtime as part of that feature. T001 (workspace) and T002 (runtime) are retained for traceability inside T003, not separate commands or prerequisites.
+**First command: implement T003 — bootstrap and verify the private workspace.** Start with the official TanStack CLI. Prove the system with owner sign-in, saved units and a private SeaweedFS round trip. Follow the [workspace foundation plan](../implementation-plans/T003-workspace-foundation.md). T001 (workspace) and T002 (runtime) are included in T003, not separate commands or prerequisites.
 
 Follow the [product plan](./01-product-plan.md) for priorities, the [requirements](./02-requirements.md) for behaviour and acceptance, the [architecture](./03-architecture-and-tech-stack.md) for technical decisions and the [design system](../design/01-design-system.md) for interface behaviour. This roadmap defines **what to build next and how to show it works**. All work below is planned, not completed.
 
 ## Sequence at a glance
 
-| Phase | Tasks | What the tailor can do |
-| --- | --- | --- |
-| 1. [Private access](#1-private-access) | T003–T004 | Sign in, save preferences and recover access to the private workspace. |
-| 2. [Booking and money](#2-booking-and-money) | T005–T010 | Book a family order, agree a price, take an advance and share a safe slip. |
-| 3. [Cut preparation](#3-cut-preparation) | T011–T015 | Use body or sample measurements, check cloth and record a hand-drafted cut. |
-| 4. [Delivery and repeat work](#4-delivery-and-repeat-work) | T016–T020 | Finish, deliver, reconcile, repeat, restore and launch the order book from the home screen. |
-| 5. [One generated pattern](#5-one-generated-pattern) | T021–T029 | Draft, compare, approve and transfer a pattern, record evidence and see whether a cut is permitted. |
-| 6. [Core collection](#6-core-collection) | T030–T032 | Use the same workflow for four styles, each with independent checks and use limits. |
-| 7. [Optional improvements](#7-optional-improvements) | T033–T035 | Prepare a shopping list, estimate cloth or discuss a style in 3D. |
+| Phase                                                      | Tasks     | What the tailor can do                                                                              |
+| ---------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------- |
+| 1. [Private access](#1-private-access)                     | T003–T004 | Sign in, save preferences and recover access to the private workspace.                              |
+| 2. [Booking and money](#2-booking-and-money)               | T005–T010 | Book a family order, agree a price, take an advance and share a safe slip.                          |
+| 3. [Cut preparation](#3-cut-preparation)                   | T011–T015 | Use body or sample measurements, check cloth and record a hand-drafted cut.                         |
+| 4. [Delivery and repeat work](#4-delivery-and-repeat-work) | T016–T020 | Finish, deliver, reconcile, repeat, restore and launch the order book from the home screen.         |
+| 5. [One generated pattern](#5-one-generated-pattern)       | T021–T029 | Draft, compare, approve and transfer a pattern, record evidence and see whether a cut is permitted. |
+| 6. [Core collection](#6-core-collection)                   | T030–T032 | Use the same workflow for four styles, each with independent checks and use limits.                 |
+| 7. [Optional improvements](#7-optional-improvements)       | T033–T035 | Prepare a shopping list, estimate cloth or discuss a style in 3D.                                   |
 
 ## How to execute one task
 
@@ -31,10 +31,11 @@ Read the task’s [REQ mapping](#requirement-mapping), prerequisites, acceptance
 
 **Design:** [application stack](./03-architecture-and-tech-stack.md#2-stack-and-library-choices) · [Compose runtime](./03-architecture-and-tech-stack.md#compose-runtime-contract) · [write protocol](./03-architecture-and-tech-stack.md#the-write-protocol) · [access and recovery](./03-architecture-and-tech-stack.md#7-access-privacy-and-recovery).
 
-- [ ] **T003 · Sign in and remember units — REQ-001.** Bootstrap the owner with the restricted operations command. Use Better Auth with email/password, no public registration, throttled sign-in, protected Settings, inches/centimetres selection and sign-out with private-state cleanup. Save the preference using session-derived workspace access, row policies, request protection, validation, command receipts and stale-edit handling.
+- [ ] **T003 · Bootstrap the private workspace, sign in and remember units — SYS-001, REQ-001.** Follow the [implementation plan](../implementation-plans/T003-workspace-foundation.md). Allow self-registration with unique email and password into a new workspace only. Keep the operator command for optional bootstrap. Use Better Auth without OTP, throttled registration and sign-in, resumable two-step setup (owner and studio names, then units), a responsive dashboard, protected Settings, inches/centimetres selection and sign-out with private-state cleanup. Save the preference using session-derived workspace access, row policies, request protection, validation, command receipts and stale-edit handling.
   - **Application (includes T001):** in the existing repository, create the pinned pnpm workspace, lockfile and `apps/web` with strict TypeScript, React, Start SPA as an installable PWA, Router, Query, Form, Zod and Vite/Nitro targeting Bun 1.5.0. Use pnpm for packages and scripts, Node for build tooling and Bun for the deployed server. Use Tailwind v4, shadcn/ui with Base UI (`base-nova`), [Selvedge](../design/selvedge.css) and the local font on the actual sign-in and Settings screens. Include the manifest, icons, session-aware launch and data-free offline fallback. Include ignore rules, a secret-free environment example, setup instructions and root development, build, type, lint and test scripts.
   - **Persistence (includes T002):** add the multi-stage Dockerfile, `compose.yaml`, opt-in development override and PostgreSQL 18 volume. Provision separate credentials, reviewed Drizzle migrations for Better Auth, owner mapping, preferences and receipts, ordered startup, liveness and schema readiness. Document secret provisioning. Use isolated databases for checks.
-  - **Acceptance:** the built app starts with `docker compose up --build`. Sign in on the built Bun server, save units, restart and confirm the choice survives in Settings. Check browser and installed launch over HTTPS; signed-out and offline launches reveal no private data. Deny public sign-up, unauthenticated access and cross-workspace access. Reject stale writes and never report a save when the database is unavailable. Check the actual controls for keyboard focus and 48 px targets.
+  - **Blob storage (also T002):** start private SeaweedFS in the default Compose project. Verify a persistent bucket with the server-only S3 client, scoped credentials and synthetic bytes. No customer upload route or photo records until T005.
+  - **Acceptance:** pass the [foundation checks](../implementation-plans/T003-workspace-foundation.md#acceptance-matrix) on the built Bun server. Save and reopen units after restart, reconcile a lost reply, deny unauthorised access and keep offline launches private. Prove object persistence, deletion and access denial; units still save with media down.
 - [ ] **T004 · Recover access without exposing records — REQ-001, REQ-016.** Add printable one-use codes, Better Auth session revocation, restricted operator reset and recovery throttling. Establish encrypted backup and isolated restore through the manual operations profile. **Acceptance:** a consumed code and revoked session fail, browser Back reveals no private screen, and a restored test workspace retains the preference without reviving old sessions.
 
 Extend backup coverage with each new record type from here on.
@@ -88,11 +89,11 @@ Apply the [physical-use rules](./02-requirements.md#one-cut-decision-two-draftin
 
 Implement one additional style per command using the existing Studio, transfer, evidence and cut workflows. Include style-specific inputs, geometry, refusals and regression checks. Earlier orders must reopen unchanged. Each new method starts unqualified; never copy another style’s fit or transfer evidence.
 
-| Style implemented first | T030 | T031 | T032 |
-| --- | --- | --- | --- |
+| Style implemented first      | T030                | T031                  | T032               |
+| ---------------------------- | ------------------- | --------------------- | ------------------ |
 | Darted blouse (023), default | Straight pant (024) | Straight kameez (025) | A-line kurti (026) |
-| Straight pant (024) | Darted blouse (023) | Straight kameez (025) | A-line kurti (026) |
-| Straight kameez (025) | Darted blouse (023) | Straight pant (024) | A-line kurti (026) |
+| Straight pant (024)          | Darted blouse (023) | Straight kameez (025) | A-line kurti (026) |
+| Straight kameez (025)        | Darted blouse (023) | Straight pant (024)   | A-line kurti (026) |
 
 - [ ] **T030 · Add the second style.** Implement the next construction in the table. For the straight pant, build the rise, waistband and leg shapes from the confirmed readings, with hip and foot passage checks. **Acceptance:** adding 20 mm to crotch length changes the sewn path by 20 ± 2 mm or produces a refusal.
 - [ ] **T031 · Add the third style.** Implement the remaining construction. For the straight kameez, build the balanced top with side slits and checks for nape balance, dart closure, neck passage and slit origin. **Acceptance:** the top and pant can share one set price while keeping separate transfers, fittings and deliveries.
@@ -112,38 +113,39 @@ Implement these only when requested. The dependencies below are software capabil
 
 The table uses the default first style. If the user requests another first garment, use the [collection table](#6-core-collection) to move its evidence to the right task, without renumbering requirements. Each entry links to the detailed acceptance criteria. T003 introduces PWA installation; T020 verifies the installed journey across REQ-001–016. The [first style workflow](#5-one-generated-pattern) needs one transfer implementation; the other retains its own task.
 
-| Requirement | Tasks | Evidence of completion |
-| --- | --- | --- |
-| [REQ-001](./02-requirements.md#req-001--open-and-recover-a-private-workspace) | T003 (includes T001 and T002), T004, T020 | Sign-in, saved units, revocation, recovery and private PWA launch |
-| [REQ-002](./02-requirements.md#req-002--find-the-right-wearer) | T005 | Separate wearers on one phone; private photo retry and restore |
-| [REQ-003](./02-requirements.md#req-003--book-one-job-with-incomplete-information) | T006 | Draft versus confirmed booking |
-| [REQ-004](./02-requirements.md#req-004--book-a-family-order-or-a-set) | T007 | Four independently progressing pieces |
-| [REQ-005](./02-requirements.md#req-005--agree-a-price-once) | T008 | One allocation per piece, total conserved |
-| [REQ-006](./02-requirements.md#req-006--record-money-received-credited-or-returned) | T009 | One receipt after retry |
-| [REQ-007](./02-requirements.md#req-007--give-the-customer-a-private-order-slip) | T010 | Customer-safe slip without a ledger change |
-| [REQ-008](./02-requirements.md#req-008--account-for-cloth-samples-and-missing-supplies) | T011 | Receipt, suitability and return history |
-| [REQ-009](./02-requirements.md#req-009--take-and-correct-body-measurements) | T012 | Original readings and resolved correction |
-| [REQ-010](./02-requirements.md#req-010--work-from-a-sample-garment) | T013 | Finished sample size used once |
-| [REQ-011](./02-requirements.md#req-011--prepare-the-right-measurements-for-this-item) | T014 | Compatible reuse and remeasurement reasons |
-| [REQ-012](./02-requirements.md#req-012--record-an-actual-hand-drafted-cut) | T015 | Immutable manual cut and linked re-cut |
-| [REQ-013](./02-requirements.md#req-013--finish-deliver-or-cancel-individual-pieces) | T016 | Partial delivery and cancellation reconciliation |
-| [REQ-014](./02-requirements.md#req-014--learn-from-a-fitting-without-rewriting-the-past) | T017 | Confirmed, wearer-specific suggestion |
-| [REQ-015](./02-requirements.md#req-015--decide-what-to-work-on-today) | T018 | Due work, workload and monthly totals |
-| [REQ-016](./02-requirements.md#req-016--recover-work-and-honour-a-privacy-request) | T004–T005, T019–T020, T024, T027–T028 | Database and photo restore, scoped export and erasure replay |
-| [REQ-017](./02-requirements.md#req-017--inspect-the-first-made-to-measure-draft) | T021–T022 | Saved configuration and inspectable or explicitly refused draft |
-| [REQ-018](./02-requirements.md#req-018--understand-why-a-draft-passes-or-fails) | T023 | Independent failure report |
-| [REQ-019](./02-requirements.md#req-019--adjust-compare-and-approve-a-revision) | T024 | Version comparison and stale approval rejection |
-| [REQ-020](./02-requirements.md#req-020--assemble-a-full-size-paper-pattern-at-home) | T025 | Tiled PDF and recorded calibration checks |
-| [REQ-021](./02-requirements.md#req-021--mark-the-same-drawing-without-a-printer) | T026 | Guided marking and recorded contour checks |
-| [REQ-022](./02-requirements.md#req-022--use-a-proven-drawing-for-the-right-cloth) | T027–T029 | Evidence recorded and cut restricted to its scope |
-| [REQ-023](./02-requirements.md#req-023--make-a-darted-saree-blouse) | First workflow (T021–T024, T025 or T026, T027–T029) | Blouse geometry, joins and independent use limits |
-| [REQ-024](./02-requirements.md#req-024--make-a-straight-pant) | T030 | Pant passage, length response and independent use limits |
-| [REQ-025](./02-requirements.md#req-025--make-a-straight-kameez-with-side-slits) | T031 | Kameez balance, slit checks and independent use limits |
-| [REQ-026](./02-requirements.md#req-026--make-an-a-line-kurti) | T032 | Flare, hip, width and independent use limits |
-| [REQ-027](./02-requirements.md#req-027--prepare-for-the-week) | T033 | Purchase versus customer follow-up |
-| [REQ-028](./02-requirements.md#req-028--estimate-cloth-before-purchase) | T034 | Advisory layout with infeasible case |
-| [REQ-029](./02-requirements.md#req-029--discuss-a-style-in-3d) | T035 | Labelled preview with no permission change |
+| Requirement                                                                              | Tasks                                               | Evidence of completion                                                                                       |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| [SYS-001](./02-requirements.md#sys-001--bootstrap-and-verify-the-private-workspace)      | T003 (T001 workspace + T002 runtime)                | Official Start scaffold, real UI and database journey, private blob round trip and independent outage checks |
+| [REQ-001](./02-requirements.md#req-001--open-and-recover-a-private-workspace)            | T003 (includes T001 and T002), T004, T020           | Registration, onboarding, dashboard shell, sign-in, saved units, revocation, recovery and private PWA launch |
+| [REQ-002](./02-requirements.md#req-002--find-the-right-wearer)                           | T005                                                | Separate wearers on one phone; private photo retry and restore                                               |
+| [REQ-003](./02-requirements.md#req-003--book-one-job-with-incomplete-information)        | T006                                                | Draft versus confirmed booking                                                                               |
+| [REQ-004](./02-requirements.md#req-004--book-a-family-order-or-a-set)                    | T007                                                | Four independently progressing pieces                                                                        |
+| [REQ-005](./02-requirements.md#req-005--agree-a-price-once)                              | T008                                                | One allocation per piece, total conserved                                                                    |
+| [REQ-006](./02-requirements.md#req-006--record-money-received-credited-or-returned)      | T009                                                | One receipt after retry                                                                                      |
+| [REQ-007](./02-requirements.md#req-007--give-the-customer-a-private-order-slip)          | T010                                                | Customer-safe slip without a ledger change                                                                   |
+| [REQ-008](./02-requirements.md#req-008--account-for-cloth-samples-and-missing-supplies)  | T011                                                | Receipt, suitability and return history                                                                      |
+| [REQ-009](./02-requirements.md#req-009--take-and-correct-body-measurements)              | T012                                                | Original readings and resolved correction                                                                    |
+| [REQ-010](./02-requirements.md#req-010--work-from-a-sample-garment)                      | T013                                                | Finished sample size used once                                                                               |
+| [REQ-011](./02-requirements.md#req-011--prepare-the-right-measurements-for-this-item)    | T014                                                | Compatible reuse and remeasurement reasons                                                                   |
+| [REQ-012](./02-requirements.md#req-012--record-an-actual-hand-drafted-cut)               | T015                                                | Immutable manual cut and linked re-cut                                                                       |
+| [REQ-013](./02-requirements.md#req-013--finish-deliver-or-cancel-individual-pieces)      | T016                                                | Partial delivery and cancellation reconciliation                                                             |
+| [REQ-014](./02-requirements.md#req-014--learn-from-a-fitting-without-rewriting-the-past) | T017                                                | Confirmed, wearer-specific suggestion                                                                        |
+| [REQ-015](./02-requirements.md#req-015--decide-what-to-work-on-today)                    | T018                                                | Due work, workload and monthly totals                                                                        |
+| [REQ-016](./02-requirements.md#req-016--recover-work-and-honour-a-privacy-request)       | T004–T005, T019–T020, T024, T027–T028               | Database and photo restore, scoped export and erasure replay                                                 |
+| [REQ-017](./02-requirements.md#req-017--inspect-the-first-made-to-measure-draft)         | T021–T022                                           | Saved configuration and inspectable or explicitly refused draft                                              |
+| [REQ-018](./02-requirements.md#req-018--understand-why-a-draft-passes-or-fails)          | T023                                                | Independent failure report                                                                                   |
+| [REQ-019](./02-requirements.md#req-019--adjust-compare-and-approve-a-revision)           | T024                                                | Version comparison and stale approval rejection                                                              |
+| [REQ-020](./02-requirements.md#req-020--assemble-a-full-size-paper-pattern-at-home)      | T025                                                | Tiled PDF and recorded calibration checks                                                                    |
+| [REQ-021](./02-requirements.md#req-021--mark-the-same-drawing-without-a-printer)         | T026                                                | Guided marking and recorded contour checks                                                                   |
+| [REQ-022](./02-requirements.md#req-022--use-a-proven-drawing-for-the-right-cloth)        | T027–T029                                           | Evidence recorded and cut restricted to its scope                                                            |
+| [REQ-023](./02-requirements.md#req-023--make-a-darted-saree-blouse)                      | First workflow (T021–T024, T025 or T026, T027–T029) | Blouse geometry, joins and independent use limits                                                            |
+| [REQ-024](./02-requirements.md#req-024--make-a-straight-pant)                            | T030                                                | Pant passage, length response and independent use limits                                                     |
+| [REQ-025](./02-requirements.md#req-025--make-a-straight-kameez-with-side-slits)          | T031                                                | Kameez balance, slit checks and independent use limits                                                       |
+| [REQ-026](./02-requirements.md#req-026--make-an-a-line-kurti)                            | T032                                                | Flare, hip, width and independent use limits                                                                 |
+| [REQ-027](./02-requirements.md#req-027--prepare-for-the-week)                            | T033                                                | Purchase versus customer follow-up                                                                           |
+| [REQ-028](./02-requirements.md#req-028--estimate-cloth-before-purchase)                  | T034                                                | Advisory layout with infeasible case                                                                         |
+| [REQ-029](./02-requirements.md#req-029--discuss-a-style-in-3d)                           | T035                                                | Labelled preview with no permission change                                                                   |
 
 ## First implementation command
 
-> Implement T003 only, including its application and persistence work. Deliver owner sign-in, saved units and sign-out in the installable PWA. Fix issues as you build, run the relevant checks, report the result and stop before T004.
+> Implement T003 only, following the workspace foundation plan (SYS-001 and the T003 portion of REQ-001). Use the official TanStack CLI, configure shadcn/Base UI, and verify the built Compose stack with PostgreSQL and private SeaweedFS. Demonstrate owner sign-in, saved units, sign-out and the synthetic storage checks. Report evidence and gaps, then stop before T004.

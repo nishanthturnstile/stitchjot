@@ -1,0 +1,14 @@
+{
+	"name": "stitchjot",
+	"private": true,
+	"packageManager": "pnpm@12.23.0",
+	"scripts": {
+		"dev": "pnpm -C apps/web dev",
+		"build": "pnpm -C apps/web build",
+		"typecheck": "pnpm -C apps/web exec tsc --noEmit",
+		"lint": "pnpm -C apps/web exec oxlint src tests",
+		"test": "pnpm -C apps/web exec vitest run src --config vitest.config.ts",
+		"test:integration": "sh ops/integration.sh",
+		"test:browser": "pnpm -C apps/web exec playwright test"
+	}
+}
