@@ -1,0 +1,132 @@
+/*
+ * Selvedge · light theme · Tailwind CSS v4 + shadcn/ui (Base UI)
+ * Copy into the application's single global stylesheet after its imports.
+ * Replace the starter theme, not the Tailwind/shadcn imports. See 01-design-system.md.
+ * Load @fontsource-variable/source-sans-3 in the app entry; no network font requests.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --background: #F5F7FA;
+  --foreground: #172438;
+  --card: #FFFFFF;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #3347A3;
+  --primary-foreground: #FFFFFF;
+  --primary-hover: #293A86;
+  --secondary: #EEF2F7;
+  --secondary-foreground: var(--foreground);
+  --muted: var(--secondary);
+  --muted-foreground: #526176;
+  --accent: #E9EDFF;
+  --accent-foreground: var(--primary);
+  --border: #D7DEE8;
+  --input: #728095;
+  --ring: #173ECB;
+  --warning: #FFF2D7;
+  --warning-foreground: #814A06;
+  --danger: #FDECEE;
+  --danger-foreground: #A42636;
+  --destructive: var(--danger-foreground);
+  --destructive-foreground: #FFFFFF;
+  --success: #E6F5EF;
+  --success-foreground: #156349;
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --radius: .5rem;
+  --target: 3rem;
+  --motion-fast: 120ms;
+  --motion-panel: 180ms;
+}
+
+@theme inline {
+  --font-sans: "Source Sans 3 Variable", "Source Sans 3", system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) - .25rem);
+  --radius-md: calc(var(--radius) - .125rem);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + .25rem);
+  --spacing-target: var(--target);
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: "Source Sans 3 Variable", "Source Sans 3", system-ui, sans-serif;
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+  :where(button, [role="button"]):not(:disabled, [aria-disabled="true"]) { cursor: pointer; }
+  :where(input, textarea, select) { font: inherit; }
+  @media (prefers-reduced-motion: reduce) {
+    :root { --motion-fast: 0ms; --motion-panel: 0ms; }
+    *, *::before, *::after {
+      scroll-behavior: auto !important;
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+    }
+  }
+  @media (forced-colors: active) {
+    :focus-visible { outline-color: Highlight; }
+  }
+}
+
+@utility workshop-value {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+@utility workshop-title {
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+  font-weight: 650;
+  @media (width >= 64rem) {
+    font-size: 2rem;
+    line-height: 2.375rem;
+  }
+}
