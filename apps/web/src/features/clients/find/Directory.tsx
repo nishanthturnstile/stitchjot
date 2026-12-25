@@ -28,10 +28,10 @@ export function Directory({
 	filter,
 }: {
 	workspace: string;
-	select: (id: string) => void;
-	create: () => void;
+	select: (id: string, row: Summary) => void;
+	create?: () => void;
 	archived: boolean;
-	filter: (v: boolean) => void;
+	filter?: (v: boolean) => void;
 }) {
 	const searchBox = useRef<HTMLInputElement>(null);
 	const [input, set] = useState("");
@@ -80,22 +80,24 @@ export function Directory({
 	const EmptyIcon = term ? SearchX : archived ? Archive : UsersRound;
 	return (
 		<section className="directory" aria-label="Find a client">
-			<div className="client-bar">
-				<div>
-					<h1 tabIndex={-1}>Clients</h1>
-					{rows.length > 0 && (
-						<p className="client-hint" aria-live="polite">
-							{contacts} {contacts === 1 ? "contact" : "contacts"} ·{" "}
-							{rows.length} {rows.length === 1 ? "wearer" : "wearers"}
-							{page || query.data?.more ? " on this page" : ""}
-						</p>
-					)}
+			{create && (
+				<div className="client-bar">
+					<div>
+						<h1 tabIndex={-1}>Clients</h1>
+						{rows.length > 0 && (
+							<p className="client-hint" aria-live="polite">
+								{contacts} {contacts === 1 ? "contact" : "contacts"} ·{" "}
+								{rows.length} {rows.length === 1 ? "wearer" : "wearers"}
+								{page || query.data?.more ? " on this page" : ""}
+							</p>
+						)}
+					</div>
+					<Button onClick={create}>
+						<Plus data-icon="inline-start" aria-hidden />
+						New client
+					</Button>
 				</div>
-				<Button onClick={create}>
-					<Plus data-icon="inline-start" aria-hidden />
-					New client
-				</Button>
-			</div>
+			)}
 			<Combobox.Root<Summary>
 				inline
 				items={rows}
@@ -110,7 +112,7 @@ export function Directory({
 				}}
 				itemToStringLabel={(r) => r.name}
 				onValueChange={(r) => {
-					if (r) select(r.id);
+					if (r) select(r.id, r);
 				}}
 			>
 				<div className="client-tools">
@@ -140,27 +142,29 @@ export function Directory({
 							</Button>
 						)}
 					</div>
-					<ToggleGroup
-						className="client-filters"
-						aria-label="Show clients"
-						value={[archived ? "Archived" : "Active"]}
-						onValueChange={([next]) => {
-							if (!next) return;
-							const showArchived = next === "Archived";
-							setPosition({ term, archived: showArchived, page: 0 });
-							filter(showArchived);
-						}}
-					>
-						{["Active", "Archived"].map((label) => (
-							<Toggle
-								key={label}
-								value={label}
-								render={<Button variant="ghost" />}
-							>
-								{label}
-							</Toggle>
-						))}
-					</ToggleGroup>
+					{filter && (
+						<ToggleGroup
+							className="client-filters"
+							aria-label="Show clients"
+							value={[archived ? "Archived" : "Active"]}
+							onValueChange={([next]) => {
+								if (!next) return;
+								const showArchived = next === "Archived";
+								setPosition({ term, archived: showArchived, page: 0 });
+								filter(showArchived);
+							}}
+						>
+							{["Active", "Archived"].map((label) => (
+								<Toggle
+									key={label}
+									value={label}
+									render={<Button variant="ghost" />}
+								>
+									{label}
+								</Toggle>
+							))}
+						</ToggleGroup>
+					)}
 				</div>
 				<Combobox.Status className="client-empty">
 					{loading ? (
@@ -206,7 +210,7 @@ export function Directory({
 								onKeyDown={(event) => {
 									if (event.key === "Enter" || event.key === " ") {
 										event.preventDefault();
-										select(r.id);
+										select(r.id, r);
 									}
 									if (event.key === "ArrowUp" || event.key === "ArrowDown") {
 										event.preventDefault();

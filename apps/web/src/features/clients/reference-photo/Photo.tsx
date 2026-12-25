@@ -2,14 +2,15 @@ import { photoReply } from "./response";
 import { failureReference } from "../model";
 import { lost } from "../../access/session/Workspace";
 import { useState, useEffect, useRef } from "react";
-import { LockKeyhole } from "lucide-react";
+import { Camera, LockKeyhole } from "lucide-react";
 import { CheckField } from "@/ui/check-field";
 import { Button } from "@/ui/button";
 import type { Person, Result } from "../model";
 export async function sendPhoto(
-	person: Person,
+	person: Pick<Person, "id" | "version">,
 	file: File,
 	command: string,
+	order?: { item: string; version: number },
 ): Promise<Result> {
 	const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
 	const digest = Array.from(new Uint8Array(hash), (b) =>
@@ -26,6 +27,7 @@ export async function sendPhoto(
 				command,
 				version: person.version,
 				capture: true,
+				order,
 				digest,
 			}),
 		},
@@ -36,6 +38,7 @@ export function Photo({
 	person,
 	contactName,
 	originalVersion,
+	orderVersion,
 	checking,
 	error: readError,
 	refresh,
@@ -43,9 +46,10 @@ export function Photo({
 	locked,
 	cancel,
 }: {
-	person: Person;
+	person: Pick<Person, "name" | "version" | "contact">;
 	contactName: string;
 	originalVersion: number;
+	orderVersion?: number;
 	checking: boolean;
 	error: Error | null;
 	refresh: () => void;
@@ -53,8 +57,10 @@ export function Photo({
 	locked: boolean;
 	cancel: () => void;
 }) {
-	const [permission, allow] = useState<number>();
-	const allowed = permission === person.version;
+	const revision = person.version + ":" + (orderVersion ?? "");
+	const [permission, allow] = useState<string>();
+	const allowed = permission === revision;
+	const picker = useRef<HTMLInputElement>(null);
 	const [file, choose] = useState<File>();
 	const [issue, error] = useState("");
 	const [preview, show] = useState("");
@@ -67,6 +73,11 @@ export function Photo({
 		show(url);
 		return () => URL.revokeObjectURL(url);
 	}, [file]);
+	const cancelButton = (
+		<Button disabled={locked} variant="outline" onClick={cancel}>
+			Cancel
+		</Button>
+	);
 	return (
 		<fieldset className="client-capture" disabled={locked}>
 			{person.contact && <p className="client-hint">Contact: {contactName}</p>}
@@ -82,16 +93,17 @@ export function Photo({
 					</Button>
 				</p>
 			)}
-			{originalVersion !== person.version && !allowed && (
-				<p role="alert">
-					Details changed for {person.name}. Confirm this is still the right
-					wearer before saving.
-				</p>
-			)}
+			{(originalVersion !== person.version || permission !== undefined) &&
+				!allowed && (
+					<p role="alert">
+						Details changed for {person.name}. Confirm this is still the right
+						wearer before saving.
+					</p>
+				)}
 			<CheckField
 				checked={allowed}
 				change={(v) => {
-					allow(v ? person.version : undefined);
+					allow(v ? revision : undefined);
 					if (v) refresh();
 					else choose(undefined);
 					error("");
@@ -103,9 +115,19 @@ export function Photo({
 			{allowed && !readError && (
 				<>
 					<label className="client-picker">
-						Choose or take a photo
+						{orderVersion ? (
+							<span className="job-file">
+								<Camera aria-hidden />
+								{file ? "Choose a different photo" : "Choose or take a photo"}
+							</span>
+						) : (
+							"Choose or take a photo"
+						)}
 						<input
-							className="block w-full min-h-target"
+							ref={picker}
+							className={
+								orderVersion ? "job-file-input" : "block w-full min-h-target"
+							}
 							aria-describedby="photo-limits"
 							type="file"
 							disabled={checking || locked}
@@ -138,9 +160,25 @@ export function Photo({
 					<figcaption className="client-hint">
 						Preview only · Not saved yet
 					</figcaption>
+					{orderVersion && (
+						<Button
+							variant="ghost"
+							disabled={locked}
+							onClick={() => {
+								choose(undefined);
+								if (picker.current) {
+									picker.current.value = "";
+									picker.current.focus();
+								}
+							}}
+						>
+							Remove preview
+						</Button>
+					)}
 				</figure>
 			)}
 			<div className="client-actions client-footer">
+				{orderVersion && cancelButton}
 				{file && (
 					<Button
 						disabled={locked || !allowed || checking || !!readError}
@@ -149,9 +187,7 @@ export function Photo({
 						Save photo
 					</Button>
 				)}
-				<Button disabled={locked} variant="outline" onClick={cancel}>
-					Cancel
-				</Button>
+				{!orderVersion && cancelButton}
 			</div>
 		</fieldset>
 	);

@@ -1,3 +1,4 @@
+import { buttonVariants } from "@/ui/button";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, CalendarDays, Store, Ruler } from "lucide-react";
 import { useWorkspace } from "../../access/session/useWorkspace";
@@ -21,8 +22,25 @@ export function Dashboard() {
 			<h1>Welcome, {saved.tailor}</h1>
 			<div className="workday">
 				<div>
-					<h2>Your order book is empty</h2>
-					<p>Fittings and deliveries will appear here as you book work.</p>
+					<h2>Your order book</h2>
+					<p>Keep drafts and promised dates together.</p>
+					<div className="client-actions mt-4">
+						<Link
+							className={buttonVariants()}
+							to="/orders"
+							search={{ create: true }}
+							preload={false}
+						>
+							New order
+						</Link>
+						<Link
+							className={buttonVariants({ variant: "outline" })}
+							to="/orders"
+							preload={false}
+						>
+							View orders
+						</Link>
+					</div>
 				</div>
 				<SewingMachine />
 			</div>

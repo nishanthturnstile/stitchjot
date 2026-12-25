@@ -6,14 +6,14 @@ DECLARE
   studios bigint := (SELECT count(*) FROM public.workspace);
   mappings bigint := (SELECT count(*) FROM public.owner);
 BEGIN
-  IF NOT EXISTS(SELECT FROM public.foundation_version WHERE version=5)
+  IF NOT EXISTS(SELECT FROM public.foundation_version WHERE version=7)
      OR identities<>mappings OR studios<>mappings
      OR EXISTS(SELECT FROM public.receipt r LEFT JOIN public.owner o
                ON o.actor=r.actor AND o.workspace=r.workspace WHERE o.actor IS NULL)
   THEN RAISE EXCEPTION 'Inconsistent archive source or target'; END IF;
   RETURN concat_ws(',',identities,studios,mappings,
     (SELECT count(*) FROM public.receipt),(SELECT count(*) FROM public.operator_audit),
-    (SELECT count(*) FROM public.person),(SELECT count(*) FROM public.photo_consent),(SELECT count(*) FROM public.attachment));
+    (SELECT count(*) FROM public.person),(SELECT count(*) FROM public.photo_consent),(SELECT count(*) FROM public.work_order),(SELECT count(*) FROM public.order_item),(SELECT count(*) FROM public.item_event),(SELECT count(*) FROM public.attachment));
 END $$;
 REVOKE ALL ON FUNCTION public.archive_counts() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.archive_counts() TO stitch_backup,stitch_restore;
@@ -23,18 +23,18 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
  SELECT concat_ws(',', (SELECT count(*) FROM public."user"),
     (SELECT count(*) FROM public.workspace),(SELECT count(*) FROM public.owner),
     (SELECT count(*) FROM public.receipt),(SELECT count(*) FROM public.operator_audit),
-    (SELECT count(*) FROM public.person),(SELECT count(*) FROM public.photo_consent),(SELECT count(*) FROM public.attachment))
+    (SELECT count(*) FROM public.person),(SELECT count(*) FROM public.photo_consent),(SELECT count(*) FROM public.work_order),(SELECT count(*) FROM public.order_item),(SELECT count(*) FROM public.item_event),(SELECT count(*) FROM public.attachment))
 $$;
 REVOKE ALL ON FUNCTION public.visible_archive_counts() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.visible_archive_counts() TO stitch_backup,stitch_restore;
 
 -- Also applied by checks-only when upgrading an already provisioned v4 project.
-GRANT SELECT ON person,photo_consent,attachment TO stitch_backup;
-GRANT SELECT,INSERT ON person,photo_consent,attachment TO stitch_restore;
+GRANT SELECT ON person,photo_consent,work_order,order_item,item_event,attachment TO stitch_backup;
+GRANT SELECT,INSERT ON person,photo_consent,work_order,order_item,item_event,attachment TO stitch_restore;
 DO $$
 DECLARE rel text;
 BEGIN
- FOREACH rel IN ARRAY ARRAY['person','photo_consent','attachment'] LOOP
+ FOREACH rel IN ARRAY ARRAY['person','photo_consent','work_order','order_item','item_event','attachment'] LOOP
   EXECUTE format('DROP POLICY IF EXISTS ops_read ON %I',rel);
   EXECUTE format('DROP POLICY IF EXISTS ops_load ON %I',rel);
   EXECUTE format('CREATE POLICY ops_read ON %I FOR SELECT TO stitch_backup,stitch_restore USING(true)',rel);

@@ -53,6 +53,7 @@ export function Clients({
 		changes.current = channel;
 		channel.onmessage = () => {
 			void cache.invalidateQueries({ queryKey: [workspace, "clients"] });
+			void cache.invalidateQueries({ queryKey: [workspace, "orders"] });
 		};
 		return () => {
 			changes.current = null;
@@ -214,7 +215,10 @@ export function Clients({
 					filter(false);
 					select(result.id);
 				}
-				await cache.invalidateQueries({ queryKey: [workspace, "clients"] });
+				await Promise.all([
+					cache.invalidateQueries({ queryKey: [workspace, "clients"] }),
+					cache.invalidateQueries({ queryKey: [workspace, "orders"] }),
+				]);
 			} else if (result.status === "blocked" && task?.mode === "photo") {
 				begin();
 				say(

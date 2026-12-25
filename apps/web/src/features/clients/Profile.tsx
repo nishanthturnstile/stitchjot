@@ -1,5 +1,8 @@
+import { Link } from "@tanstack/react-router";
+import { OrderList } from "../orders/find/OrderList";
 import type { Ref } from "react";
 import {
+	Plus,
 	Archive,
 	ArchiveRestore,
 	Camera,
@@ -7,7 +10,7 @@ import {
 	Pencil,
 	UserRoundPlus,
 } from "lucide-react";
-import { Button } from "@/ui/button";
+import { Button, buttonVariants } from "@/ui/button";
 import type { Person, RecordData } from "./model";
 import { Monogram } from "./Monogram";
 import { SavedPhoto } from "./reference-photo/Photo";
@@ -60,7 +63,18 @@ export function Profile({
 						Archived
 					</strong>
 				) : (
-					editing(person)
+					<div className="client-actions">
+						<Link
+							className={buttonVariants()}
+							to="/orders"
+							search={{ create: true, wearer: person.id }}
+							preload={false}
+						>
+							<Plus aria-hidden data-icon="inline-start" />
+							New order
+						</Link>
+						{editing(person)}
+					</div>
 				)}
 			</header>
 			{(members.length > 1 || !archived) && (
@@ -164,8 +178,8 @@ export function Profile({
 					)}
 				</section>
 				<section>
-					<h2>History</h2>
-					<p className="client-hint">No work recorded for {person.name} yet.</p>
+					<h2>Order history</h2>
+					<OrderList key={person.id} wearer={person} />
 				</section>
 			</div>
 			<Button variant={archived ? "default" : "ghost"} onClick={archive}>

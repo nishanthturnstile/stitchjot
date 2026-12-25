@@ -2,6 +2,7 @@ import { memo, useSyncExternalStore } from "react";
 import { Link } from "@tanstack/react-router";
 import {
 	LayoutDashboard,
+	ClipboardList,
 	Store,
 	Settings,
 	UsersRound,
@@ -28,6 +29,7 @@ import { useWorkspace } from "./useWorkspace";
 const destinations = [
 	{ to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
 	{ to: "/clients", label: "Clients", icon: UsersRound },
+	{ to: "/orders", label: "Orders", icon: ClipboardList },
 	{ to: "/studio", label: "Studio", icon: Store },
 	{ to: "/settings", label: "Settings", icon: Settings },
 ] as const;

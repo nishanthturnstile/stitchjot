@@ -14,6 +14,7 @@ import { Route as WorkspaceRouteImport } from "./routes/_workspace";
 import { Route as WorkspaceClientsRouteImport } from "./routes/_workspace.clients";
 import { Route as WorkspaceDashboardRouteImport } from "./routes/_workspace.dashboard";
 import { Route as WorkspaceOnboardingRouteImport } from "./routes/_workspace.onboarding";
+import { Route as WorkspaceOrdersRouteImport } from "./routes/_workspace.orders";
 import { Route as WorkspaceSettingsRouteImport } from "./routes/_workspace.settings";
 import { Route as WorkspaceSignInRouteImport } from "./routes/_workspace.sign-in";
 import { Route as WorkspaceSignUpRouteImport } from "./routes/_workspace.sign-up";
@@ -46,6 +47,11 @@ const WorkspaceDashboardRoute = WorkspaceDashboardRouteImport.update({
 const WorkspaceOnboardingRoute = WorkspaceOnboardingRouteImport.update({
 	id: "/onboarding",
 	path: "/onboarding",
+	getParentRoute: () => WorkspaceRoute,
+} as any);
+const WorkspaceOrdersRoute = WorkspaceOrdersRouteImport.update({
+	id: "/orders",
+	path: "/orders",
 	getParentRoute: () => WorkspaceRoute,
 } as any);
 const WorkspaceSettingsRoute = WorkspaceSettingsRouteImport.update({
@@ -99,6 +105,7 @@ export interface FileRoutesByFullPath {
 	"/clients": typeof WorkspaceClientsRoute;
 	"/dashboard": typeof WorkspaceDashboardRoute;
 	"/onboarding": typeof WorkspaceOnboardingRoute;
+	"/orders": typeof WorkspaceOrdersRoute;
 	"/settings": typeof WorkspaceSettingsRoute;
 	"/sign-in": typeof WorkspaceSignInRoute;
 	"/sign-up": typeof WorkspaceSignUpRoute;
@@ -114,6 +121,7 @@ export interface FileRoutesByTo {
 	"/clients": typeof WorkspaceClientsRoute;
 	"/dashboard": typeof WorkspaceDashboardRoute;
 	"/onboarding": typeof WorkspaceOnboardingRoute;
+	"/orders": typeof WorkspaceOrdersRoute;
 	"/settings": typeof WorkspaceSettingsRoute;
 	"/sign-in": typeof WorkspaceSignInRoute;
 	"/sign-up": typeof WorkspaceSignUpRoute;
@@ -131,6 +139,7 @@ export interface FileRoutesById {
 	"/_workspace/clients": typeof WorkspaceClientsRoute;
 	"/_workspace/dashboard": typeof WorkspaceDashboardRoute;
 	"/_workspace/onboarding": typeof WorkspaceOnboardingRoute;
+	"/_workspace/orders": typeof WorkspaceOrdersRoute;
 	"/_workspace/settings": typeof WorkspaceSettingsRoute;
 	"/_workspace/sign-in": typeof WorkspaceSignInRoute;
 	"/_workspace/sign-up": typeof WorkspaceSignUpRoute;
@@ -148,6 +157,7 @@ export interface FileRouteTypes {
 		| "/clients"
 		| "/dashboard"
 		| "/onboarding"
+		| "/orders"
 		| "/settings"
 		| "/sign-in"
 		| "/sign-up"
@@ -163,6 +173,7 @@ export interface FileRouteTypes {
 		| "/clients"
 		| "/dashboard"
 		| "/onboarding"
+		| "/orders"
 		| "/settings"
 		| "/sign-in"
 		| "/sign-up"
@@ -179,6 +190,7 @@ export interface FileRouteTypes {
 		| "/_workspace/clients"
 		| "/_workspace/dashboard"
 		| "/_workspace/onboarding"
+		| "/_workspace/orders"
 		| "/_workspace/settings"
 		| "/_workspace/sign-in"
 		| "/_workspace/sign-up"
@@ -234,6 +246,13 @@ declare module "@tanstack/react-router" {
 			path: "/onboarding";
 			fullPath: "/onboarding";
 			preLoaderRoute: typeof WorkspaceOnboardingRouteImport;
+			parentRoute: typeof WorkspaceRoute;
+		};
+		"/_workspace/orders": {
+			id: "/_workspace/orders";
+			path: "/orders";
+			fullPath: "/orders";
+			preLoaderRoute: typeof WorkspaceOrdersRouteImport;
 			parentRoute: typeof WorkspaceRoute;
 		};
 		"/_workspace/settings": {
@@ -306,6 +325,7 @@ interface WorkspaceRouteChildren {
 	WorkspaceClientsRoute: typeof WorkspaceClientsRoute;
 	WorkspaceDashboardRoute: typeof WorkspaceDashboardRoute;
 	WorkspaceOnboardingRoute: typeof WorkspaceOnboardingRoute;
+	WorkspaceOrdersRoute: typeof WorkspaceOrdersRoute;
 	WorkspaceSettingsRoute: typeof WorkspaceSettingsRoute;
 	WorkspaceSignInRoute: typeof WorkspaceSignInRoute;
 	WorkspaceSignUpRoute: typeof WorkspaceSignUpRoute;
@@ -316,6 +336,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
 	WorkspaceClientsRoute: WorkspaceClientsRoute,
 	WorkspaceDashboardRoute: WorkspaceDashboardRoute,
 	WorkspaceOnboardingRoute: WorkspaceOnboardingRoute,
+	WorkspaceOrdersRoute: WorkspaceOrdersRoute,
 	WorkspaceSettingsRoute: WorkspaceSettingsRoute,
 	WorkspaceSignInRoute: WorkspaceSignInRoute,
 	WorkspaceSignUpRoute: WorkspaceSignUpRoute,

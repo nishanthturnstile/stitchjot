@@ -27,6 +27,16 @@ export async function eligible(
 	if (!p || p.minor || p.archived || !q.capture) return { status: "blocked" };
 	if (p.contact && (await person(c, p.contact))?.archived !== false)
 		return { status: "blocked" };
+	if (q.order) {
+		const match = (
+			await c.tx.query(
+				"select o.version from order_item i join work_order o on (o.workspace,o.id)=(i.workspace,i.order_id) where i.workspace=$1 and i.id=$2 and i.wearer=$3",
+				[c.workspace, q.order.item, q.id],
+			)
+		).rows[0];
+		if (!match) return { status: "blocked" };
+		if (match.version !== q.order.version) return { status: "conflict" };
+	}
 	if (p.version !== q.version) return { status: "conflict" };
 }
 export async function readable({ tx, workspace }: Context, id: string) {
@@ -160,7 +170,7 @@ export async function attach(
 				[workspace, id, q.id, actor, q.version],
 			);
 			await tx.query(
-				"insert into attachment(workspace,id,subject,object,bytes,checksum,mime,width,height) values($1,$2,$3,$4,$5,$6,'image/webp',$7,$8)",
+				"insert into attachment(workspace,id,subject,object,bytes,checksum,mime,width,height,item) values($1,$2,$3,$4,$5,$6,'image/webp',$7,$8,$9)",
 				[
 					workspace,
 					id,
@@ -170,6 +180,7 @@ export async function attach(
 					image.checksum,
 					image.width,
 					image.height,
+					q.order?.item ?? null,
 				],
 			);
 			return record(c, q, id, 1);

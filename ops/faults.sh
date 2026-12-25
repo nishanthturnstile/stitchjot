@@ -33,7 +33,7 @@ probe() {
 }
 sleep 2
 test "$(probe)" = 200
-sql 'create or replace view foundation_version as select 6 as version'
+sql 'create or replace view foundation_version as select 8 as version'
 test "$(probe)" = 503
 if docker compose run --rm migrate; then exit 1; fi
 docker rm -f "$COMPOSE_PROJECT_NAME-api"

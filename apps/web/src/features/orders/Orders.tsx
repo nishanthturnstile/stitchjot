@@ -1,0 +1,530 @@
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useBlocker } from "@tanstack/react-router";
+import { ArrowLeft, CircleCheck, Info } from "lucide-react";
+import { Button } from "@/ui/button";
+import { Alert, AlertTitle } from "@/ui/alert";
+import { Spinner } from "@/ui/spinner";
+import { lost } from "../access/session/Workspace";
+import { useWorkspace } from "../access/session/useWorkspace";
+import { clientAction } from "../clients/api";
+import { failureReference } from "../clients/model";
+import { Photo, sendPhoto } from "../clients/reference-photo/Photo";
+import { orderAction, orderDeadline } from "./api";
+import { LoadingOrders, OrderList } from "./find/OrderList";
+import { Detail } from "./Detail";
+import { Editor } from "./book/Editor";
+import { Hold } from "./book/Hold";
+import {
+	confirmReply,
+	formatDay,
+	title,
+	type Write,
+	type Order,
+} from "./model";
+
+type Attempt = {
+	command: string;
+	photo: boolean;
+	send: () => Promise<unknown>;
+	write?: Write;
+};
+type Task = { action: "edit" | "review" | "photo" | "hold"; original: Order };
+const key = "pending-order";
+
+// Native focus scrolling cannot see sticky siblings. Recheck after the first
+// edit, when the unsaved indicator may add another line to the action bar.
+function revealField(target: HTMLElement) {
+	if (!target.matches("input, textarea, select, button, a")) return;
+	requestAnimationFrame(() => {
+		if (document.activeElement !== target) return;
+		const footer = target
+			.closest(".client-task")
+			?.querySelector(".client-footer");
+		if (
+			!footer ||
+			footer.contains(target) ||
+			getComputedStyle(footer).position !== "sticky"
+		)
+			return;
+		const field = target.closest(".client-picker") ?? target;
+		const overlap =
+			field.getBoundingClientRect().bottom -
+			footer.getBoundingClientRect().top +
+			12;
+		if (overlap > 0) window.scrollBy({ top: overlap, behavior: "instant" });
+	});
+}
+export function Orders({
+	id,
+	create,
+	wearer,
+	open,
+}: {
+	id: string | undefined;
+	create: boolean;
+	wearer: string | undefined;
+	open: (id?: string) => Promise<void>;
+}) {
+	const { workspace, zone } = useWorkspace()!;
+	const cache = useQueryClient();
+	const [task, setTask] = useState<Task>();
+	const [latest, compare] = useState<Order>();
+	const [busy, wait] = useState(false);
+	const [message, say] = useState("");
+	const [saved, ack] = useState(false);
+	const [pending, hold] = useState(() => sessionStorage.getItem(key));
+	const attempt = useRef<Attempt | null>(null);
+	const dirty = useRef(false);
+	const working = useRef(false);
+	const origin = useRef<string | undefined>(undefined);
+	const listTop = useRef(0);
+	const feedback = useRef<HTMLDivElement>(null);
+	const query = useQuery({
+		queryKey: [workspace, "orders", "detail", id],
+		enabled: !!id,
+		networkMode: "always",
+		gcTime: 0,
+		retry: false,
+		queryFn: async ({ signal }) => {
+			if (!id) throw Error();
+			const r = await orderAction({
+				data: { op: "open", id },
+				signal: orderDeadline(signal),
+			});
+			if (r.status === "denied") lost();
+			if (r.status !== "opened")
+				throw Error(r.status === "unavailable" ? r.requestId : r.status);
+			return r.order;
+		},
+	});
+	const order = query.data;
+	const locked = busy || !!pending;
+	const active = task?.original.id === id ? task : undefined;
+	const editing = create || !!active;
+	const photoBlocked =
+		active?.action === "photo" &&
+		(order?.wearer !== active.original.wearer ||
+			order?.minor ||
+			order?.archived ||
+			query.error?.message === "missing");
+	useEffect(() => {
+		if (!photoBlocked) return;
+		attempt.current = null;
+		dirty.current = false;
+		setTask(undefined);
+		say("Photo capture stopped. Check the wearer and permission.");
+	}, [photoBlocked]);
+	useEffect(() => {
+		if (!("BroadcastChannel" in window)) return;
+		const channel = new BroadcastChannel("stitch-clients");
+		channel.onmessage = () => {
+			void cache.invalidateQueries({ queryKey: [workspace, "orders"] });
+			void cache.invalidateQueries({ queryKey: [workspace, "clients"] });
+		};
+		return () => channel.close();
+	}, [cache, workspace]);
+	function clear() {
+		dirty.current = false;
+		compare(undefined);
+		setTask(undefined);
+		ack(false);
+		say("");
+	}
+	useBlocker({
+		shouldBlockFn: () => {
+			if (working.current) return true;
+			if (dirty.current && !confirm("Discard unsaved changes?")) return true;
+			clear();
+			attempt.current = null;
+			return false;
+		},
+		enableBeforeUnload: () => dirty.current && !document.body.hidden,
+	});
+	useEffect(() => {
+		if (id) origin.current = id;
+		if (busy) {
+			feedback.current?.focus();
+			return;
+		}
+		if (pending || message) {
+			window.scrollTo(0, 0);
+			feedback.current?.focus();
+			return;
+		}
+		const row =
+			!id && !create && origin.current
+				? document.querySelector<HTMLElement>(
+						'[data-order="' + origin.current + '"]',
+					)
+				: null;
+		if (row) {
+			// Restore after the router finishes its own history scroll. A save may
+			// have moved this job to the first row, so keep the target visible too.
+			const frame = requestAnimationFrame(() => {
+				window.scrollTo(0, listTop.current);
+				row.focus({ preventScroll: true });
+				row.scrollIntoView({ block: "nearest" });
+				origin.current = undefined;
+			});
+			return () => cancelAnimationFrame(frame);
+		}
+		document.querySelector<HTMLElement>(".orders > :not([hidden]) h1")?.focus();
+	}, [id, create, active, order?.id, busy, message, pending, query.isError]);
+	function cancel() {
+		if (create) {
+			void open();
+			return;
+		}
+		if (dirty.current && !confirm("Discard unsaved changes?")) return;
+		const back = active?.action;
+		clear();
+		requestAnimationFrame(() =>
+			document
+				.querySelector<HTMLElement>('[data-return="' + back + '"]')
+				?.focus(),
+		);
+		void query.refetch();
+	}
+	function begin(action: Task["action"]) {
+		if (!order) return;
+		clear();
+		setTask({ action, original: order });
+		if (action === "photo") void query.refetch();
+	}
+	async function submit(next?: Attempt, abandon = false) {
+		if (working.current) return;
+		const command = next?.command ?? pending?.split(":")[1];
+		if (!command) return;
+		const photo = next?.photo ?? pending?.startsWith("photo:");
+		if (next) {
+			attempt.current = next;
+			const token = photo ? "photo:" + command + ":" + id : "order:" + command;
+			sessionStorage.setItem(key, token);
+			hold(token);
+		}
+		working.current = true;
+		wait(true);
+		say("");
+		ack(false);
+		try {
+			const check = { op: "check" as const, command, abandon };
+			const isPhoto = !!photo;
+			const intent = attempt.current;
+			let r = confirmReply(
+				next
+					? await next.send()
+					: photo
+						? await clientAction({ data: check, signal: orderDeadline() })
+						: await orderAction({ data: check, signal: orderDeadline() }),
+				isPhoto,
+				intent?.write,
+			);
+			if (!next && !abandon && r.status === "missing") {
+				if (!intent || intent !== attempt.current) {
+					say(
+						"No confirmed save yet. Check again or stop this attempt before replacing it.",
+					);
+					return;
+				}
+				r = confirmReply(await intent.send(), isPhoto, intent.write);
+			}
+			if (r.status === "denied") {
+				lost();
+				return;
+			}
+			if (r.status === "unavailable") throw Error(r.requestId);
+			if (r.status === "processing") {
+				say("Photo still processing. Check again shortly.");
+				return;
+			}
+			sessionStorage.removeItem(key);
+			hold(null);
+			attempt.current = null;
+			if (r.status === "saved") {
+				clear();
+				if ("BroadcastChannel" in window) {
+					const channel = new BroadcastChannel("stitch-clients");
+					channel.postMessage("refresh");
+					channel.close();
+				}
+				void cache.invalidateQueries({
+					queryKey: [workspace, "orders", "list"],
+				});
+				if (photo)
+					void cache.invalidateQueries({ queryKey: [workspace, "clients"] });
+				working.current = false;
+				const target = photo ? (pending?.split(":")[2] ?? id) : r.id;
+				// Keep the old form inert until the destination has actually loaded.
+				if (target && target !== id) await open(target);
+				else if (id) await query.refetch();
+				ack(true);
+				say(
+					!next
+						? "Save confirmed. Showing the latest record."
+						: (photo
+								? "Photo saved"
+								: r.op === "book"
+									? "Order booked"
+									: "Saved") +
+								" at " +
+								new Date().toLocaleTimeString("en-IN", {
+									timeZone: zone,
+									hour: "numeric",
+									minute: "2-digit",
+								}),
+				);
+			} else if (r.status === "abandoned") {
+				say("Attempt stopped. No change was saved.");
+			} else if (r.status === "conflict") {
+				const result = id ? await query.refetch() : null;
+				if (
+					result?.data &&
+					!result.isError &&
+					(active?.action === "edit" || active?.action === "review")
+				)
+					compare(result.data);
+				if (active?.action === "photo") {
+					say(
+						"Details changed. Review the wearer and job, then confirm permission again.",
+					);
+					return;
+				}
+				say(
+					result?.isError
+						? "Couldn’t compare changes. Reconnect and try again."
+						: "This order changed elsewhere. Review the saved details before trying again.",
+				);
+				if (active?.action === "hold" && result?.data && !result.isError)
+					compare(result.data);
+			} else if (r.status === "blocked" && photo) {
+				dirty.current = false;
+				setTask(undefined);
+				say("Photo capture stopped. Check the wearer’s eligibility.");
+				void query.refetch();
+			} else
+				say(
+					r.status === "invalid"
+						? photo
+							? "Choose a smaller single-frame JPEG, PNG or WebP."
+							: "Check the order details."
+						: "Action unavailable. Check the contact, wearer and order status.",
+				);
+		} catch (e) {
+			say(
+				(photo
+					? "Photo save not confirmed. The order is still saved."
+					: "Save not confirmed.") +
+					" Reconnect and check before trying again." +
+					failureReference(e),
+			);
+		} finally {
+			working.current = false;
+			wait(false);
+		}
+	}
+	function save(q: Write) {
+		void submit({
+			command: q.command,
+			photo: false,
+			write: q,
+			send: () => orderAction({ data: q, signal: orderDeadline() }),
+		});
+	}
+	const mark = () => {
+		dirty.current = true;
+	};
+	return (
+		<main
+			className="clients orders"
+			data-view={editing ? "task" : id ? "profile" : "directory"}
+		>
+			<div
+				className="client-feedback"
+				data-saved={saved}
+				data-error={!!message && !saved && !busy}
+				ref={feedback}
+				tabIndex={-1}
+				aria-live="polite"
+			>
+				{busy ? (
+					<p>
+						<Spinner />
+						{!attempt.current && pending ? "Checking save…" : "Saving…"}
+					</p>
+				) : message ? (
+					<p>
+						{saved ? <CircleCheck aria-hidden /> : <Info aria-hidden />}
+						{message}
+					</p>
+				) : null}
+				{pending && !busy && !message && (
+					<p>
+						There’s an unconfirmed save in this tab. Check it before starting
+						another.
+					</p>
+				)}
+				{pending && !busy && (
+					<div className="client-actions">
+						<Button onClick={() => void submit()}>
+							{attempt.current ? "Check and retry" : "Check previous save"}
+						</Button>
+						<Button
+							variant="outline"
+							onClick={() => void submit(undefined, true)}
+						>
+							Stop attempt
+						</Button>
+					</div>
+				)}
+			</div>
+			<div
+				hidden={!!id || create}
+				inert={locked}
+				onClickCapture={() => {
+					listTop.current = window.scrollY;
+				}}
+			>
+				<div className="order-list">
+					<OrderList />
+				</div>
+			</div>
+			{editing ? (
+				<section
+					className="client-task"
+					onFocusCapture={(e) => revealField(e.target)}
+					onInputCapture={(e) => {
+						if (e.target instanceof HTMLElement) revealField(e.target);
+					}}
+					inert={locked}
+					onChangeCapture={
+						active?.action === "edit" || active?.action === "review" || create
+							? undefined
+							: mark
+					}
+					onKeyDown={(e) => {
+						if (e.key === "Escape" && !locked && !e.defaultPrevented) cancel();
+					}}
+				>
+					{active?.action === "hold" ? (
+						<>
+							{latest && (
+								<div className="client-context">
+									Saved: {title(latest)} for {latest.name}.{" "}
+									{latest.hold
+										? "Already on hold: " + latest.hold
+										: "Review before confirming the hold again."}
+								</div>
+							)}
+							<Hold
+								order={latest ?? active.original}
+								locked={locked || !!latest?.hold}
+								cancel={cancel}
+								save={(reason) =>
+									save({
+										op: "hold",
+										id: active.original.id,
+										version: latest?.version ?? active.original.version,
+										command: crypto.randomUUID(),
+										reason,
+									})
+								}
+							/>
+							{latest?.hold && (
+								<Button onClick={cancel}>Use saved details</Button>
+							)}
+						</>
+					) : active?.action === "photo" ? (
+						order &&
+						!photoBlocked && (
+							<div className="client-paper">
+								<h1 tabIndex={-1}>Reference photo for {order.name}</h1>
+								<p className="client-hint">
+									{title(order)} ·{" "}
+									{order.booked ? "Delivery" : "Proposed delivery"}:{" "}
+									{formatDay(order.delivery)}
+								</p>
+								<Photo
+									person={{
+										name: order.name,
+										version: order.revision,
+										contact:
+											order.contact === order.wearer ? null : order.contact,
+									}}
+									contactName={order.family}
+									originalVersion={active.original.revision}
+									orderVersion={order.version}
+									checking={query.isFetching}
+									error={query.error}
+									refresh={() => void query.refetch()}
+									locked={locked}
+									cancel={cancel}
+									save={(file) => {
+										const command = crypto.randomUUID();
+										void submit({
+											command,
+											photo: true,
+											send: () =>
+												sendPhoto(
+													{ id: order.wearer, version: order.revision },
+													file,
+													command,
+													{ item: order.item, version: order.version },
+												),
+										});
+									}}
+								/>
+							</div>
+						)
+					) : (
+						<Editor
+							key={id ?? wearer ?? "new"}
+							original={active?.original}
+							startReview={active?.action === "review"}
+							{...{ latest, workspace, zone, wearer, cancel, save, locked }}
+							dirty={mark}
+						/>
+					)}
+				</section>
+			) : id ? (
+				<section className="client-profile" inert={locked}>
+					<Button variant="ghost" onClick={() => void open()}>
+						<ArrowLeft aria-hidden />
+						Orders
+					</Button>
+					{query.isError && (
+						<Alert variant="destructive">
+							{order ? (
+								<AlertTitle>
+									Couldn’t refresh. Showing the last saved order.
+								</AlertTitle>
+							) : (
+								<h1 tabIndex={-1}>Couldn’t open this order.</h1>
+							)}
+							<p>
+								Check the connection or choose another order.
+								{failureReference(query.error)}
+							</p>
+							<Button onClick={() => void query.refetch()}>Retry</Button>
+						</Alert>
+					)}
+					{order ? (
+						<Detail
+							{...{ order, zone, begin }}
+							resume={() =>
+								save({
+									op: "resume",
+									id,
+									version: order.version,
+									command: crypto.randomUUID(),
+								})
+							}
+						/>
+					) : query.isPending ? (
+						<LoadingOrders single />
+					) : null}
+				</section>
+			) : null}
+		</main>
+	);
+}

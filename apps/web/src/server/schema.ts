@@ -1,6 +1,7 @@
 export * from "./auth-schema";
 import {
 	pgTable,
+	date,
 	text,
 	uuid,
 	integer,
@@ -8,6 +9,7 @@ import {
 	primaryKey,
 	foreignKey,
 	unique,
+	uniqueIndex,
 	index,
 	check,
 	timestamp,
@@ -102,6 +104,7 @@ export const person = pgTable(
 	{
 		...businessKey(),
 		contact: uuid(),
+		family: uuid().generatedAlwaysAs(sql`coalesce(contact,id)`),
 		root: boolean().notNull(),
 		parentRoot: boolean("parent_root").notNull().default(true),
 		name: text().notNull(),
@@ -120,6 +123,7 @@ export const person = pgTable(
 	(t) => [
 		primaryKey({ columns: [t.workspace, t.id] }),
 		unique().on(t.workspace, t.id, t.root),
+		unique().on(t.workspace, t.id, t.family),
 		foreignKey({
 			columns: [t.workspace, t.contact, t.parentRoot],
 			foreignColumns: [t.workspace, t.id, t.root],
@@ -168,6 +172,7 @@ export const attachment = pgTable(
 	{
 		...businessKey(),
 		subject: uuid().notNull(),
+		item: uuid(),
 		object: uuid().unique().notNull(),
 		bytes: integer().notNull(),
 		checksum: text().notNull(),
@@ -193,6 +198,11 @@ export const attachment = pgTable(
 			sql`${t.bytes} between 1 and 2097152 and ${t.mime}='image/webp' and ${t.checksum} ~ '^[0-9a-f]{64}$' and ${t.width} between 1 and 2048 and ${t.height} between 1 and 2048`,
 		),
 		index().on(t.workspace, t.subject),
+		foreignKey({
+			columns: [t.workspace, t.item],
+			foreignColumns: [orderItem.workspace, orderItem.id],
+		}),
+		index().on(t.workspace, t.item),
 	],
 );
 export const uploadAttempt = pgTable(
@@ -214,6 +224,106 @@ export const uploadAttempt = pgTable(
 		check(
 			"attempt_state",
 			sql`${t.state} in ('pending','discard','committed')`,
+		),
+	],
+);
+
+export const workOrder = pgTable(
+	"work_order",
+	{
+		...businessKey(),
+		contact: uuid(),
+		root: boolean().notNull().default(true),
+		booking: date(),
+		booked: timestamp({ withTimezone: true }),
+		version: integer().notNull(),
+		saved: timestamp({ withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.id] }),
+		unique().on(t.workspace, t.id, t.contact),
+		foreignKey({
+			columns: [t.workspace, t.contact, t.root],
+			foreignColumns: [person.workspace, person.id, person.root],
+		}),
+		check(
+			"booking_identity",
+			sql`${t.root} and ${t.version}>0 and (${t.booked} is null or (${t.contact} is not null and ${t.booking} is not null))`,
+		),
+		index().on(t.workspace, t.saved),
+	],
+);
+
+export const orderItem = pgTable(
+	"order_item",
+	{
+		...businessKey(),
+		orderId: uuid("order_id").notNull(),
+		contact: uuid(),
+		wearer: uuid(),
+		job: text().notNull(),
+		custom: text().notNull(),
+		trial: date(),
+		delivery: date(),
+		occasion: text().notNull(),
+		design: text().notNull(),
+		fit: text().notNull(),
+		cloth: text().notNull(),
+		instructions: text().notNull(),
+		notes: text().notNull(),
+		hold: text(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.id] }),
+		foreignKey({
+			columns: [t.workspace, t.orderId],
+			foreignColumns: [workOrder.workspace, workOrder.id],
+		}),
+		foreignKey({
+			name: "item_contact",
+			columns: [t.workspace, t.orderId, t.contact],
+			foreignColumns: [workOrder.workspace, workOrder.id, workOrder.contact],
+		}),
+		foreignKey({
+			name: "item_family",
+			columns: [t.workspace, t.wearer, t.contact],
+			foreignColumns: [person.workspace, person.id, person.family],
+		}),
+		check(
+			"item_identity",
+			sql`${t.wearer} is null or ${t.contact} is not null`,
+		),
+		check(
+			"hold_reason",
+			sql`${t.hold} is null or length(trim(${t.hold})) between 1 and 500`,
+		),
+		// T006 stores exactly one item; T007 replaces this with a normal index.
+		uniqueIndex("one_item_per_order").on(t.workspace, t.orderId),
+		index().on(t.workspace, t.wearer),
+		index().on(t.workspace, t.delivery),
+		index().on(t.workspace, t.trial),
+	],
+);
+
+export const itemEvent = pgTable(
+	"item_event",
+	{
+		workspace: uuid().notNull(),
+		item: uuid().notNull(),
+		version: integer().notNull(),
+		action: text().notNull(),
+		reason: text(),
+		at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.item, t.version] }),
+		foreignKey({
+			columns: [t.workspace, t.item],
+			foreignColumns: [orderItem.workspace, orderItem.id],
+		}),
+		check(
+			"item_action",
+			sql`${t.version}>0 and ${t.action} in ('draft','book','update','hold','resume') and (${t.action}='hold')=(${t.reason} is not null)`,
 		),
 	],
 );

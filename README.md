@@ -1,6 +1,6 @@
 # StitchJot · private workspace
 
-T003 implements email/password registration, sign-in, studio onboarding, a responsive dashboard and measurement units. T004 adds recovery codes, session controls, restricted operator assistance and encrypted database recovery. T005 adds Clients, private reference photos and paired database/photo recovery. Use synthetic data only. [T005 evidence](docs/implementation-plans/T005-verification.md) · [T003 evidence](docs/implementation-plans/T003-verification.md) · [Plan](docs/implementation-plans/T003-workspace-foundation.md)
+T003 implements email/password registration, sign-in, studio onboarding, a responsive dashboard and measurement units. T004 adds recovery codes, session controls, restricted operator assistance and encrypted database recovery. T005 adds Clients, private reference photos and paired database/photo recovery. T006 adds the single-job order book. Use synthetic data only. [T006 plan](docs/implementation-plans/T006-single-job.md) · [T006 evidence](docs/implementation-plans/T006-verification.md) · [T005 evidence](docs/implementation-plans/T005-verification.md) · [T003 evidence](docs/implementation-plans/T003-verification.md) · [Plan](docs/implementation-plans/T003-workspace-foundation.md)
 
 ## Start a disposable workspace
 
@@ -33,6 +33,16 @@ The owner job never runs automatically. A repeat is refused. If setup was interr
 Open **Clients → New client**. A contact is also a wearer. Use **Add wearer** for another person on the same number. Search by either name or part of the number, then choose the wearer explicitly. Results show up to 20 contacts per page and keep each family together. Contact edits apply to the family; preferences, instructions and photos belong to the named person. Archive hides the family without erasing anything. Choose **Archived → Restore contact** to bring it back.
 
 Save the wearer before adding a private photo. Confirm permission for that person before capture. No sharing or photos of flagged minors. Choose a single JPEG, PNG or WebP (≤10 MiB, ≤25 megapixels). Only the reoriented, metadata-free WebP (≤2,048 px, ≤2 MiB) is kept. Storage downtime does not prevent saving a wearer. Check an interrupted save before retrying; reload loses unsaved input. A change to an eligible wearer keeps the selected file on screen but requires fresh permission. If the wearer becomes ineligible, capture closes and the preview is cleared. For a technical error, use the displayed reference to find the matching diagnostic without copying client details. **Stop attempt** checks for a committed result and prevents a late write if one has not committed. Abandoned objects are fenced and swept after upload attempts; failures remain retryable on subsequent uploads.
+
+## Orders
+
+Search **Orders** by wearer, contact, part of a phone number or work name. Filter by Drafts, Booked or On hold. Held orders remain booked.
+
+Start in **Orders → New order** or choose **New order** beside the wearer’s name on their profile. Check the shared contact and the individual wearer. Save a draft even if the customer has not chosen dates. To make a promise, enter the job and dates, choose **Review booking**, then **Book order**. A trial is optional. No measurements or pattern are needed. Use **Edit draft** to continue an unfinished job or **Review booking** directly on a complete draft. Open **Design, fit and notes** for the occasion, cloth source, instructions and private notes. For a saved job with a wearer, **Add photo** asks for permission before capture. A photo stays with its original wearer if the job is reassigned.
+
+Use **Put on hold** with a reason to pause work. The job remains booked. You can update details and resume without changing the promised date. **Check and retry** reconciles an interrupted operation. Only the open screen retains unsaved input.
+
+**Upgrading from T005 or the first T006 build:** rebuild and migrate to schema 7 with the same secrets and volumes. If operations roles are installed, refresh grants with `docker compose run --rm --no-deps provision-ops checks-only`, rebuild both archive jobs and rehearse a fresh paired backup. Restore older archives with their matching release. See [recovery operations](docs/implementation-plans/T004-operations.md).
 
 ## Account recovery and backups
 

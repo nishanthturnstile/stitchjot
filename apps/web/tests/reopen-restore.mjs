@@ -55,9 +55,17 @@ try {
 		await page.getByRole("navigation").getByText("Clients").click();
 		await page.getByRole("option", { name: /Priya/ }).click();
 		const img = page.getByAltText("Private reference for Priya");
+		// Both the pre-upgrade portrait and the item-linked reference survived.
+		await expect(img).toHaveCount(2);
+		for (const photo of await img.all()) {
+			await photo.scrollIntoViewIfNeeded();
+			await expect
+				.poll(() => photo.evaluate((el) => el.naturalWidth))
+				.toBe(1024);
+		}
+		await page.getByRole("link", { name: /Churidar for Priya/ }).click();
 		await expect(img).toHaveCount(1);
-		await img.scrollIntoViewIfNeeded();
-		await expect.poll(() => img.evaluate((el) => el.naturalWidth)).toBe(1024);
+		await page.getByRole("link", { name: "Wearer profile" }).click();
 		await button("Clients");
 		await page
 			.getByRole("option", { name: /Contact and wearer/i })

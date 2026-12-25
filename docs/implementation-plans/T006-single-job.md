@@ -1,0 +1,43 @@
+# T006 · Book a single job
+
+Scope: [REQ-003](../core/02-requirements.md#req-003--book-one-job-with-incomplete-information), after T005 / REQ-002. Apply [shared rules](../core/02-requirements.md#4-shared-rules-and-edge-cases), [write protocol](../core/03-architecture-and-tech-stack.md#the-write-protocol), [Selvedge](../design/01-design-system.md) and [mobile shell](../design/02-mobile-viewport.md). This plan precedes implementation; test evidence is separate.
+
+## What the tailor needs
+
+At the counter Meena may know only that Priya wants a churidar. Priya may be absent. The tailor must not have to promise a date just to put down the phone, guess a measurement, use Meena’s fit, or call a churidar a straight pant. Later she can agree dates, see what she still needs and stop work for missing cloth without losing the promise. An alteration or saree fall is work in its own right.
+
+1. Dashboard links to the real order book, never a hard-coded empty claim. Orders in the private rail / bottom bar opens a paged ledger with draft, booked and hold cues, wearer, contact, work, trial and delivery. Distinguish a proposed draft date from a promise. Empty and filtered states lead to creation or reset. Keep names, phones and notes out of URLs.
+2. **New order** opens one focused sheet. Search active Clients by name or partial phone, keeping the family together. Selecting a person fills the contact and wearer separately; allow switching within the family and changing the contact. From a profile, preselect that exact wearer. For a missing family use Clients; save any partial order before leaving. No automatic copying of preferences. Archive hides new choices, not history.
+3. Choose a garment or service, including custom work. Start booking date at shop-local today; delivery and trial are distinct calendar inputs. Group optional occasion, design, fit, cloth source, instructions and clearly private notes below essentials. Save any incomplete draft, including one with work but no wearer. Reopen from Orders or that wearer’s history. Warn on discarding edits.
+4. **Review booking** validates and summarises the named commitment without a write. Return to edit or explicitly **Book order**. Only that command sets the booking instant. No measurements, generator, price, cloth intake or photo prerequisites. Detail shows missing booking fields on drafts and missing measurements for garments separately, not a readiness verdict. Services do not assume a garment workflow.
+5. Open a saved order to add photos for its current wearer, with permission before picking and separate save feedback. A failed upload leaves the job intact. Filter references by item and subject, never present someone else’s images after reassignment. Hide capture for archived families and block minors. Retain T005 private access, sanitation, consent, immutable keys, checksum, retry and cleanup.
+6. A booked job can be put on hold with a nonblank reason. Keep the original stage and dates; show the hold separately in history, list and detail. Permit resolving missing details while held. Resume clears only the current hold. Retain dated events. No forward-stage operations in this slice.
+
+## Persistence and ownership
+
+- Add a reviewed forward Drizzle migration after schema 5. Work order: workspace + UUID, contact, calendar booking date, nullable explicit booking instant, revision and save time. One separate item per T006 command: stable UUID, order, contact/wearer relationship, garment or service, dates, choices, instructions, private notes, current hold. No aggregate status column. Use a single expected aggregate revision covering both records; reject stale edits and illegal transitions. Keep optional fields empty/null until known.
+- Composite scoped keys, family and order constraints, date and hold checks, workspace-first lookup indexes, forced owner RLS and least grants. Append item events with the same revision as each committed change. Link permitted attachments to the specific item, retaining T005 subject/consent. Extend readiness, operations grants, encrypted dump allowlist, counts, manifest and two-project restore; rehearse empty and populated upgrades through schema 7. The forward [integrity migration](../../apps/web/drizzle/0006_order_integrity.sql) leaves the original migration intact, enforces T006’s one-item aggregate and validates contact parity, booked dates and required job fields at transaction end. Drafts may retain inconsistent proposed dates for correction. When T007 adds item-level actions and multiple pieces, remove the temporary unique index and retain the per-item commitment checks. No schema push.
+- T007 can extend one order to multiple independent items, quantities and sets without copying an order or payment. T008 agreements and allocations will refer to stable IDs, T009 settlements to the order and T010 slips to a deliberate allowlist. No prices, settlement tables, multi-item commands, sharing, progress simulation or cutting controls now.
+
+## Operations and failure handling
+
+- Protected Start route; workspace-keyed Query reads for list, wearer history and detail. Use POST server functions and strict Zod inputs. Resolve Better Auth session, active owner and completed onboarding in the existing scoped transaction. Check workspace, contact root, membership and archive state under the workspace write lock. Never accept a workspace, stage or booking timestamp from the browser.
+- Validate bounded text, real ISO dates and known types. For booking require contact, wearer, job, booking and delivery dates. Allow same-day work; on confirmation require booking ≤ trial (if any) ≤ delivery, or booking ≤ delivery. No arbitrary ban on entering older promises. An edit cannot unbook, replace a hold or book implicitly. Reject duplicate holds and resume without a hold.
+- Commands: save draft, book new or existing draft, update booked details, hold, resume, check/stop. Check actor + command + operation + canonical payload receipt before revision. Return visible references only. Write order, item, event and receipt atomically. Re-read after commit; notify other tabs without personal data. Refresh embedded order history on those notifications as well as the Orders list. Upload outside the lock and recheck item, wearer, consent and revision on commit.
+- Disable duplicate submissions. Retain payload/file in memory only; keep opaque pending IDs in tab storage. On uncertain response check before resending the identical intent. After reload check or fence a missing receipt before replacing it. No offline queue or private cache. Clear on sign-out; conceal on denied access. Bound order requests and acknowledgment checks. A timeout or malformed success reply leaves the original command pending. Do not await unrelated query refreshes before acknowledging a commit. Keep edits on transient errors, expose safe request IDs and retry. Compare current and edited values on conflict, then reload or explicitly reconfirm with a fresh ID. Never overwrite a dirty form on refetch.
+- Use the existing directory, form variants, focus treatment, labelled 48 px controls, inline errors and keyboard-accessible recovery. Check normal flow and sticky actions with the mobile keyboard; no second bottom bar.
+
+## Acceptance and test matrix
+
+| Case | Evidence to collect |
+| --- | --- |
+| B01 | Unit: incomplete vs complete, unsupported/custom work, blank hold, malformed and same-day dates, optional fields and missing information. |
+| B02 | PostgreSQL: blank/partial draft → edit → book once, same-command replay vs changed payload, stale version, rollback, stop fence, dated events. |
+| B03 | PostgreSQL: cross-owner, wrong contact, revoked session, archived family, unscoped RLS and wrong photo subject denied. |
+| B04 | Built browser: Orders and profile starts, shared phone, reopen draft, explicit review/back/confirm, Priya’s churidar without measurements visible only for her. |
+| B05 | Browser: service without pattern, hold reason, edit while held, resume and reopen. Loading/empty/error, stale comparison, lost response before/after commit and retry. |
+| B06 | Permission and minor checks, private photo round trip and media-down booking; earlier Clients, session, onboarding and unit regressions. |
+| B07 | Empty and populated migration, incompatible readiness, paired encrypted restore with order, event and reference preserved. |
+| B08 | Typecheck, lint, unit, integration, build, browser; 320/390/768/1440 widths, keyboard focus, no horizontal overflow. Record device gaps separately. |
+
+Tick only T006 after acceptance. Next eligible: T007, not part of this change. No workshop qualification follows from booking tests.

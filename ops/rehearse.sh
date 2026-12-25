@@ -31,8 +31,9 @@ job() { docker compose run --no-deps --rm -T "$@"; }
 refuse() { if "$@"; then echo 'Expected a refusal' >&2; exit 1; fi; }
 docker compose build migrate app backup
 docker compose up -d --wait db media
-# Run precisely the first two journal entries inside this throwaway container.
-job migrate node --input-type=module <<'JS'
+# Trim only the disposable container's journal to model installed releases.
+migrate_to() {
+job -e STITCH_TEST_MIGRATIONS="$1" migrate node --input-type=module <<'JS'
 import fs from "node:fs";
 import pg from "pg";
 import {connection} from "./src/server/config.ts";
@@ -40,13 +41,15 @@ import {migrate} from "drizzle-orm/node-postgres/migrator";
 import {drizzle} from "drizzle-orm/node-postgres";
 const path="drizzle/meta/_journal.json";
 const journal=JSON.parse(fs.readFileSync(path));
-journal.entries=journal.entries.slice(0,2);
+journal.entries=journal.entries.slice(0,Number(process.env.STITCH_TEST_MIGRATIONS));
 fs.writeFileSync(path,JSON.stringify(journal));
 const client=new pg.Client(connection("stitch_migrate"));
 await client.connect();
 try{await migrate(drizzle(client),{migrationsFolder:"drizzle"})}finally{await client.end()}
 JS
-test "$(sql -c 'select version from foundation_version')" = 2
+test "$(sql -c 'select version from foundation_version')" = "$1"
+}
+migrate_to 2
 job owner
 sql <<'SQL'
 UPDATE workspace SET studio='Test studio',tailor='Test owner',unit='cm',onboarded=true,version=2,saved=now();
@@ -60,22 +63,48 @@ snapshot() {
 }
 before=$(sql -c "select md5(string_agg(id::text||coalesce(unit,'')||version::text,';' order by id)) from workspace")
 # Exercise a populated v4 upgrade, preserving the old receipt format.
-job migrate node --input-type=module <<'JS'
-import fs from "node:fs";
-import pg from "pg";
-import {connection} from "./src/server/config.ts";
-import {migrate} from "drizzle-orm/node-postgres/migrator";
-import {drizzle} from "drizzle-orm/node-postgres";
-const path="drizzle/meta/_journal.json", journal=JSON.parse(fs.readFileSync(path));
-journal.entries=journal.entries.slice(0,4);
-fs.writeFileSync(path,JSON.stringify(journal));
-const db=new pg.Client(connection("stitch_migrate"));
-await db.connect();
-try { await migrate(drizzle(db),{migrationsFolder:"drizzle"}) } finally { await db.end() }
-JS
-test "$(sql -c 'select version from foundation_version')" = 4
+migrate_to 4
+migrate_to 5
+# Exercise the actual runtime codecs and leave an unrelated uncommitted
+# object in the source. Listing this bucket instead of using SQL would leak it.
+photo=$(job app bun --eval '
+import sharp from "sharp";
+import {sanitise} from "./src/server/media/images.ts";
+import {upload} from "./src/server/media/objects.ts";
+const input=await sharp({create:{width:2400,height:1200,channels:3,background:"navy"}})
+ .withExif({IFD3:{GPSLatitudeRef:"N",GPSLatitude:"1/1 2/1 3/1"}}).withMetadata({orientation:6}).jpeg().toBuffer();
+if(!(await sharp(input).metadata()).exif)throw Error("Missing EXIF fixture");
+const image=await sanitise(input,"image/jpeg");
+if(!image||image.width!==1024||image.height!==2048)throw Error("Orientation failed");
+const object=crypto.randomUUID(),later=crypto.randomUUID(),legacy=crypto.randomUUID();
+for(const key of [object,later,legacy,crypto.randomUUID()])await upload({...image,object:key},image.data);
+console.log(object,image.bytes,image.checksum,later,legacy)')
+read -r key bytes checksum later legacy <<<"$photo"
+sql -v key="$legacy" -v bytes="$bytes" -v checksum="$checksum" <<'SQL'
+SELECT actor,workspace,gen_random_uuid() AS contact,gen_random_uuid() AS wearer,gen_random_uuid() AS photo FROM owner WHERE actor<>'second' \gset
+INSERT INTO person(workspace,id,contact,root,name,phone,digits,address,email,whatsapp,preferences,instructions,minor)
+VALUES (:'workspace',:'contact',null,true,'Meena','555 4321','5554321','','','','','','f'),
+(:'workspace',:'wearer',:'contact',false,'Priya','','','','','','','','f');
+INSERT INTO photo_consent(workspace,id,subject,actor,capture,revision) VALUES (:'workspace',:'photo',:'wearer',:'actor',true,1);
+INSERT INTO attachment(workspace,id,subject,object,bytes,checksum,mime,width,height)
+VALUES (:'workspace',:'photo',:'wearer',:'key',:'bytes',:'checksum','image/webp',1024,2048);
+SQL
+migrate_to 6
+sql -v key="$key" -v bytes="$bytes" -v checksum="$checksum" <<'SQL'
+BEGIN;
+SELECT o.actor,o.workspace,p.contact,p.id as wearer,gen_random_uuid() as photo,gen_random_uuid() as job,gen_random_uuid() as piece FROM owner o JOIN person p USING(workspace) WHERE p.name='Priya' \gset
+INSERT INTO work_order(workspace,id,contact,booking,booked,version) VALUES(:'workspace',:'job',:'contact','2026-12-25',now(),1);
+INSERT INTO order_item(workspace,id,order_id,contact,wearer,job,custom,delivery,occasion,design,fit,cloth,instructions,notes)
+VALUES(:'workspace',:'piece',:'job',:'contact',:'wearer','Churidar','','2027-01-03','','','','','','Private');
+INSERT INTO item_event(workspace,item,version,action) VALUES(:'workspace',:'piece',1,'book');
+INSERT INTO photo_consent(workspace,id,subject,actor,capture,revision) VALUES (:'workspace',:'photo',:'wearer',:'actor',true,1);
+INSERT INTO attachment(workspace,id,subject,item,object,bytes,checksum,mime,width,height)
+VALUES (:'workspace',:'photo',:'wearer',:'piece',:'key',:'bytes',:'checksum','image/webp',1024,2048);
+COMMIT;
+SQL
 job migrate
-test "$(sql -c 'select version from foundation_version')" = 5
+test "$(sql -c 'select version from foundation_version')" = 7
+test "$(sql -c "select count(*) from attachment where item is null and object='$legacy'")" = 1
 test "$before" = "$(sql -c "select md5(string_agg(id::text||coalesce(unit,'')||version::text,';' order by id)) from workspace")"
 job provision-ops
 job provision-ops checks-only
@@ -101,30 +130,6 @@ sql -c 'create policy ops_read on receipt for select to stitch_backup,stitch_res
 refuse job backup
 sql -c 'drop policy fewer on receipt'
 test -z "$(find .secrets/archives -mindepth 1 -print -quit)"
-# Exercise the actual runtime codecs and leave an unrelated uncommitted
-# object in the source. Listing this bucket instead of using SQL would leak it.
-photo=$(job app bun --eval '
-import sharp from "sharp";
-import {sanitise} from "./src/server/media/images.ts";
-import {upload} from "./src/server/media/objects.ts";
-const input=await sharp({create:{width:2400,height:1200,channels:3,background:"navy"}})
- .withExif({IFD3:{GPSLatitudeRef:"N",GPSLatitude:"1/1 2/1 3/1"}}).withMetadata({orientation:6}).jpeg().toBuffer();
-if(!(await sharp(input).metadata()).exif)throw Error("Missing EXIF fixture");
-const image=await sanitise(input,"image/jpeg");
-if(!image||image.width!==1024||image.height!==2048)throw Error("Orientation failed");
-const object=crypto.randomUUID(),later=crypto.randomUUID();
-for(const key of [object,later,crypto.randomUUID()])await upload({...image,object:key},image.data);
-console.log(object,image.bytes,image.checksum,later)')
-read -r key bytes checksum later <<<"$photo"
-sql -v key="$key" -v bytes="$bytes" -v checksum="$checksum" <<'SQL'
-SELECT actor,workspace,gen_random_uuid() AS contact,gen_random_uuid() AS wearer,gen_random_uuid() AS photo FROM owner WHERE actor<>'second' \gset
-INSERT INTO person(workspace,id,contact,root,name,phone,digits,address,email,whatsapp,preferences,instructions,minor)
-VALUES (:'workspace',:'contact',null,true,'Meena','555 4321','5554321','','','','','','f'),
-(:'workspace',:'wearer',:'contact',false,'Priya','','','','','','','','f');
-INSERT INTO photo_consent(workspace,id,subject,actor,capture,revision) VALUES (:'workspace',:'photo',:'wearer',:'actor',true,1);
-INSERT INTO attachment(workspace,id,subject,object,bytes,checksum,mime,width,height)
-VALUES (:'workspace',:'photo',:'wearer',:'key',:'bytes',:'checksum','image/webp',1024,2048);
-SQL
 sql -c "update attachment set bytes=bytes+1"
 refuse job backup
 sql -c "update attachment set bytes=bytes-1"
@@ -141,18 +146,19 @@ sql -v later="$later" <<'SQL'
 BEGIN;
 SELECT gen_random_uuid() AS new_id \gset
 INSERT INTO photo_consent(workspace,id,subject,actor,capture,revision)
- SELECT workspace,:'new_id',subject,actor,capture,revision FROM photo_consent;
+ SELECT workspace,:'new_id',subject,actor,capture,revision FROM photo_consent
+ WHERE (workspace,id) IN (SELECT workspace,id FROM attachment WHERE item IS NOT NULL);
 INSERT INTO attachment(workspace,id,subject,object,bytes,checksum,mime,width,height)
- SELECT workspace,:'new_id',subject,:'later',bytes,checksum,mime,width,height FROM attachment;
+ SELECT workspace,:'new_id',subject,:'later',bytes,checksum,mime,width,height FROM attachment WHERE item IS NOT NULL;
 COMMIT;
 SQL
 touch .secrets/archives/resume
 wait "$copy"
-test "$(sql -c 'select count(*) from attachment')" = 2
+test "$(sql -c 'select count(*) from attachment')" = 3
 export RESTORE_SET=$(find "$PWD/.secrets/archives" -name 'studio-*' -type d)
 test -s "$RESTORE_SET/studio.age"
 test -s "$RESTORE_SET/manifest.age"
-test "$(find "$RESTORE_SET/objects" -type f | wc -l | tr -d ' ')" = 1
+test "$(find "$RESTORE_SET/objects" -type f | wc -l | tr -d ' ')" = 2
 test "$(sql -c 'select count(password) from account')" = 1
 sql -c "select json_build_object('actor',actor,'workspace',workspace,'email','owner@example.test','approval',gen_random_uuid(),'independentlyVerified',true) from owner where actor<>'second'" >.secrets/request
 node -e 'const r=JSON.parse(require("fs").readFileSync(".secrets/request"));r.workspace=crypto.randomUUID();console.log(JSON.stringify(r))' >.secrets/wrong
@@ -178,7 +184,10 @@ cp -R "$RESTORE_SET" "$root/incomplete"
 mv "$root/incomplete/objects/$key.age" "$root/removed.age"
 RESTORE_SET="$root/incomplete" refuse job restore
 cp -R "$RESTORE_SET" "$root/corrupt-photo"
-printf x >>"$root/corrupt-photo/objects/$key.age"
+# Corrupt the first object in manifest order so this negative check can reuse
+# the still-empty target. A later failure may leave earlier objects in storage.
+first_object=$(printf '%s\n' "$key" "$legacy" | LC_ALL=C sort | head -n 1)
+printf x >>"$root/corrupt-photo/objects/$first_object.age"
 (cd "$root/corrupt-photo"; shasum -a 256 studio.age counts.age manifest.age objects/*.age > SHA256SUMS)
 RESTORE_SET="$root/corrupt-photo" refuse job restore
 test "$(sql -c 'select count(*) from attachment')" = 0
@@ -189,7 +198,7 @@ RESTORE_SET="$root/damaged" refuse job restore
 RESTORE_SET="$root/damaged" refuse job restore
 test "$(sql -c 'select count(*) from owner')" = 0
 cp -R "$RESTORE_SET" "$root/mismatch"
-printf '0,0,0,0,0,0,0,0\n' | docker run --rm -i --entrypoint age "$source_project-backup" -r "$(cat "$root/$source_project/.secrets/ops/recipient")" > "$root/mismatch/counts.age"
+printf '0,0,0,0,0,0,0,0,0,0,0\n' | docker run --rm -i --entrypoint age "$source_project-backup" -r "$(cat "$root/$source_project/.secrets/ops/recipient")" > "$root/mismatch/counts.age"
 (cd "$root/mismatch"; shasum -a 256 studio.age counts.age manifest.age objects/*.age > SHA256SUMS)
 RESTORE_SET="$root/mismatch" refuse job restore
 test "$(sql -c 'select count(*) from owner')" = 0
@@ -224,6 +233,8 @@ test "$wins" = 1
 refuse job restore
 test "$expected" = "$(snapshot)"
 test "$(sql -c "select count(*) from attachment a join person p on p.id=a.subject join person f on f.id=p.contact join photo_consent c on c.id=a.id where p.name='Priya' and f.name='Meena' and c.capture and not c.sharing and a.object='$key'")" = 1
+test "$(sql -c "select count(*) from work_order w join order_item i on i.order_id=w.id join item_event e on e.item=i.id join attachment a on a.item=i.id and a.subject=i.wearer where w.booked is not null and i.job='Churidar' and i.notes='Private' and e.action='book'")" = 1
+test "$(sql -c "select count(*) from attachment where item is null and object='$legacy'")" = 1
 job -e OBJECT="$key" -e SIZE="$bytes" -e CHECKSUM="$checksum" app bun --eval '
 import sharp from "sharp";
 import {download} from "./src/server/media/objects.ts";

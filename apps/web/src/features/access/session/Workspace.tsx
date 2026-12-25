@@ -15,6 +15,7 @@ function clear() {
 	sessionStorage.removeItem(pending);
 	sessionStorage.removeItem("pending-studio");
 	sessionStorage.removeItem("pending-client");
+	sessionStorage.removeItem("pending-order");
 	document.body.hidden = true;
 	location.replace("/sign-in");
 }
@@ -37,6 +38,7 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 		sessionStorage.removeItem(pending);
 		sessionStorage.removeItem("pending-studio");
 		sessionStorage.removeItem("pending-client");
+		sessionStorage.removeItem("pending-order");
 		localStorage.setItem("signing-out", "1");
 		try {
 			const result = await auth.signOut();
@@ -53,6 +55,7 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 			sessionStorage.removeItem(pending);
 			sessionStorage.removeItem("pending-studio");
 			sessionStorage.removeItem("pending-client");
+			sessionStorage.removeItem("pending-order");
 		}
 		if ("serviceWorker" in navigator && import.meta.env.PROD)
 			void navigator.serviceWorker.register("/sw.js");

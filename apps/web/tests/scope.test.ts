@@ -25,7 +25,7 @@ test("scoped transactions, lost reply, forged scope, rollback and concurrent sav
 					"select count(*)::int as n from drizzle.__drizzle_migrations",
 				)
 			).rows[0].n,
-		).toBe(5);
+		).toBe(7);
 		expect((await admin.query("select 1 from owner")).rowCount).toBe(0);
 		for (const id of [a, b]) {
 			await admin.query(
@@ -576,6 +576,273 @@ test("C03–16: command replay, session scope, fenced uploads and one visible ph
 			"attachment",
 			"upload_attempt",
 		])
+			expect((await pool.query("select * from " + table)).rowCount).toBe(0);
+	} finally {
+		await Promise.all([pool.end(), admin.end()]);
+	}
+});
+
+import { orders } from "../src/features/orders/store.server";
+import {
+	blank as emptyOrder,
+	requestSchema as orderRequest,
+} from "../src/features/orders/model";
+import { eligible } from "../src/features/clients/reference-photo/photo.server";
+test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment boundaries", async () => {
+	const admin = new pg.Client(connection("stitch_migrate"));
+	const pool = new pg.Pool({ ...connection(), max: 3 });
+	const uuid = () => crypto.randomUUID();
+	const a = { actor: uuid(), session: uuid() },
+		b = { actor: uuid(), session: uuid() };
+	const act = (q: unknown, user: Identity = a) =>
+		run(pool, user, true, (c) => orders(c, orderRequest.parse(q)));
+	try {
+		await admin.connect();
+		for (const { actor, session } of [a, b]) {
+			await admin.query(
+				"insert into \"user\"(id,name,email) values($1,'Test',$2)",
+				[actor, actor + "@example.test"],
+			);
+			await admin.query(
+				"insert into workspace(id,studio,tailor,onboarded,unit) values($1,'Test','Test',true,'cm')",
+				[actor],
+			);
+			await admin.query("insert into owner(actor,workspace) values($1,$2)", [
+				actor,
+				actor,
+			]);
+			await admin.query(
+				"insert into session(id,user_id,token,expires_at,updated_at) values($1,$2,$3,now()+interval '1 hour',now())",
+				[session, actor, uuid()],
+			);
+		}
+		async function person(name: string, contact: string | null = null) {
+			const result = await run(pool, a, true, (c) =>
+				clients(c, {
+					op: "save",
+					command: uuid(),
+					version: contact ? 1 : 0,
+					id: null,
+					contact,
+					details: { ...blank, name, phone: contact ? "" : "555 4321" },
+				}),
+			);
+			if (result.status !== "saved") throw Error("create");
+			return result.id;
+		}
+		const contact = await person("Meena"),
+			wearer = await person("Priya", contact),
+			other = await person("Other");
+		const draft = {
+			op: "draft",
+			id: null,
+			version: 0,
+			command: uuid(),
+			details: { ...emptyOrder, job: "Churidar" },
+		};
+		const saved = await act(draft);
+		if (saved.status !== "saved") throw Error("draft");
+		const { id } = saved;
+		const open = { op: "open", id };
+		expect(await act(open, b)).toMatchObject({ status: "missing" });
+		expect(await act(open, { ...a, session: b.session })).toMatchObject({
+			status: "denied",
+		});
+		const details = {
+			...draft.details,
+			contact,
+			wearer,
+			booking: "2026-12-25",
+			delivery: "2027-01-03",
+			notes: "Private",
+		};
+		const edit = { ...draft, id, version: 1, command: uuid(), details };
+		await expect(
+			run(pool, a, true, ({ tx, workspace }) =>
+				tx.query(
+					"insert into work_order(workspace,id,contact,booking,booked,version) values($1,$2,$3,'2026-12-25',now(),1)",
+					[workspace, uuid(), contact],
+				),
+			),
+		).rejects.toMatchObject({ code: "23514", constraint: "order_integrity" });
+		expect(
+			await act({ ...edit, details: { ...details, contact: other } }),
+		).toMatchObject({ status: "blocked" });
+		expect(await act({ ...edit, id: null, version: 0 }, b)).toMatchObject({
+			status: "blocked",
+		});
+		expect(await act(edit)).toMatchObject({ version: 2 });
+		await expect(
+			run(pool, a, true, ({ tx, workspace }) =>
+				tx.query(
+					"update order_item set contact=null,wearer=null where workspace=$1 and order_id=$2",
+					[workspace, id],
+				),
+			),
+		).rejects.toMatchObject({ code: "23514", constraint: "order_integrity" });
+		await expect(
+			run(pool, a, true, ({ tx, workspace }) =>
+				tx.query(
+					`insert into order_item(workspace,id,order_id,contact,wearer,job,custom,occasion,design,fit,cloth,instructions,notes)
+				select workspace,$3,order_id,contact,wearer,job,custom,occasion,design,fit,cloth,instructions,notes
+				from order_item where workspace=$1 and order_id=$2`,
+					[workspace, id, uuid()],
+				),
+			),
+		).rejects.toMatchObject({
+			code: "23505",
+			constraint: "one_item_per_order",
+		});
+		const list = { op: "list", filter: "Booked", page: 0 };
+		expect(await act(list)).toMatchObject({ rows: [] });
+		const hold = {
+			op: "hold",
+			id,
+			version: 2,
+			command: uuid(),
+			reason: "Waiting for cloth",
+		};
+		expect(await act(hold)).toMatchObject({ status: "blocked" });
+		const book = { ...edit, op: "book", command: uuid(), version: 2 };
+		const [one, two] = await Promise.all([act(book), act(book)]);
+		expect(one).toMatchObject({ status: "saved", version: 3 });
+		expect(two).toEqual(one);
+		for (const assignment of [
+			"delivery=null",
+			"wearer=null",
+			"job=''",
+			"trial='2027-01-04'",
+		]) {
+			await expect(
+				run(pool, a, true, ({ tx, workspace }) =>
+					tx.query(
+						`update order_item set ${assignment} where workspace=$1 and order_id=$2`,
+						[workspace, id],
+					),
+				),
+			).rejects.toMatchObject({ code: "23514", constraint: "order_integrity" });
+		}
+		expect(
+			await act({ ...book, op: "update", version: 3, command: uuid() }, b),
+		).toMatchObject({ status: "missing" });
+		expect(
+			await act({ ...book, details: { ...details, notes: "Changed" } }),
+		).toMatchObject({ status: "conflict" });
+		expect(await act({ ...book, command: uuid() })).toMatchObject({
+			status: "conflict",
+		});
+		expect(await act({ ...edit, version: 3, command: uuid() })).toMatchObject({
+			status: "blocked",
+		});
+		expect(await act({ ...list, wearer: contact })).toMatchObject({ rows: [] });
+		expect(await act({ ...list, wearer })).toMatchObject({
+			rows: [{ id, name: "Priya", family: "Meena", job: "Churidar" }],
+		});
+		expect(await act({ ...hold, version: 3 })).toMatchObject({ version: 4 });
+		expect(await act({ ...hold, version: 4, command: uuid() })).toMatchObject({
+			status: "blocked",
+		});
+		const update = {
+			...edit,
+			op: "update",
+			command: uuid(),
+			version: 4,
+			details: { ...details, cloth: "Customer" },
+		};
+		await expect(
+			run(pool, a, true, async (c) => {
+				await orders(c, orderRequest.parse(update));
+				throw Error("forced rollback");
+			}),
+		).rejects.toThrow("forced rollback");
+		expect(
+			await act({ op: "check", abandon: false, command: update.command }),
+		).toMatchObject({ status: "missing" });
+		expect(await act(update)).toMatchObject({ version: 5 });
+		const held = await act(open);
+		if (held.status !== "opened") throw Error("open");
+		expect(held.order).toMatchObject({
+			booked: true,
+			hold: hold.reason,
+			cloth: "Customer",
+			delivery: details.delivery,
+		});
+		expect(held.order.events.map((e) => e.action)).toEqual([
+			"update",
+			"hold",
+			"book",
+			"draft",
+			"draft",
+		]);
+		const photo: Photo = {
+			op: "photo",
+			command: uuid(),
+			id: wearer,
+			version: 1,
+			order: { item: held.order.item, version: 5 },
+			capture: true,
+			digest: "a".repeat(64),
+		};
+		expect(
+			await run(pool, a, false, (c) => eligible(c, photo)),
+		).toBeUndefined();
+		expect(
+			await run(pool, a, false, (c) => eligible(c, { ...photo, id: contact })),
+		).toMatchObject({ status: "blocked" });
+		const resume = { op: "resume", id, version: 5, command: uuid() };
+		expect(await act(resume)).toMatchObject({ version: 6 });
+		expect(await run(pool, a, false, (c) => eligible(c, photo))).toMatchObject({
+			status: "conflict",
+		});
+		expect(await act({ ...resume, command: uuid(), version: 6 })).toMatchObject(
+			{ status: "blocked" },
+		);
+		expect(await act(book)).toEqual(one);
+		expect(await act(open)).toMatchObject({
+			order: { hold: null, booked: true, version: 6 },
+		});
+		// Order search is scoped before pagination. Private notes are never an index.
+		for (const term of ["prIy", "mEEn", "43 21", "uridar"]) {
+			expect(await act({ ...list, term })).toMatchObject({ rows: [{ id }] });
+			expect(await act({ ...list, term }, b)).toMatchObject({ rows: [] });
+		}
+		for (const term of ["Private", "%", "_"])
+			expect(await act({ ...list, term })).toMatchObject({ rows: [] });
+		for (let i = 0; i < 21; i++) {
+			const result = await act({
+				...draft,
+				command: uuid(),
+				details: { ...emptyOrder, job: "Other service", custom: "Border " + i },
+			});
+			expect(result.status).toBe("saved");
+		}
+		const drafts = { ...list, filter: "Drafts" };
+		expect(await act(drafts)).toMatchObject({ more: true });
+		expect(await act({ ...drafts, term: "Border 0" })).toMatchObject({
+			rows: [{ custom: "Border 0" }],
+			more: false,
+		});
+		expect(await act({ ...drafts, page: 1 })).toMatchObject({
+			rows: [{ custom: "Border 0" }],
+			more: false,
+		});
+		const stopped = { ...draft, command: uuid() };
+		await act({ op: "check", abandon: true, command: stopped.command });
+		expect(await act(stopped)).toMatchObject({ status: "abandoned" });
+		await run(pool, a, true, (c) =>
+			clients(c, {
+				op: "archive",
+				id: contact,
+				version: 1,
+				command: uuid(),
+				archived: true,
+			}),
+		);
+		expect(
+			await act({ ...book, id: null, version: 0, command: uuid() }),
+		).toMatchObject({ status: "blocked" });
+		expect(await act(open)).toMatchObject({ order: { archived: true } });
+		for (const table of ["work_order", "order_item", "item_event"])
 			expect((await pool.query("select * from " + table)).rowCount).toBe(0);
 	} finally {
 		await Promise.all([pool.end(), admin.end()]);
