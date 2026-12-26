@@ -97,7 +97,9 @@ function Entry({
 					data-order={order.id}
 				>
 					<strong>Contact only · {order.family}</strong>
-					<span>Booked {formatDay(order.booking)}</span>
+					<span>
+						Booked {formatDay(order.booking)} · #{order.id.slice(0, 8)}
+					</span>
 					{money}
 					<span>View order</span>
 				</Link>
@@ -198,6 +200,11 @@ function Entry({
 				</span>
 				<span className="job-state">
 					<Status row={row} />
+					{row.booked && (
+						<span className="client-hint">
+							#{row.id.slice(0, 8)} · {formatDay(row.booking)}
+						</span>
+					)}
 					<span className="ledger-price workshop-value">
 						{pricingLabel(order.items)}
 					</span>

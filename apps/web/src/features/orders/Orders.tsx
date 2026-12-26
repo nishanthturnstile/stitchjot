@@ -1,3 +1,4 @@
+import { CustomerCopy } from "./slip/CustomerCopy";
 import { PaymentEditor } from "./payment/Editor";
 import { savedEntryText, type Action } from "./payment/Money";
 import { QuoteEditor } from "./quote/Editor";
@@ -6,7 +7,7 @@ import type { Scope } from "./quote/Breakdown";
 import { afterWorkspaceVisible } from "@/ui/viewport";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useBlocker } from "@tanstack/react-router";
+import { useBlocker, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, CircleCheck, Info } from "lucide-react";
 import { Button } from "@/ui/button";
 import { Alert, AlertTitle } from "@/ui/alert";
@@ -38,8 +39,9 @@ type Attempt = {
 	index?: number | undefined;
 };
 type Task = {
-	action: "edit" | "review" | "photo" | "hold" | "price" | "payment";
+	action: "edit" | "review" | "photo" | "hold" | "price" | "payment" | "slip";
 	payment?: Action;
+	opening?: Promise<void>;
 	scope?: Scope;
 	original: Order;
 	addition?: "add" | "copy" | undefined;
@@ -117,6 +119,12 @@ export function Orders({
 	const working = useRef(false);
 	const origin = useRef<string | undefined>(undefined);
 	const listTop = useRef(0);
+	const router = useRouter();
+	const copyOrigin = useRef<{
+		id: string;
+		top: number;
+		history: boolean;
+	} | null>(null);
 	const feedback = useRef<HTMLDivElement>(null);
 	const query = useQuery({
 		queryKey: [workspace, "orders", "detail", id],
@@ -217,6 +225,31 @@ export function Orders({
 	});
 	useEffect(() => {
 		if (id) origin.current = id;
+		if (active?.action === "slip") {
+			window.scrollTo(0, 0);
+			document
+				.querySelector<HTMLElement>(".customer-copy h1")
+				?.focus({ preventScroll: true });
+			return;
+		}
+		const from = copyOrigin.current;
+		if (from && from.id !== id) copyOrigin.current = null;
+		if (from && from.id === id && !active && !locked && record) {
+			return afterWorkspaceVisible(() => {
+				copyOrigin.current = null;
+				window.scrollTo(0, from.top);
+				const button = document.querySelector<HTMLElement>(
+					'[data-return="slip"]:enabled',
+				);
+				const target =
+					button ??
+					document.querySelector<HTMLElement>(
+						".orders [role=alert] button, .orders .client-profile h1",
+					);
+				target?.focus({ preventScroll: true });
+				target?.scrollIntoView({ block: "nearest" });
+			});
+		}
 		if (busy) {
 			feedback.current?.focus();
 			return;
@@ -260,6 +293,10 @@ export function Orders({
 			return;
 		}
 		if (dirty.current && !confirm("Discard unsaved changes?")) return;
+		if (active?.action === "slip" && copyOrigin.current?.history) {
+			router.history.back();
+			return;
+		}
 		const pay = active?.payment;
 		const back = pay
 			? pay.source
@@ -288,6 +325,31 @@ export function Orders({
 	function begin(action: Task["action"], addition?: Task["addition"]) {
 		if (!record) return;
 		clear();
+		if (action === "slip") {
+			// Only the return step belongs in history. Reload and Forward never
+			// reconstruct a preview or carry any message bytes.
+			const push = navigator.onLine;
+			copyOrigin.current = {
+				id: record.id,
+				top: window.scrollY,
+				history: push,
+			};
+			if (push) {
+				const opening = router.navigate({
+					to: "/orders",
+					search: { id: record.id, wearer },
+					hash:
+						router.state.location.hash === "customer-copy"
+							? ""
+							: "customer-copy",
+					hashScrollIntoView: false,
+					ignoreBlocker: true,
+					resetScroll: false,
+				});
+				setTask({ action, original: record, index: selected, opening });
+				return;
+			}
+		}
 		setTask({ action, original: record, index: selected, addition });
 		if (addition) dirty.current = true;
 		if (action === "photo") void query.refetch();
@@ -629,6 +691,18 @@ export function Orders({
 								say("");
 							}}
 							{...{ save, mark, cancel }}
+						/>
+					) : active?.action === "slip" ? (
+						<CustomerCopy
+							key={workspace + active.original.id}
+							opening={active.opening}
+							order={active.original}
+							latest={query.isError ? undefined : record}
+							refresh={async () => {
+								const r = await query.refetch();
+								return r.isError ? undefined : r.data;
+							}}
+							cancel={cancel}
 						/>
 					) : active?.action === "payment" ? (
 						<PaymentEditor

@@ -1,3 +1,4 @@
+import { slipRequest } from "../src/features/orders/slip/request";
 import { sourceAllowed } from "../src/server/throttle";
 import { boundAuth } from "../src/server/transaction";
 import {
@@ -1978,6 +1979,29 @@ type Movement = readonly [
 	source?: number,
 ];
 
+// Exercise the read-only path. Keep expected amounts and wording independent
+// of the order formatter, the ledger calculator and the production mapper.
+async function preparedCopy(
+	{ pool, a }: { pool: pg.Pool; a: Identity },
+	order: Order,
+) {
+	const result = await run(pool, a, false, (c) =>
+		orders(c, {
+			op: "slip",
+			id: order.id,
+			version: order.version,
+			contactVersion: order.contactVersion,
+			wearers: order.items.map((item) => item.revision),
+		}),
+	);
+	if (result.status !== "prepared") throw Error(result.status);
+	expect(Object.keys(result).sort()).toEqual(["status", "text"]);
+	expect(result.text).not.toMatch(
+		/Mistyped|Returned in person|Discount|Waiting for lining|555 4321|https?:|[a-f0-9]{8}-[a-f0-9]{4}-/i,
+	);
+	return result.text;
+}
+
 async function expectLedger(
 	{ pool, a }: { pool: pg.Pool; a: Identity },
 	order: Order,
@@ -2161,6 +2185,7 @@ pricingTest(
 			wearer,
 			contact,
 		} = studio;
+		expect((await act(slipRequest(initial))).status).toBe("blocked");
 		expect(await act(paymentFor(initial, "500"))).toMatchObject({
 			status: "blocked",
 		});
@@ -2257,6 +2282,44 @@ pricingTest(
 			"conflict",
 		);
 		const one = await open();
+		const readSlip = (order: Order, user = a) =>
+			run(pool, user, false, (c) => orders(c, slipRequest(order)));
+		expect(await readSlip(one)).toEqual({
+			status: "prepared",
+			text: `Order for Meena
+Booked 20 Jan 2026
+₹1,700 due
+Agreed ₹2,200
+1 Feb 2026 · Received ₹500 · UPI
+
+1. Saree blouse × 2 · Meena
+Delivery 1 Jan 2027
+Stitching · 2 × ₹600 = ₹1,200
+
+2. Kurti · Priya · Set 1
+Delivery 1 Jan 2027
+
+3. Straight pant · Priya · Set 1
+Delivery 1 Jan 2027
+
+Set 1 · Items 2 + 3 together
+Stitching · ₹1,000`,
+		});
+		expect(await readSlip(initial, b)).toEqual({ status: "missing" });
+		expect(await readSlip(one, { ...a, session: uuid() })).toEqual({
+			status: "denied",
+		});
+		for (const stale of [
+			festival,
+			{ ...one, contactVersion: one.contactVersion + 1 },
+			{
+				...one,
+				items: one.items.map((i) => ({ ...i, revision: i.revision + 1 })),
+			},
+		]) {
+			expect(await readSlip(stale)).toEqual({ status: "conflict" });
+		}
+		expect(await open()).toEqual(one);
 		expect(one.items).toEqual(festival.items);
 		expect(one.payments).toHaveLength(1);
 		await expectLedger(studio, one, 220000n, false, [["receipt", 50000n]]);
@@ -2475,6 +2538,10 @@ pricingTest(
 		await create(paymentFor(mistaken, "500", replace));
 		await create(paymentFor(await open(bId), "450"));
 		const replaced = await open(bId);
+		expect(await preparedCopy(studio, replaced)).toContain(
+			"₹1,750 due\nAgreed ₹2,200\n1 Feb 2026 · Received ₹450 · UPI",
+		);
+		expect(await preparedCopy(studio, replaced)).not.toMatch(/500|Mistyped/);
 		await expectLedger(studio, replaced, 220000n, false, [
 			["receipt", 50000n],
 			["receipt", -50000n, 0],
@@ -2555,6 +2622,9 @@ pricingTest(
 			status: "saved",
 			version: second.version + 1,
 		});
+		const twice = await preparedCopy(studio, await load());
+		expect(twice).toContain("₹1,200 due\nAgreed ₹2,200\nReceived ₹1,000");
+		expect(twice.match(/1 Feb 2026 · Received ₹500 · UPI/g)).toHaveLength(2);
 		const correction = { original: a.payments[0]!.id, note: "Mistyped entry" };
 		const exact = [
 			paymentFor(b, "200", correction),
@@ -2656,6 +2726,8 @@ pricingTest(
 		).toBe("blocked");
 		await create(paymentFor(first, "700"));
 		const before = await load();
+		expect(await preparedCopy(studio, before)).toContain("Received ₹700");
+		expect(await preparedCopy(studio, before)).toContain("Total not agreed yet");
 		await expectLedger(studio, before, null, true, [["receipt", 70000n]]);
 		expect(readBalances(before)).toMatchObject({ cash: 70000n, balance: null });
 		const quote = {
@@ -2665,12 +2737,16 @@ pricingTest(
 		};
 		await create({ op: "confirm", command: uuid(), version: 2, id, quote });
 		const agreed = await load();
+		expect(await preparedCopy(studio, agreed)).toContain("₹25 owed back to customer");
+		expect(await preparedCopy(studio, agreed)).not.toMatch(/Refunded|Price reduction ₹25/);
 		expect(readBalances(agreed).balance).toBe(-2500n);
 		expect((await act(paymentFor(agreed, "700.01", refund))).status).toBe(
 			"blocked",
 		);
 		await create(paymentFor(agreed, "25", refund));
 		const even = await load();
+		expect(await preparedCopy(studio, even)).toContain("2 Mar 2026 · Refunded ₹25 · Cash");
+		expect(await preparedCopy(studio, even)).toContain("₹0 due");
 		await expectLedger(studio, even, 67500n, false, [
 			["receipt", 70000n],
 			["refund", -2500n],
@@ -2680,6 +2756,9 @@ pricingTest(
 			paymentFor(even, "25", { ...refund, original: even.payments[0]!.id }),
 		);
 		const refundCorrected = await load();
+		const afterCorrection = await preparedCopy(studio, refundCorrected);
+		expect(afterCorrection).toContain("₹25 owed back to customer");
+		expect(afterCorrection).not.toContain("Refunded");
 		await expectLedger(studio, refundCorrected, 67500n, false, [
 			["receipt", 70000n],
 			["refund", -2500n],
@@ -2689,6 +2768,9 @@ pricingTest(
 		await create(paymentFor(await load(), "200", refund));
 		await create(paymentFor(await load(), "100", credit));
 		const reduced = await load();
+		expect(await preparedCopy(studio, reduced)).toContain(
+			"₹75 due\nAgreed ₹675\nReceived after refunds ₹500\nPrice reductions ₹100",
+		);
 		expect(readBalances(reduced)).toMatchObject({
 			cash: 50000n,
 			credits: 10000n,
@@ -2700,6 +2782,9 @@ pricingTest(
 		const reverseCredit = { ...credit, original: reduced.payments[0]!.id };
 		await create(paymentFor(reduced, "40", reverseCredit));
 		const creditPartlyCorrected = await load();
+		expect(await preparedCopy(studio, creditPartlyCorrected)).toContain(
+			"₹115 due\nAgreed ₹675\nReceived after refunds ₹500\nPrice reductions ₹60",
+		);
 		expect(readBalances(creditPartlyCorrected)).toMatchObject({
 			cash: 50000n,
 			credits: 6000n,
@@ -2812,6 +2897,7 @@ pricingTest(
 		).toMatchObject({ status: "saved" });
 		const archived = await load();
 		expect(archived.archived).toBe(true);
+		expect(await preparedCopy(studio, archived)).toContain("₹175 due");
 		await create(paymentFor(archived, "0.01", { method: "Other" }));
 		const archivePaid = await load();
 		expect(archivePaid.payments[0]).toMatchObject({
@@ -2897,6 +2983,11 @@ pricingTest(
 			quote: extra,
 			command: uuid(),
 		});
+		const pendingCopy = await preparedCopy(studio, await load());
+		expect(pendingCopy).toContain("Additional price pending");
+		expect(pendingCopy).not.toMatch(/125|Waiting for lining/);
+		expect(pendingCopy).toContain("On hold");
+		expect(pendingCopy).toContain("₹500 due on agreed work only");
 		const estimate = await load();
 		expect(readBalances(estimate)).toMatchObject({
 			balance: 50000n,
@@ -2914,6 +3005,10 @@ pricingTest(
 			balance: 62500n,
 			incomplete: false,
 		});
+		expect(await act(slipRequest(estimate))).toEqual({ status: "conflict" });
+		const confirmedCopy = await preparedCopy(studio, agreed);
+		expect(confirmedCopy).toContain("₹625 due\nAgreed ₹1,125");
+		expect(confirmedCopy).toContain("Stitching · ₹125");
 		const rate = await create(usual);
 		await create({
 			...usual,
@@ -2996,7 +3091,31 @@ pricingTest(
 				note: "Agreed reduction",
 			}),
 		);
+		// Add four independently dated jobs to exercise a ten-piece family.
+		const ten = await load();
+		const more = editable(ten);
+		for (let n = 0; n < 4; n++)
+			more.items.push({
+				...more.items[3]!,
+				wearer: contact,
+				item: null,
+				delivery: "2027-02-0" + (n + 1),
+			});
+		await create({
+			...more,
+			op: "update",
+			command: uuid(),
+			id,
+			version: ten.version,
+		});
 		const mixed = await load();
+		const slip = await preparedCopy(studio, mixed);
+		expect(slip.match(/Delivery /g)).toHaveLength(10);
+		expect(slip).toContain("Items 1 + 2 + 3 together");
+		expect(slip).toContain("₹1,473.74 due on agreed work only");
+		expect(slip.match(/₹125/g)).toHaveLength(1);
+		expect(slip).not.toContain("₹666.67");
+		expect(slip).toContain("Delivery 4 Feb 2027");
 		await expectLedger(studio, mixed, 212500n, true, [
 			["receipt", 50000n],
 			["receipt", 10101n],
@@ -3070,6 +3189,9 @@ pricingTest(
 			}),
 		);
 		const changed = await open(active.id);
+		expect(await preparedCopy(studio, changed)).toContain(
+			"Settled · ₹0 due\nAgreed ₹1,600\nReceived after refunds ₹1,500\nPrice reductions ₹100",
+		);
 		const leaves = await expectLedger(studio, changed, 160000n, false, [
 			["receipt", 50000n],
 			["receipt", 110000n],
@@ -3122,6 +3244,9 @@ pricingTest(
 			["receipt", 10001n],
 			["credit", 77n],
 		]);
+		expect(await preparedCopy(studio, exact)).toContain(
+			"₹12 due\nAgreed ₹112.78\nReceived ₹100.01\nPrice reductions ₹0.77",
+		);
 		expect(readBalances(exact).balance).toBe(1200n);
 
 		const halves = await onePiece();
@@ -3160,6 +3285,8 @@ pricingTest(
 			incomplete: false,
 			balance: 0n,
 		});
+		expect(await preparedCopy(studio, free)).toContain("No charge · ₹0 due");
+		expect(await preparedCopy(studio, free)).toContain("₹0 due");
 		await create(paymentFor(free, "92233720368547758.07"));
 		await create(
 			paymentFor(await open(id), "0.01", {

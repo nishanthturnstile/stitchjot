@@ -153,7 +153,7 @@ For [payments](../implementation-plans/T009-take-an-advance.md), show the whole 
 | Pieces   | Meena’s first blouse ₹600 delivered; second blouse ₹600 held for lining. Priya’s kurti and pant share one ₹1,000 suit price; each keeps its own stage, trial and promised date.                           |
 | Money    | Agreed ₹2,200 · Net cash ₹500 · Credits ₹0 · **Due ₹1,700**. Show allocations, not a second charge for the set. A negative balance reads “Refund or credit due”, never ₹0.                                |
 | Property | “Meena’s sample blouse: return pending.” Offer **Record return** independently of delivery or payment. Received cloth can still be too narrow. Require permission before detaching or substituting cloth. |
-| Actions  | Select ready pieces for handover. Keep **Record payment**, **Return property** and **Preview customer slip** separate. Review the selected names and consequences before committing.                      |
+| Actions  | Select ready pieces for handover. Keep **Record payment**, **Return property** and **Preview customer copy** separate. Review the selected names and consequences before committing.                      |
 
 Show item progress as **Booked → Cut → Stitching ↔ Trial/alteration → Ready → Delivered** with dated history, not a freely editable status picker. Trial can repeat; only no-cut services bypass Cut. Hold preserves the stage. Cancel undelivered work with reason, retained charges, deposit and outstanding property visible. Delivered and cancelled pieces stay closed. Corrections to money use linked entries. Read the order’s aggregate stage from the saved result.
 
@@ -179,6 +179,10 @@ Keep **wearer, garment, sitting date, source and unit** visible. Let the tailor 
 Settings groups units, account and sessions, recovery and data controls. Keep one-use printable recovery codes separate from ordinary preferences. Clearly distinguish reversible archive from confirmed erasure; explain what is retained, what cannot be recalled and whose records are affected. Scope exports to the selected person.
 
 Ask permission before taking and separately before sharing photos. Block flagged minors’ photos, strip location metadata and offer a retry for invalid files. Preview an **allowlisted customer copy**, never a screenshot of the order: agreed items, dates, price breakdown, payments and balance only. Exclude body readings, fitting notes, photos and public links. The tailor chooses the recipient and initiates sharing; provide copy/download fallback. Cancelling, reissuing or displaying a QR never records a payment.
+
+For the [booked order copy](../implementation-plans/T010-copy-design.md), put **Preview customer copy** at the whole-order balance, visually distinct from **Record payment**. Use the same private reference in the order list, wearer history, detail and preview heading. Keep the reference, guidance and feedback outside the selectable message. Return to the selected piece, reading position and trigger.
+
+Lead with the booking contact, date and one balance in words. Give each numbered garment room for separate promises. Show a single set price and the item numbers it covers. Use one text region with a visible boundary. **Share via…** opens the device chooser. Keep **Copy text** and **Select text** available as supported. Keep these controls within thumb reach when space allows and in normal flow on short or enlarged layouts. Announce only observed outcomes. Clearing a copy cannot recall it. A changed booking clears the message and focuses recovery with **Prepare again**. Reconcile uncertain payments through T009 before offering a copy.
 
 ## 7. Pattern Studio and the cut decision
 

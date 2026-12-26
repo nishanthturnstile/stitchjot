@@ -281,6 +281,13 @@ export const requestSchema = z.discriminatedUnion("op", [
 		page: z.int().min(0).max(1000000),
 	}),
 	z.strictObject({ op: z.literal("open"), id }),
+	z.strictObject({
+		op: z.literal("slip"),
+		id,
+		version,
+		contactVersion: version,
+		wearers: z.array(version).min(1),
+	}),
 	z.strictObject({ op: z.literal("check"), command: id, abandon: z.boolean() }),
 	change,
 	z.strictObject({ op: z.literal("rates") }),
@@ -322,7 +329,7 @@ export const requestSchema = z.discriminatedUnion("op", [
 export type RequestData = z.infer<typeof requestSchema>;
 export type Write = Exclude<
 	RequestData,
-	{ op: "list" | "open" | "check" | "rates" }
+	{ op: "list" | "open" | "check" | "rates" | "slip" }
 >;
 export type Header = {
 	id: string;
@@ -380,6 +387,7 @@ export function editable(order: Order) {
 	};
 }
 export type Result =
+	| { status: "prepared"; text: string }
 	| { status: "rates"; rates: Rate[] }
 	| { status: "listed"; rows: Row[]; more: boolean }
 	| { status: "opened"; order: Order }

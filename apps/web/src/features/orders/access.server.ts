@@ -17,6 +17,7 @@ export async function access(input: unknown): Promise<Result> {
 			user,
 			q.op !== "rates" &&
 				q.op !== "open" &&
+				q.op !== "slip" &&
 				q.op !== "list" &&
 				(q.op !== "check" || q.abandon),
 			(c) => orders(c, q),

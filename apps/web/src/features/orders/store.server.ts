@@ -1,3 +1,5 @@
+import { customerText } from "./slip/copy";
+import { slipRequest } from "./slip/request";
 import { moneySql, historySql, recordPayment } from "./payment/store.server";
 import {
 	rates,
@@ -159,6 +161,14 @@ function matchesIntent(q: Write, fingerprint: string) {
 	);
 }
 export async function orders(c: Context, q: RequestData): Promise<Result> {
+	if (q.op === "slip") {
+		const order = await load(c, q.id);
+		if (!order) return { status: "missing" };
+		if (!order.booked) return { status: "blocked" };
+		if (!isDeepStrictEqual(q, slipRequest(order)))
+			return { status: "conflict" };
+		return { status: "prepared", text: customerText(order) };
+	}
 	if (q.op === "rates") return { status: "rates", rates: await rates(c) };
 	if (q.op === "list" || q.op === "open") return read(c, q);
 	const { workspace, actor, tx } = c;

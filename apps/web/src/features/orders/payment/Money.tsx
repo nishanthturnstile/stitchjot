@@ -1,3 +1,4 @@
+import { FileText } from "lucide-react";
 import { Button } from "@/ui/button";
 import { formatDay, type Order } from "../model";
 import { Amount } from "../quote/Breakdown";
@@ -97,11 +98,13 @@ export function Money({
 	order,
 	begin,
 	zone,
+	preview,
 	disabled,
 }: {
 	order: Order;
 	begin: (a: Action) => void;
 	zone: string;
+	preview: () => void;
 	disabled: boolean;
 }) {
 	const { payments, money } = order;
@@ -116,6 +119,15 @@ export function Money({
 					</strong>
 				</div>
 				<Button
+					variant="outline"
+					data-return="slip"
+					disabled={disabled}
+					onClick={preview}
+				>
+					<FileText aria-hidden data-icon="inline-start" /> Preview customer
+					copy
+				</Button>
+				<Button
 					data-return="payment"
 					disabled={disabled}
 					onClick={() => begin({ kind: "receipt" })}
@@ -123,6 +135,11 @@ export function Money({
 					Record payment
 				</Button>
 			</div>
+			{disabled && (
+				<p className="client-hint">
+					Refresh the saved balance before preparing a copy or recording money.
+				</p>
+			)}
 			{!figures.incomplete && figures.balance === 0n && (
 				<p className="client-hint">
 					Nothing left to collect. Check garment progress separately.

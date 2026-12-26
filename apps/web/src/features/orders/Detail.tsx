@@ -252,7 +252,7 @@ export function Detail({
 	split: () => void;
 	zone: string;
 	begin: (
-		action: "edit" | "review" | "hold" | "photo",
+		action: "edit" | "review" | "hold" | "photo" | "slip",
 		addition?: "add" | "copy",
 	) => void;
 	resume: () => void;
@@ -263,6 +263,7 @@ export function Detail({
 			order={order}
 			zone={zone}
 			begin={pay}
+			preview={() => begin("slip")}
 			disabled={paymentsUnavailable}
 		/>
 	);
@@ -354,6 +355,11 @@ export function Detail({
 							piece’s share.
 						</p>
 					))}
+				{!o.booked && (
+					<p className="client-hint">
+						Book this draft to preview a customer copy.
+					</p>
+				)}
 				<PricePanel
 					order={order}
 					selected={selected}

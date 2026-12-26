@@ -1,5 +1,6 @@
 // Invoked only inside the two-project rehearsal. Never write browser state
 // or print the synthetic cookie, password, reset sheet or attachment.
+import { createHash } from "node:crypto";
 import { chromium, expect } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 const baseURL = process.env.APP_ORIGIN;
@@ -13,6 +14,25 @@ try {
 	const page = await browser.newPage({ baseURL });
 	const button = (name) =>
 		page.getByRole("button", { name, exact: true }).click();
+	async function compareCopy() {
+		await button("Preview customer copy");
+		const message = page.getByRole("region", { name: "Message to share" });
+		await expect(message).toContainText("₹1,700 due");
+		await expect(message).toContainText("Received after refunds ₹450");
+		await expect(message).toContainText("Price reductions ₹50");
+		await expect(message).not.toContainText(
+			/Credit typo|Waiting for lining|https?:/,
+		);
+		const digest = createHash("sha256")
+			.update(await message.textContent())
+			.digest("hex");
+		const path = process.argv[3] + "/.secrets/test-copy-digest";
+		if (process.argv[2] === "source")
+			writeFileSync(path, digest, { mode: 0o600, flag: "wx" });
+		else expect(digest).toBe(readFileSync(path, "utf8"));
+		await button("Back to order");
+		await expect(page.locator("[data-return=slip]")).toBeFocused();
+	}
 	const owner = JSON.parse(
 		readFileSync(process.argv[3] + "/.secrets/owner", "utf8"),
 	);
@@ -75,6 +95,7 @@ try {
 		await button("Review entry");
 		await button("Correct by ₹50");
 		await expect(page.locator(".money-balance")).toHaveText("₹1,700 due");
+		await compareCopy();
 		const cookies = await page.context().cookies();
 		if (!cookies.length) throw Error();
 		writeFileSync(
@@ -156,6 +177,7 @@ try {
 		await expect(page.locator(".quote-history")).toContainText("₹600");
 		await expect(page.getByText("Order · Agreed ₹2,200")).toBeVisible();
 		await expect(page.locator(".money-balance")).toHaveText("₹1,700 due");
+		await compareCopy();
 		await page.locator(".money-history summary").click();
 		await expect(page.locator(".money-history li")).toHaveCount(4);
 		await expect(page.locator(".money-history li").first()).toContainText(

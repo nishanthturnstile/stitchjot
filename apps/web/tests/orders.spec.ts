@@ -1,3 +1,4 @@
+import { festivalCopy, facts, checkCopy } from "./slip";
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import sharp from "sharp";
@@ -81,6 +82,7 @@ test("B04: Orders → partial draft → review churidar, wearer history and hold
 	).toBeVisible();
 	await page.reload();
 	await expect(page.getByText(/Not booked\./)).toBeVisible();
+	await expect(page.locator("[data-return=slip]")).toHaveCount(0);
 	await click(page, "Edit draft");
 	await click(page, "Choose contact");
 	const search = page.getByRole("combobox", { name: "Search name or phone" });
@@ -269,6 +271,10 @@ test("B06: private order photo, no automatic transfer and denied order link", as
 	await page.reload();
 	await page.locator(".job-sheet .client-photos").scrollIntoViewIfNeeded();
 	await expect(img).toHaveCount(1);
+	await click(page, "Preview customer copy");
+	await expect(page.locator(".slip-text")).toContainText("Saree fall · Priya");
+	await expect(page.locator(".customer-copy img")).toHaveCount(0);
+	await click(page, "Back to order");
 	const other = await browser.newPage();
 	await other.goto(page.url());
 	await expect(other.getByLabel("Email")).toBeVisible();
@@ -1435,6 +1441,27 @@ test.describe("Family orders", () => {
 		await expect(page.locator(".money-balance")).toHaveText(
 			"₹725 due on agreed work only",
 		);
+		await click(page, "Preview customer copy");
+		const message = page.locator(".slip-text");
+		await expect(message).toContainText("10. Hand embroidery");
+		await expect(message).toContainText(
+			"Trial 8 Jan 2027\nDelivery 12 Jan 2027",
+		);
+		await expect(message).toContainText("Additional price pending");
+		await expect(message).not.toContainText("₹125");
+		await expect(message).toContainText("₹725 due on agreed work only");
+		await page.emulateMedia({
+			reducedMotion: "reduce",
+			forcedColors: "active",
+		});
+		await message.focus();
+		await page.keyboard.press("Tab");
+		await expect(page.locator(".copy-actions button").first()).toBeFocused();
+		await expect(page.locator(".copy-actions button").first()).toBeInViewport();
+		await page.emulateMedia({ reducedMotion: null, forcedColors: null });
+		await layout(page);
+		await click(page, "Back to order");
+		await expect(pieceButton(page, 10)).toHaveAttribute("aria-pressed", "true");
 		await click(page, "Record payment");
 		await expect(page.getByText(/Use balance/)).toHaveCount(0);
 		await expect(page.locator(".money-work li")).toHaveCount(10);
@@ -1609,10 +1636,13 @@ test.describe("Family orders", () => {
 			.getByLabel("Wearer", { exact: true })
 			.selectOption({ label: "Priya" });
 		await dates(page, "Kurti");
+		await page.getByLabel("Delivery date").fill("2027-01-04");
+		await page.getByLabel("Trial date").fill("2027-01-02");
 		await click(page, "Group into a set");
 		await page.getByLabel("Garment set").selectOption({ label: "Start Set 1" });
 		await click(page, "Add to Set 1");
 		await dates(page, "Straight pant");
+		await page.getByLabel("Delivery date").fill("2027-01-05");
 		await click(page, "Review booking");
 		await click(page, "Book order");
 		await pieceButton(page, 1).click();
@@ -1650,6 +1680,7 @@ test.describe("Family orders", () => {
 		await click(page, "Record payment");
 		await page.getByLabel("Amount (₹)").fill("500");
 		await click(page, "UPI");
+		await page.getByLabel("Shop date").fill("2026-12-25");
 		await page.getByLabel("Note (optional)").fill("Festival advance");
 		await layout(page);
 		await click(page, "Review entry");
@@ -1672,6 +1703,9 @@ test.describe("Family orders", () => {
 			return key ? sessionStorage.getItem(key) : null;
 		});
 		expect(pending).toMatch(/^payment:[a-f0-9-]+:[a-f0-9-]+:[a-f0-9-]+$/);
+		await expect(
+			page.getByRole("button", { name: "Preview customer copy" }),
+		).toHaveCount(0);
 		await click(page, "Check and retry");
 		await expect(page.getByText(/Save confirmed/)).toBeVisible();
 		expect(sends).toBe(1);
@@ -1691,6 +1725,23 @@ test.describe("Family orders", () => {
 			"Received ₹500 · UPI",
 		);
 		await layout(page);
+		const bookingRef =
+			"#" + new URL(page.url()).searchParams.get("id")!.slice(0, 8);
+		await festivalCopy(page);
+		await click(page, "Orders");
+		await page.getByLabel("Search orders by name, phone or work").fill("pant");
+		const found = page
+			.locator(".order-ledger a")
+			.filter({ hasText: bookingRef })
+			.filter({ hasText: "Straight pant" });
+		await found.click();
+		const festival = [
+			"₹1,700 due",
+			"Saree blouse × 2 · Meena",
+			"Straight pant · Priya",
+		];
+		await checkCopy(page, festival);
+		await expect(pieceButton(page, 3)).toHaveAttribute("aria-pressed", "true");
 		await page.goto(profile);
 		await expect(page.locator("[data-order]")).toContainText("Agreed ₹1,200");
 		await expect(page.locator("[data-order]")).toContainText(
@@ -1702,6 +1753,8 @@ test.describe("Family orders", () => {
 			"Whole order · ₹1,700 due",
 		);
 		await page.locator("[data-order]").click();
+		await checkCopy(page, festival);
+		await expect(pieceButton(page, 2)).toHaveAttribute("aria-pressed", "true");
 		for (const [method, amount, confirm] of [
 			["Cash", "700", "₹700"],
 			["UPI", "1000", "₹1,000"],
@@ -1727,6 +1780,11 @@ test.describe("Family orders", () => {
 			"Added after booking",
 		);
 		await expect(page.locator(".money-balance")).toHaveText("₹125 due");
+		await checkCopy(
+			page,
+			["₹125 due", "Added after booking", "Extra embroidery", "Agreed ₹2,325"],
+			/₹1,700/,
+		);
 		await click(page, "Orders");
 		await expect(page.getByRole("link", { name: /Agreed ₹2,325/ })).toHaveCount(
 			1,
@@ -2366,6 +2424,7 @@ test("M11: shop date uses the server and a failed refresh locks money actions", 
 	await expect(
 		page.getByRole("button", { name: "Give credit" }),
 	).toBeDisabled();
+	await expect(page.locator("[data-return=slip]")).toBeDisabled();
 	failRead = false;
 	await click(page, "Retry");
 	await expect(page.locator(".money-balance")).toHaveText("₹175 due");
@@ -2496,9 +2555,15 @@ test("M01: refund, corrections and non-cash credit keep the ₹675 agreement", a
 	await click(page, "I received ₹700");
 	const balance = page.locator(".money-balance");
 	await expect(balance).toHaveText("₹25 owed back to customer");
+	await checkCopy(page, ["₹25 owed back to customer"], /Refunded/);
 	await reviewMoney(page, "Record refund", "25", "Change");
 	await click(page, "I returned ₹25");
 	await expect(balance).toHaveText("₹0 due");
+	await checkCopy(
+		page,
+		["Settled · ₹0 due", "Refunded ₹25", "Received after refunds ₹675"],
+		/delivered/i,
+	);
 	await correctLast(page, "₹25");
 	await expect(balance).toHaveText("₹25 owed back to customer");
 	await reviewMoney(page, "Record refund", "200", "Returned today");
@@ -2507,6 +2572,11 @@ test("M01: refund, corrections and non-cash credit keep the ₹675 agreement", a
 	await expect(page.locator("#pay-method")).toHaveCount(0);
 	await click(page, "Give credit of ₹100");
 	await expect(balance).toHaveText("₹75 due");
+	await checkCopy(
+		page,
+		["Price reductions ₹100", "₹75 due", "Refunded ₹200"],
+		/Refunded ₹25/,
+	);
 	await correctLast(page, "₹100");
 	await page.reload();
 	await expect(balance).toHaveText("₹175 due");
@@ -2694,6 +2764,9 @@ test("M04: held work, long wearer, denied visitor and fencing an uncommitted pay
 	await expect(page.getByText(/No confirmed save yet/)).toBeVisible();
 	await expect(
 		page.locator(".client-profile[inert] [data-return=payment]"),
+	).toHaveCount(1);
+	await expect(
+		page.locator(".client-profile[inert] [data-return=slip]"),
 	).toHaveCount(1);
 	await click(page, "Stop attempt");
 	await expect(page.getByText(/Attempt stopped/)).toBeVisible();
@@ -2926,6 +2999,10 @@ test("M09: maximum amount stays readable in entry, review and reopened history",
 	await page.reload();
 	await page.locator(".money-history summary").click();
 	await expect(page.locator(".money-history li")).toContainText(maximum);
+	await click(page, "Preview customer copy");
+	await expect(page.locator(".slip-text")).toContainText(maximum);
+	await layout(page);
+	await click(page, "Back to order");
 	await page.addStyleTag({ content: "html{font-size:200%}" });
 	await layout(page);
 });
@@ -2956,6 +3033,11 @@ test("M10: estimate, agreement, full undo and explicit replacement", async ({
 	await reviewMoney(page, "Record payment", "450", "Correct amount");
 	await click(page, "I received ₹450");
 	await expect(page.locator(".money-balance")).toHaveText("₹150 due");
+	await checkCopy(
+		page,
+		["₹150 due", "Received ₹450"],
+		/₹500|Wrong amount|Typing mistake/,
+	);
 	await page.locator(".money-history summary").click();
 	await expect(page.locator(".money-history li").last()).toContainText(
 		"Fully corrected",
@@ -2963,4 +3045,429 @@ test("M10: estimate, agreement, full undo and explicit replacement", async ({
 	await expect(
 		page.locator(".money-history li").last().getByRole("button"),
 	).toHaveCount(0);
+});
+
+test("S01: unavailable share, private fields, copy denial, stale preview and access", async ({
+	page,
+	browser,
+}) => {
+	await family(page);
+	await link(page, "New order");
+	await dates(page, "Other service");
+	await page.getByLabel("Name of work").fill("PRIVATEwork waist 47 cm");
+	await optional(page);
+	for (const [label, value] of Object.entries({
+		Occasion: "PRIVATEoccasion",
+		Design: "Gathered PRIVATEdesign",
+		Fit: "PRIVATEfit",
+		"Cloth source": "Tailor PRIVATEcloth",
+		Instructions: "https://PRIVATEinstructions.test",
+		"Private notes": "PRIVATEnote",
+	}))
+		await page.getByLabel(label, { exact: true }).fill(value);
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await click(page, "Quote item");
+	await page.locator("#line-0-rate").fill("112.78");
+	await click(page, "Charge details");
+	await page.locator("#line-0-description").fill("PRIVATEcharge");
+	await click(page, "Review price");
+	await click(page, "Confirm price");
+	await reviewMoney(page, "Record payment", "100.01", "PRIVATEpayment");
+	await click(page, "I received ₹100.01");
+	await reviewMoney(page, "Give credit", "0.77", "PRIVATEcredit");
+	await click(page, "Give credit of ₹0.77");
+	await expect(page.locator(".money-balance")).toHaveText("₹12 due");
+	await page.evaluate(() => {
+		Object.defineProperties(navigator, {
+			share: { configurable: true, value: undefined },
+			clipboard: {
+				value: {
+					writeText: async (text: string) => {
+						Object.assign(window, { attemptedCopy: text });
+						throw new DOMException("", "NotAllowedError");
+					},
+				},
+			},
+		});
+	});
+	const response = page.waitForResponse(
+		(r) => !!r.request().postData()?.includes('"slip"'),
+	);
+	await click(page, "Preview customer copy");
+	const reply = await response;
+	const sheet = page.locator(".slip-text");
+	await expect(sheet).toContainText("Other service · Priya");
+	const text = await sheet.textContent();
+	expect(text).toContain(
+		"₹12 due\nAgreed ₹112.78\nReceived ₹100.01\nPrice reductions ₹0.77",
+	);
+	for (const output of [text, await reply.text()])
+		expect(output).not.toMatch(
+			/PRIVATE|47 cm|555 4321|https?:|[a-f0-9]{8}-[a-f0-9]{4}-/,
+		);
+	await expect(
+		page.getByRole("button", { name: "Share via…", exact: true }),
+	).toHaveCount(0);
+	await click(page, "Copy text");
+	await expect(page.getByRole("status")).toContainText(
+		"Couldn’t use the clipboard",
+	);
+	expect(await page.evaluate(() => getSelection()?.toString())).toBe(text);
+	expect(
+		await page.evaluate(() => Reflect.get(window, "attemptedCopy")),
+	).toEqual(text);
+	await page.evaluate(() => {
+		Object.defineProperties(navigator, {
+			canShare: { value: () => true },
+			share: {
+				value: async (data: ShareData) => {
+					Object.assign(window, { attemptedShare: data });
+				},
+			},
+		});
+	});
+	await click(page, "Refresh copy");
+	await click(page, "Share via…");
+	expect(
+		await page.evaluate(() => Reflect.get(window, "attemptedShare")),
+	).toEqual({ text });
+	const session = await page.request.get("/api/auth/get-session");
+	expect(session.headers()["cache-control"]).toContain("no-store");
+	expect(
+		(await session.text()).match(/PRIVATE|Priya|₹|Order for|112\.78/),
+	).toBeNull();
+	await page.addStyleTag({ content: "html{font-size:200%}" });
+	await layout(page);
+	expect(
+		await page.locator(".client-task button").evaluateAll((els) =>
+			els.every((e) => {
+				const rect = e.getBoundingClientRect();
+				return rect.height >= 48 && rect.width >= 48;
+			}),
+		),
+	).toBe(true);
+	const storage = await page.evaluate(async () => ({
+		local: { ...localStorage },
+		session: { ...sessionStorage },
+		cache: await Promise.all(
+			(await caches.keys()).map(async (k) =>
+				(await (await caches.open(k)).keys()).map(
+					(r) => new URL(r.url).pathname,
+				),
+			),
+		),
+	}));
+	expect(JSON.stringify(storage)).not.toMatch(
+		/PRIVATE|Priya|₹|Order for|112\.78|_serverFn/,
+	);
+	expect(storage.cache.flat().every((path) => path === "/offline.html")).toBe(
+		true,
+	);
+	const other = await browser.newPage();
+	try {
+		for (const refusal of ["denied", "missing"]) {
+			if (refusal === "missing") await studio(other);
+			const res = await other.request.post(reply.url(), {
+				headers: {
+					"Content-Type": "application/json",
+					origin: new URL(page.url()).origin,
+					"x-tsr-serverfn": "true",
+				},
+				data: reply.request().postData()!,
+			});
+			const body = await res.text();
+			expect(body).toContain(refusal);
+			expect(body).not.toMatch(/PRIVATE|Priya|₹|Order for|112\.78/);
+		}
+	} finally {
+		await other.close();
+	}
+	const second = await page.context().newPage();
+	await second.goto(page.url());
+	await reviewMoney(second, "Record payment", "12", "Remainder");
+	await click(second, "I received ₹12");
+	await expect(sheet).toHaveCount(0);
+	await click(page, "Prepare again");
+	await expect(sheet).toContainText("₹0 due");
+	expect(text).toContain("₹12 due");
+	await click(second, "Sign out");
+	await expect(page.getByLabel("Email")).toBeVisible();
+	await expect(sheet).toHaveCount(0);
+	await second.close();
+});
+
+test("S02: interrupted preparation, offline, page restoration and reopening", async ({
+	page,
+	context,
+}) => {
+	await simpleBooking(page, "123456.78");
+	await page.route("**/_serverFn/**", async (r) => {
+		if (!r.request().postData()?.includes('"slip"')) return r.continue();
+		await context.setOffline(true);
+		await r.abort().catch(() => {});
+	});
+	await click(page, "Preview customer copy");
+	await expect(page.getByText(/Couldn’t prepare/)).toBeVisible();
+	await expect(page.locator(".slip-text")).toHaveCount(0);
+	await page.unroute("**/_serverFn/**");
+	await context.setOffline(false);
+	await click(page, "Prepare again");
+	await expect(page.locator(".slip-text")).toContainText("₹1,23,456.78 due");
+	await page.evaluate(() => {
+		dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+		dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+	});
+	await expect(page.getByText(/Preview cleared for privacy/)).toBeVisible();
+	await expect(page.locator(".slip-text")).toHaveCount(0);
+	await click(page, "Prepare again");
+	await expect(page.locator(".slip-text")).toBeVisible();
+	await click(page, "Back to order");
+	await expect(page.locator("[data-return=slip]")).toBeFocused();
+	await click(page, "Preview customer copy");
+	await expect(page.locator(".slip-text")).toBeVisible();
+	await page.reload();
+	await expect(page.locator("[data-return=slip]")).toBeVisible();
+	await expect(page.locator(".slip-text")).toHaveCount(0);
+	await click(page, "Preview customer copy");
+	await expect(page.locator(".slip-text")).toBeVisible();
+	await link(page, "Clients");
+	await page.goBack();
+	await expect(page.locator("[data-return=slip]")).toBeVisible();
+	await expect(page.locator(".slip-text")).toHaveCount(0);
+});
+
+test("S03: dates, wearer and new agreement require fresh review, switch bookings", async ({
+	page,
+	context,
+}) => {
+	await family(page);
+	const profile = page.url();
+	await link(page, "New order");
+	await dates(page, "Churidar");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	const sheet = page.locator(".slip-text");
+	await click(page, "Preview customer copy");
+	await expect(sheet).toContainText("Total not agreed yet");
+	const second = await context.newPage();
+	await second.goto(page.url());
+	await click(second, "Edit details");
+	await second.getByLabel("Delivery date").fill("2027-01-09");
+	await click(second, "Save changes");
+	async function reissue() {
+		await expect(sheet).toHaveCount(0);
+		await expect(page.getByRole("status")).toBeFocused();
+		await expect(page.getByRole("button", { name: "Copy text" })).toHaveCount(
+			0,
+		);
+		await click(page, "Prepare again");
+	}
+	await reissue();
+	await expect(sheet).toContainText("Delivery 9 Jan 2027");
+	await click(second, "Quote item");
+	await second.locator("#line-0-rate").fill("600");
+	await click(second, "Review price");
+	await click(second, "Confirm price");
+	await reissue();
+	await expect(sheet).toContainText("₹600 due");
+	await second.goto(profile);
+	await click(second, "Edit wearer");
+	const long = "Anita".repeat(19);
+	await second.getByLabel("Name (required)").fill(long);
+	await click(second, "Save wearer");
+	await reissue();
+	await expect(sheet).toContainText(long);
+	await page.setViewportSize({ width: 320, height: 740 });
+	await expect
+		.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+		.toBe(320);
+	await second.close();
+	await click(page, "Back to order");
+	await click(page, "Orders");
+	await link(page, "Clients");
+	await page.locator(".client-ledger [data-row]").first().click();
+	await link(page, "New order");
+	await dates(page, "Kameez");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await click(page, "Preview customer copy");
+	await expect(sheet).toContainText("Kameez");
+	await expect(sheet).not.toContainText("Churidar");
+	await expect(sheet).not.toContainText("₹600");
+});
+
+test("S04: share failure, unsupported data and remote session loss while open", async ({
+	page,
+	browser,
+}) => {
+	const credentials = {
+		email: crypto.randomUUID() + "@example.test",
+		password: crypto.randomUUID(),
+	};
+	await simpleBooking(page, "675", credentials);
+	const before = facts(page);
+	await page.evaluate(() => {
+		Object.defineProperties(navigator, {
+			share: {
+				value: () =>
+					Promise.reject(new DOMException("private-error", "NotAllowedError")),
+			},
+			canShare: { configurable: true, value: () => true },
+			clipboard: { value: undefined },
+		});
+	});
+	await click(page, "Preview customer copy");
+	await click(page, "Share via…");
+	await expect(page.getByRole("status")).toContainText("Couldn’t share");
+	await expect(page.locator("main")).not.toContainText("private-error");
+	await page.evaluate(() =>
+		Object.defineProperty(navigator, "canShare", { value: () => false }),
+	);
+	await click(page, "Refresh copy");
+	await page.setViewportSize({ width: 320, height: 218 });
+	await expect(page.getByText(/Select the message/)).toBeVisible();
+	await expect(page.getByRole("button", { name: "Copy text" })).toHaveCount(0);
+	await click(page, "Select text");
+	await expect(page.locator(".slip-text")).toBeFocused();
+	await expect(page.locator(".slip-text")).toBeInViewport();
+	expect(await page.evaluate(() => getSelection()?.toString())).toContain(
+		"₹675 due",
+	);
+	expect(facts(page)).toEqual(before);
+	const other = await browser.newPage();
+	try {
+		await other.goto("/sign-in");
+		await other.getByLabel("Email").fill(credentials.email);
+		await other
+			.getByLabel("Password", { exact: true })
+			.fill(credentials.password);
+		await click(other, "Sign in");
+		await link(other, "Settings");
+		await click(other, "End all other sessions");
+		await other.getByLabel("Current password").fill(credentials.password);
+		await click(other, "End all other sessions");
+		await expect(other.getByText("Other sessions ended.")).toBeVisible();
+		await expect(page.getByLabel("Email")).toBeVisible({ timeout: 18000 });
+		await expect(page.locator(".slip-text")).toHaveCount(0);
+	} finally {
+		await other.close();
+	}
+});
+
+test("S05: same family and work, different promises, slow preparation, keyboard return", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 800 });
+	await simpleBooking(page, "0");
+	await checkCopy(page, ["No charge · ₹0 due"], /pending|Settled/);
+	await link(page, "Wearer profile");
+	await link(page, "New order");
+	await dates(page, "Saree blouse");
+	await page.getByLabel("Delivery date").fill("2027-01-07");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await reviewMoney(page, "Record payment", "500", "Private advance");
+	await click(page, "I received ₹500");
+	await expect(page.locator(".money-balance")).toHaveText(
+		"Total not agreed yet",
+	);
+	const reference =
+		"#" + new URL(page.url()).searchParams.get("id")!.slice(0, 8);
+	await click(page, "Orders");
+	await page.getByLabel("Search orders by name, phone or work").fill("Priya");
+	const rows = page.locator(".order-ledger a");
+	await expect(rows).toHaveCount(2);
+	await rows.filter({ hasText: "3 Jan 2027" }).click();
+	await checkCopy(
+		page,
+		["Delivery 3 Jan 2027", "No charge"],
+		/7 Jan 2027|₹500/,
+	);
+	await click(page, "Orders");
+	await rows.filter({ hasText: reference }).click();
+	const trigger = page.locator("[data-return=slip]");
+	await trigger.scrollIntoViewIfNeeded();
+	await trigger.focus();
+	const top = await page.evaluate(() => scrollY);
+	let resume!: () => void;
+	const pause = new Promise<void>((resolve) => {
+		resume = resolve;
+	});
+	await page.route("**/_serverFn/**", async (route) => {
+		if (route.request().postData()?.includes('"slip"')) await pause;
+		await route.continue();
+	});
+	await page.keyboard.press("Enter");
+	await expect(page.getByRole("status")).toContainText(
+		"Preparing customer copy",
+	);
+	await expect(page.locator(".copy-actions")).toHaveCount(0);
+	resume();
+	const sheet = page.locator(".slip-text");
+	await expect(sheet).toContainText("Delivery 7 Jan 2027");
+	await expect(sheet).toContainText("Received ₹500");
+	await expect(sheet).toContainText("Total not agreed yet");
+	await expect(sheet).not.toContainText(
+		/Private|#|3 Jan 2027|No charge|₹0 due/,
+	);
+	await expect(page.locator(".copy-heading")).toContainText(reference);
+	await page.keyboard.press("Tab");
+	await expect(sheet).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(trigger).toBeFocused();
+	await expect.poll(() => page.evaluate(() => scrollY)).toBe(top);
+});
+
+test("S06: reissue after an addition and preserve held work on an archived booking", async ({
+	page,
+	context,
+}) => {
+	await simpleBooking(page, "600");
+	const url = page.url();
+	const other = await context.newPage();
+	await other.goto(url);
+	await click(page, "Preview customer copy");
+	const sheet = page.locator(".slip-text");
+	await expect(sheet).toContainText("₹600 due");
+	const reviewed = await sheet.textContent();
+	await click(other, "Quote additional work");
+	await other.locator("#line-0-description").fill("Piping");
+	await other.locator("#line-0-rate").fill("75");
+	await click(other, "Review price");
+	await click(other, "Confirm price");
+	await expect(sheet).toHaveCount(0);
+	await expect(page.getByRole("status")).toBeFocused();
+	await expect(page.locator(".copy-actions")).toHaveCount(0);
+	await click(page, "Prepare again");
+	await expect(sheet).toContainText("₹675 due");
+	await expect(sheet).toContainText("Piping");
+	expect(reviewed).not.toMatch(/Piping|₹675/);
+	await other.close();
+	await click(page, "Back to order");
+	await reviewMoney(page, "Record payment", "675", "PRIVATE settlement");
+	await click(page, "I received ₹675");
+	await expect(page.locator(".money-balance")).toHaveText("₹0 due");
+	await checkCopy(
+		page,
+		["Settled · ₹0 due", "Received ₹675"],
+		/PRIVATE|delivered/i,
+	);
+	await click(page, "Put on hold");
+	await page.getByLabel("Reason for hold").fill("PRIVATE sample size");
+	await click(page, "Confirm hold");
+	await expect(page.getByRole("button", { name: "Resume work" })).toBeVisible();
+	await link(page, "Wearer profile");
+	await click(page, "Archive contact");
+	await click(page, "Archive contact");
+	await expect(page.getByRole("option", { name: /Priya/ })).toBeVisible();
+	await page.goto(url);
+	await expect(page.getByText(/This contact is archived/)).toBeVisible();
+	const before = facts(page);
+	await checkCopy(
+		page,
+		["On hold", "Piping", "Settled · ₹0 due"],
+		/PRIVATE|archive|sample size|delivered/i,
+	);
+	expect(facts(page)).toEqual(before);
 });
