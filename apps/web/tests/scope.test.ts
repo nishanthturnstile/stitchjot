@@ -1,3 +1,5 @@
+import { sample } from "../src/features/samples/store.server";
+import { observationKey } from "../src/features/measurements/model";
 import { body } from "../src/features/measurements/store.server";
 import { slipRequest } from "../src/features/orders/slip/request";
 import { sourceAllowed } from "../src/server/throttle";
@@ -28,7 +30,7 @@ test("scoped transactions, lost reply, forged scope, rollback and concurrent sav
 					"select count(*)::int as n from drizzle.__drizzle_migrations",
 				)
 			).rows[0].n,
-		).toBe(14);
+		).toBe(16);
 		expect((await admin.query("select 1 from owner")).rowCount).toBe(0);
 		for (const id of [a, b]) {
 			await admin.query(
@@ -1277,10 +1279,214 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 				change: { ...giveBack.change, returned: "2026-01-01" },
 			}),
 		).toMatchObject({ status: "invalid" });
-		const returns = await Promise.all([
+		// T013: article owner Priya, contact and actual wearer Meena.
+		const sampleAction = (input: unknown, user: Identity = a) =>
+			run(pool, user, true, (c) => sample(c, input));
+		const scope = { item: pair, wearer: contact, article };
+		const intakeHistory = await sampleAction({ op: "list", ...scope });
+		if (intakeHistory.status !== "history")
+			throw Error("Missing sample intake");
+		const sampleBase = {
+			op: "save",
+			...scope,
+			basisVersion: intakeHistory.basisVersion,
+			job: "Saree blouse",
+			custom: "",
+			command: uuid(),
+			version: 0,
+		};
+		const assess = {
+			...sampleBase,
+			edit: {
+				action: "assess",
+				day: "2026-01-02",
+				assessment: {
+					fits: "Yes",
+					comparable: true,
+					condition: "Intact",
+					style: "Darted",
+					closure: "Hooks",
+					stretch: "None",
+					laundering: "Washed",
+					alterations: "None",
+					damage: "None",
+					instructions: "Bust only",
+				},
+			},
+		};
+		for (const bad of [
+			{ wearer },
+			{ item: received.items[3]!.item },
+			{ article: uuid() },
+		])
+			expect(await sampleAction({ ...assess, ...bad })).toMatchObject({
+				status: "denied",
+			});
+		expect(await sampleAction(assess, b)).toMatchObject({ status: "denied" });
+		expect(
+			await sampleAction(assess, { ...a, session: b.session }),
+		).toMatchObject({ status: "denied" });
+		expect(
+			await sampleAction({
+				...assess,
+				edit: { ...assess.edit, day: "2026-01-01" },
+			}),
+		).toMatchObject({ status: "invalid" });
+		const abandon = { op: "check", ...scope, abandon: true };
+		// Cancellation requires a valid intake. Check an authorized but
+		// different receipt as well as an invalid wearer on the original.
+		expect(
+			await sampleAction({ ...abandon, command: assess.command, wearer }),
+		).toEqual({ status: "denied" });
+		const differentArticle = uuid();
+		await admin.query(
+			`insert into customer_property(workspace,item,contact,wearer,id,owner,kind,tag,received,condition,returned,outcome,version)
+             select workspace,item,contact,wearer,$2,owner,kind,'Earlier blouse','2026-01-01','Intact','2026-01-01','Clean',1
+             from customer_property where id=$1`,
+			[article, differentArticle],
+		);
+		expect(
+			await sampleAction({
+				...abandon,
+				command: assess.command,
+				article: differentArticle,
+			}),
+		).toEqual({ status: "abandoned" });
+		expect(
+			await sampleAction({
+				...abandon,
+				command: assess.command,
+				abandon: false,
+			}),
+		).toEqual({ status: "missing" });
+		const cancelled = { ...assess, command: uuid() };
+		expect(
+			await sampleAction({ ...abandon, command: cancelled.command }),
+		).toEqual({ status: "abandoned" });
+		expect(await sampleAction(cancelled)).toEqual({ status: "abandoned" });
+		const beforeSample = await reopen();
+
+		expect(await sampleAction(assess)).toMatchObject({
+			status: "saved",
+			row: { version: 1 },
+		});
+		const flat = {
+			...reading,
+			key: "sample_chest_flat/both/front",
+			level: "Chest",
+			reads: ["18", "18"].map((raw) => ({ raw, unit: "in" })),
+		};
+		const direct = {
+			...flat,
+			key: "sample_bust_finished/both/front",
+			reads: ["36", "36"].map((raw) => ({ raw, unit: "in" })),
+		};
+		const recordSample = (version: number, entry: typeof flat) =>
+			sampleAction({
+				...sampleBase,
+				version,
+				command: uuid(),
+				edit: { action: "continue", target: null, changes: [entry] },
+			});
+		const copy = {
+			...sampleBase,
+			command: uuid(),
+			version: 2,
+			edit: {
+				action: "copy",
+				target: observationKey(direct),
+				change: { direction: "Increase", raw: "½″", unit: "in" },
+			},
+		};
+		expect(await recordSample(1, flat)).toMatchObject({ status: "saved" });
+		expect(await sampleAction(copy)).toMatchObject({ status: "invalid" });
+		expect(
+			await sampleAction({
+				...copy,
+				edit: { ...copy.edit, target: observationKey(flat) },
+			}),
+		).toMatchObject({ status: "invalid" });
+		expect(await recordSample(2, direct)).toMatchObject({ status: "saved" });
+		expect(await sampleAction(copy)).toMatchObject({ status: "stale" });
+		copy.version = 3;
+		expect(
+			await sampleAction({ ...copy, edit: { ...copy.edit, result: 1 } }),
+		).toMatchObject({ status: "invalid" });
+		const [savedCopy, replayed] = await Promise.all([
+			sampleAction(copy),
+			sampleAction(copy),
+		]);
+		expect(replayed).toEqual(savedCopy);
+		expect(savedCopy).toMatchObject({
+			status: "saved",
+			row: {
+				version: 4,
+				proposals: [
+					{
+						source: 9144000000,
+						delta: 127000000,
+						target: 9271000000,
+						refs: [observationKey(direct)],
+					},
+				],
+			},
+		});
+		expect(await sampleAction({ ...copy, version: 4 })).toEqual({
+			status: "mismatch",
+		});
+		const correction = {
+			...sampleBase,
+			command: uuid(),
+			version: 4,
+			edit: {
+				action: "correct",
+				target: observationKey(direct),
+				changes: [
+					{
+						...direct,
+						reads: ["35", "35"].map((raw) => ({ raw, unit: "in" })),
+					},
+				],
+			},
+		};
+		expect(await sampleAction(correction)).toMatchObject({
+			status: "saved",
+			row: { version: 5, proposals: [] },
+		});
+		expect(await reopen()).toEqual(beforeSample);
+		const contest = { ...copy, command: uuid(), version: 5 };
+		const [r1, r2, competing] = await Promise.all([
 			act(giveBack),
 			act({ ...giveBack, command: uuid() }),
+			sampleAction(contest),
 		]);
+
+		const returns = [r1, r2];
+		expect(["saved", "returned"]).toContain(competing.status);
+		expect(await sampleAction({ ...contest, command: uuid() })).toMatchObject({
+			status: "returned",
+		});
+		expect(await sampleAction(copy)).toEqual(savedCopy);
+		expect(
+			await sampleAction({
+				op: "check",
+				...scope,
+				command: copy.command,
+				abandon: false,
+			}),
+		).toEqual(savedCopy);
+		const history = await sampleAction({ op: "list", ...scope });
+		if (history.status !== "history") throw Error("Missing sample history");
+		expect(history).toMatchObject({
+			returned: "2026-01-03",
+			name: "Meena",
+			owner: "Priya",
+			family: "Meena",
+		});
+		expect(history.rows.length).toBe(competing.status === "saved" ? 6 : 5);
+		expect((await pool.query("select * from sample_revision")).rowCount).toBe(
+			0,
+		);
 		expect(returns.map((r) => r.status).sort()).toEqual(["conflict", "saved"]);
 		expect(await act(intake)).toEqual(resultsIntake[0]);
 		expect(
@@ -1289,7 +1495,10 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 			status: "blocked",
 		});
 		expect((await reopen()).items[0]).toMatchObject({
-			articles: [{ returned: "2026-01-03", outcome: "Clean" }],
+			articles: [
+				{ returned: "2026-01-03", outcome: "Clean" },
+				{ returned: "2026-01-01", outcome: "Clean" },
+			],
 			events: received.items[0]!.events,
 			hold: received.items[0]!.hold,
 		});

@@ -3,7 +3,7 @@ import { useForm, useStore } from "@tanstack/react-form";
 import { useState, useRef, useEffect } from "react";
 import { Input } from "@/ui/input";
 import { Button } from "@/ui/button";
-import { fields, options, unsupported } from "./dictionary";
+import { fields, options, unsupported, type Field } from "./dictionary";
 import {
 	display,
 	observationKey,
@@ -91,6 +91,7 @@ function resume(f: Fact): Observation {
 	return { key, status, level, support, tick, reads, confirmed, changed, note };
 }
 export function Editor({
+	sample,
 	context: c,
 	wearer,
 	item,
@@ -99,10 +100,24 @@ export function Editor({
 	save,
 	cancel,
 }: {
-	context: Context;
+	sample?: {
+		paths: Field[];
+		guide: (field: Field) => React.ReactNode;
+		tag: string;
+		retake?: boolean;
+		support: (field: Field) => string;
+		item: number;
+		custody: string;
+		fit: string;
+		receipt: number | undefined;
+	};
+	context: Pick<Context, "job" | "custom" | "today" | "name" | "unit">;
 	wearer: string;
 	item: string | null;
-	prior: Sitting | null;
+	prior: Pick<
+		Sitting,
+		"id" | "version" | "day" | "garment" | "style" | "observations"
+	> | null;
 	target: Fact | null;
 	save: (w: Write) => void;
 	cancel: () => void;
@@ -119,7 +134,7 @@ export function Editor({
 	const garment =
 		prior?.garment ??
 		(item ? c.custom || c.job : style === unsupported ? custom : style);
-	const list = fields(style);
+	const list = sample?.paths ?? fields(style);
 	const [changes, keep] = useState<Observation[]>([]);
 	const [continuing, setContinuing] = useState<Fact>();
 	const [unit, setUnit] = useState<Unit>(target?.reads[0]?.unit ?? c.unit);
@@ -131,7 +146,7 @@ export function Editor({
 			active: target
 				? {
 						...blank(target.key, target.tick),
-						level: target.level,
+						level: sample?.retake ? "" : target.level,
 						support: target.support,
 					}
 				: blank("", unit === "in" ? "1/8 in" : "1 mm"),
@@ -158,7 +173,7 @@ export function Editor({
 			(f.status === "Missing"
 				? !!f.level || !list.find((path) => path.key === f.key)?.level
 				: f.status === "Measured" &&
-					!f.result &&
+					f.result === null &&
 					!f.changed &&
 					f.reads.length < 3),
 	);
@@ -219,12 +234,18 @@ export function Editor({
 		const trigger = document.activeElement;
 		setContinuing(old);
 		if (old?.reads.length) setUnit(old.reads.at(-1)!.unit);
+		const pathKey = old?.key ?? key;
+		const samplePath = sample?.paths.find((field) => field.key === pathKey);
 		const next =
 			old?.status === "Measured"
 				? resume(old)
 				: {
-						...blank(old?.key ?? key, old?.tick ?? current.tick),
+						...blank(pathKey, old?.tick ?? current.tick),
 						level: old?.level ?? "",
+						support:
+							sample && samplePath
+								? sample.support(samplePath)
+								: "Usual support",
 					};
 		form.setFieldValue("active", next);
 		type("");
@@ -253,6 +274,17 @@ export function Editor({
 				const o = raw.trim()
 					? { ...current, reads: [...current.reads, { raw, unit }] }
 					: current;
+				if (sample?.retake && target && mode === "save") {
+					if (observationKey(o) === observationKey(target))
+						throw Error(
+							"Enter a different marked level. Use Correct reading for the same mark.",
+						);
+					if (recorded.some((f) => observationKey(f) === observationKey(o)))
+						throw Error(
+							"A reading already uses this mark. Correct that reading or name a different mark.",
+						);
+					if (!o.note.trim()) throw Error("Record why the mark moved.");
+				}
 				resolve(field, o);
 				if (
 					!target &&
@@ -327,7 +359,7 @@ export function Editor({
 				{field.level ? " · Mark level" : ""}
 			</summary>
 			<label>
-				Support and posture
+				{sample ? "Support and fastening" : "Support and posture"}
 				<Input
 					maxLength={160}
 					value={current.support}
@@ -340,7 +372,7 @@ export function Editor({
 					maxLength={160}
 					ref={field.level ? level : undefined}
 					value={current.level}
-					readOnly={!!(target || continuing)}
+					readOnly={!!((target && !sample?.retake) || continuing)}
 					onChange={(e) => update({ level: e.target.value })}
 				/>
 			</label>
@@ -359,12 +391,22 @@ export function Editor({
 			</label>
 		</details>
 	);
-	const action = target ? "Save correction" : "Save sitting";
+	const action = target
+		? sample?.retake
+			? "Save retake"
+			: "Save correction"
+		: sample
+			? "Save readings"
+			: "Save sitting";
 	return (
 		<div className="space-y-4">
 			{!field && (
 				<h3 tabIndex={-1} className="body-heading">
-					{prior ? "Continue sitting" : "New sitting"}
+					{sample
+						? "Record finished readings"
+						: prior
+							? "Continue sitting"
+							: "New sitting"}
 				</h3>
 			)}
 			{!prior && !current.key && !changes.length && (
@@ -402,15 +444,27 @@ export function Editor({
 			<header ref={contextBar} className="body-context">
 				<div>
 					{c.name}
+					{sample && " · Item " + sample.item}
 					{garment && " · " + garment}
 					{style && garment !== style && style !== unsupported && " · " + style}
 				</div>
 				<span>
-					{formatDay(day)} · Body · {unit}
+					{sample ? (
+						<>
+							SAMPLE · {sample.tag} · Receipt {sample.receipt} ·{" "}
+							{sample.custody}
+							<br />
+							{formatDay(day)} · Fits now? {sample.fit} · {unit}
+						</>
+					) : (
+						<>
+							{formatDay(day)} · Body · {unit}
+						</>
+					)}
 				</span>
 				{field && (
 					<h3 tabIndex={-1}>
-						{target ? "Correct " : ""}
+						{target ? (sample?.retake ? "Retake " : "Correct ") : ""}
 						{field.label}
 						{current.level && " · " + current.level}
 					</h3>
@@ -423,7 +477,7 @@ export function Editor({
 			)}
 			{style && list.length > 0 && !field && (
 				<label>
-					Body reading
+					{sample ? "Sample reading" : "Body reading"}
 					<select
 						ref={picker}
 						disabled={!day || day > c.today}
@@ -458,7 +512,7 @@ export function Editor({
 			)}
 			{field && (
 				<div className="body-work">
-					<Tape field={field} />
+					{sample ? sample.guide(field) : <Tape field={field} />}
 					<div className="min-w-0 space-y-3">
 						{target && !repeat && (
 							<section className="body-original">
@@ -467,7 +521,7 @@ export function Editor({
 								<p>The original will remain in history.</p>
 							</section>
 						)}
-						{!count && (
+						{!count && !sample?.retake && (
 							<label>
 								Source
 								<select
@@ -563,75 +617,7 @@ export function Editor({
 										</select>
 									</label>
 								</div>
-								{unit === "in" && (
-									<div className="body-fractions">
-										<label>
-											Inch fraction
-											<select
-												value=""
-												onChange={(e) => {
-													addFraction(e.target.value);
-												}}
-											>
-												<option value="">Add a fraction</option>
-												{Array.from({ length: 15 }, (_, i) => {
-													let n = i + 1,
-														d = 16;
-													while (n % 2 === 0) {
-														n /= 2;
-														d /= 2;
-													}
-													return (
-														<option key={i} value={n + "/" + d}>
-															{n}/{d} ·{" "}
-															{
-																[
-																	"",
-																	"one",
-																	"two",
-																	"three",
-																	"four",
-																	"five",
-																	"six",
-																	"seven",
-																	"eight",
-																	"nine",
-																	"ten",
-																	"eleven",
-																	"twelve",
-																	"thirteen",
-																	"fourteen",
-																	"fifteen",
-																][n]
-															}{" "}
-															{d === 2
-																? "half"
-																: (d === 4
-																		? "quarter"
-																		: d === 8
-																			? "eighth"
-																			: "sixteenth") + (n > 1 ? "s" : "")}
-														</option>
-													);
-												})}
-											</select>
-										</label>
-										<Button
-											variant="outline"
-											aria-label="Add one eighth"
-											onClick={() => addFraction("1/8")}
-										>
-											⅛
-										</Button>
-										<Button
-											variant="outline"
-											aria-label="Add one sixteenth"
-											onClick={() => addFraction("1/16")}
-										>
-											¹⁄₁₆
-										</Button>
-									</div>
-								)}
+								{unit === "in" && <Fractions addFraction={addFraction} />}
 								<Button onClick={() => record("read")}>
 									{!count && current.status === "Measured"
 										? "Independent repeat"
@@ -666,7 +652,11 @@ export function Editor({
 							</label>
 						)}
 						<label>
-							{current.changed ? "Describe the change" : "Notes (optional)"}
+							{current.changed
+								? "Describe the change"
+								: sample?.retake
+									? "Why did the mark move?"
+									: "Notes (optional)"}
 							<Input
 								maxLength={160}
 								value={current.note}
@@ -694,7 +684,7 @@ export function Editor({
 				facts.map((f) => (
 					<Summary key={observationKey(f)} fact={f} unit={unit} />
 				))}
-			{!repeat && <Warnings style={style} facts={reviewed} />}
+			{!sample && !repeat && <Warnings style={style} facts={reviewed} />}
 			{error && (
 				<p tabIndex={-1} id="body-problem" ref={feedback} role="alert">
 					{error}
@@ -721,6 +711,79 @@ export function Editor({
 					Discard edits
 				</Button>
 			</div>
+		</div>
+	);
+}
+
+export function Fractions({
+	addFraction,
+}: {
+	addFraction: (value: string) => void;
+}) {
+	return (
+		<div className="body-fractions">
+			<label>
+				Inch fraction
+				<select
+					value=""
+					onChange={(e) => {
+						addFraction(e.target.value);
+					}}
+				>
+					<option value="">Add a fraction</option>
+					{Array.from({ length: 15 }, (_, i) => {
+						let n = i + 1,
+							d = 16;
+						while (n % 2 === 0) {
+							n /= 2;
+							d /= 2;
+						}
+						return (
+							<option key={i} value={n + "/" + d}>
+								{n}/{d} ·{" "}
+								{
+									[
+										"",
+										"one",
+										"two",
+										"three",
+										"four",
+										"five",
+										"six",
+										"seven",
+										"eight",
+										"nine",
+										"ten",
+										"eleven",
+										"twelve",
+										"thirteen",
+										"fourteen",
+										"fifteen",
+									][n]
+								}{" "}
+								{d === 2
+									? "half"
+									: (d === 4 ? "quarter" : d === 8 ? "eighth" : "sixteenth") +
+										(n > 1 ? "s" : "")}
+							</option>
+						);
+					})}
+				</select>
+			</label>
+			<Button
+				variant="outline"
+				aria-label="Add one eighth"
+				onClick={() => addFraction("1/8")}
+			>
+				⅛
+			</Button>
+			<Button
+				variant="outline"
+				aria-label="Add one sixteenth"
+				onClick={() => addFraction("1/16")}
+			>
+				¹⁄₁₆
+			</Button>
 		</div>
 	);
 }

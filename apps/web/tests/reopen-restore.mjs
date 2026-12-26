@@ -14,6 +14,83 @@ try {
 	const page = await browser.newPage({ baseURL });
 	const button = (name) =>
 		page.getByRole("button", { name, exact: true }).click();
+	async function sampleHistory(source) {
+		await button("Sample measurements");
+		const book = page.getByRole("dialog");
+		if (source) {
+			await button("Assess sample");
+			await book.getByLabel("Does it fit now?").selectOption("Yes");
+			await book.getByLabel("Style", { exact: true }).fill("Straight");
+			await book.getByLabel("Closure and position").fill("Side zip");
+			await book.getByLabel("What to copy").fill("Private hip target");
+			await book.getByRole("checkbox").check();
+			await button("Save assessment");
+			await button("Record readings");
+			await book
+				.getByLabel("Sample reading")
+				.selectOption("sample_hip_finished/both/front");
+			await book.getByLabel(/Marked level/).fill("Hip mark");
+			await book
+				.getByRole("combobox", { name: "Unit", exact: true })
+				.selectOption("in");
+			await book.getByLabel("Reading 1").fill("35⅛″");
+			await button("Save readings");
+			await button("Correct reading");
+			await book.getByLabel("Reading 1").fill("36");
+			await button("Independent repeat");
+			await book.getByLabel("Reading 2").fill("36");
+			await button("Save correction");
+			await button("Update assessment");
+			await book
+				.getByRole("checkbox", { name: /I checked the condition/ })
+				.check();
+			await book
+				.getByRole("checkbox", {
+					name: /Keep their original entries and dates/,
+				})
+				.check();
+			await button("Save assessment");
+			await button("Retake at a different mark");
+			await book.getByLabel(/Marked level/).fill("Rechecked hip mark");
+			await book.getByLabel("New Reading 1").fill("36");
+			await button("Independent repeat");
+			await book.getByLabel("New Reading 2").fill("36");
+			await book
+				.getByLabel("Why did the mark move?")
+				.fill("Realigned to the marked seam line");
+			await button("Save retake");
+			await button("Propose target");
+			await book.getByLabel("Copy this dimension").selectOption("Increase");
+			await book.getByLabel("Change unit").selectOption("in");
+			await book.getByLabel("Agreed increase").fill("½″");
+			await button("Save proposed target");
+		} else {
+			await expect(book).toContainText("No assessment for this receipt");
+			await book.getByLabel("Article receipt").selectOption({ index: 1 });
+			await expect(book).toContainText("Returned · History only");
+			await expect(
+				book.getByRole("button", { name: "Revise request" }),
+			).toHaveCount(0);
+		}
+		await expect(book).toContainText("Private hip target");
+		await expect(book.locator(".body-review")).toContainText("92.71 cm");
+		await book.getByLabel("Display unit").selectOption("in");
+		await expect(book.locator(".body-review")).toContainText("36½″");
+		await book.getByLabel("Revision history").selectOption("5");
+		await expect(book).toContainText("Retaken at a new mark");
+		await expect(book).toContainText("Rechecked hip mark");
+		await book.getByText(/Compare original · revision 4/).click();
+		await expect(book.locator("details.body-original")).toContainText(
+			"Hip mark",
+		);
+		await book.getByLabel("Revision history").selectOption("3");
+		await expect(book).toContainText("Corrected · SAMPLE");
+		await expect(book).toContainText("Mean 36″");
+		await book.getByLabel("Revision history").selectOption("2");
+		await expect(book).toContainText("35⅛″");
+		await button("Close");
+	}
+
 	async function property(source) {
 		await page.locator(".pieces [data-piece='2']").click();
 		await button("Body measurements");
@@ -67,6 +144,21 @@ try {
 		await book.getByLabel("Display unit").selectOption("cm");
 		await expect(book).toContainText("87.63 cm");
 		await button("Close");
+		await button("Sample measurements");
+		if (!source) {
+			const legacy = await book
+				.getByRole("option", { name: /Legacy sample/ })
+				.getAttribute("value");
+			await book.getByLabel("Article receipt").selectOption(legacy);
+		}
+		await expect(book).toContainText(
+			"This assessment predates design tracking.",
+		);
+		await expect(book).toContainText("Earlier assessment");
+		await expect(
+			book.getByRole("button", { name: "Propose target" }),
+		).toHaveCount(0);
+		await button("Close");
 		const panel = page.locator(".property");
 		const tag = (name) =>
 			panel.getByRole("article", { name, exact: true, includeHidden: true });
@@ -101,6 +193,7 @@ try {
 			await page.getByLabel("Detach saree piece").selectOption("Granted");
 			await button("Save assessment");
 			await receive("Sample garment", "Blouse");
+			await sampleHistory(true);
 			await tag("Blouse").getByText("Record return").click();
 			await page.getByLabel("Condition at return").fill("Clean");
 			await button("Review return");
@@ -127,6 +220,7 @@ try {
 			});
 			await button("Save photo");
 		}
+		if (!source) await sampleHistory(false);
 		await expect(tag("Bolt")).toContainText("Too narrow");
 		await expect(tag("Bolt")).toContainText("Needs 90 cm");
 		await expect(tag("Bolt")).toContainText(/Substitute material\s*Refused/);
@@ -156,7 +250,7 @@ try {
 		await expect(message).toContainText("Received after refunds ₹450");
 		await expect(message).toContainText("Price reductions ₹50");
 		await expect(message).not.toContainText(
-			/Credit typo|Blue edge|Bolt|Needs 90|Gold|Silk|Waiting for lining|https?:/,
+			/Private hip target|92.71 cm|Credit typo|Blue edge|Bolt|Needs 90|Gold|Silk|Waiting for lining|https?:/,
 		);
 		const digest = createHash("sha256")
 			.update(await message.textContent())

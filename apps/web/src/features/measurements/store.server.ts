@@ -10,8 +10,7 @@ import {
 	valid,
 	type Sitting,
 	type Result,
-	type Write,
-	type Fact,
+	merge,
 } from "./model";
 
 const columns =
@@ -37,47 +36,6 @@ function verify(row: Sitting & { protocol?: string }) {
 		seen.add(key);
 	}
 	return row;
-}
-function extendsReading(old: Fact, next: Fact) {
-	if (old.status === "Missing") return true;
-	return (
-		old.status === "Measured" &&
-		!old.result &&
-		!old.changed &&
-		next.status === "Measured" &&
-		old.level === next.level &&
-		old.support === next.support &&
-		old.tick === next.tick &&
-		old.reads.every(
-			(r, i) => next.reads[i]?.raw === r.raw && next.reads[i]?.unit === r.unit,
-		) &&
-		(next.reads.length > old.reads.length || !!next.changed)
-	);
-}
-function merge(q: Write, prior?: Sitting) {
-	const facts = new Map(prior?.observations.map((f) => [observationKey(f), f]));
-	const list = fields(q.style);
-	const keys = q.changes.map(observationKey);
-	if (q.action === "correct") {
-		const key = keys[0];
-		if (keys.length !== 1 || key !== q.target || !facts.has(key)) return;
-	} else if (q.target !== null) return;
-	if ((prior && !q.changes.length) || new Set(keys).size !== keys.length)
-		return;
-	for (const change of q.changes) {
-		const field = list.find((f) => f.key === change.key);
-		if (!field) return;
-		const fact = resolve(field, change);
-		const key = observationKey(change);
-		const old = facts.get(key);
-		if (
-			!valid(field, fact) ||
-			(old && q.action !== "correct" && !extendsReading(old, fact))
-		)
-			return;
-		facts.set(key, fact);
-	}
-	return Array.from(facts.values());
 }
 export async function body(
 	{ tx, workspace, actor }: Context,
@@ -178,7 +136,7 @@ export async function body(
 		return { status: "invalid" };
 	let observations;
 	try {
-		observations = merge(q, old && verify(old));
+		observations = merge(q, fields(q.style), old && verify(old));
 	} catch {
 		return { status: "invalid" };
 	}

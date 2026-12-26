@@ -61,7 +61,12 @@ export const receipt = pgTable(
 		resource: uuid(),
 		version: integer().notNull(),
 	},
-	(t) => [primaryKey({ columns: [t.workspace, t.actor, t.command] })],
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.actor, t.command] }),
+		uniqueIndex("sample_cancel_scope")
+			.on(t.workspace, t.actor, t.fingerprint)
+			.where(sql`${t.operation}='sample:cancel'`),
+	],
 );
 export const throttle = pgTable("throttle", {
 	key: text().primaryKey(),
@@ -284,6 +289,7 @@ export const orderItem = pgTable(
 		delivery: date(),
 		occasion: text().notNull(),
 		design: text().notNull(),
+		sampleBasisVersion: integer("sample_basis_version").notNull().default(1),
 		fit: text().notNull(),
 		cloth: text().notNull(),
 		instructions: text().notNull(),
@@ -585,6 +591,7 @@ export const property = pgTable(
 	(t) => [
 		primaryKey({ columns: [t.workspace, t.id] }),
 		unique().on(t.workspace, t.item, t.id, t.owner),
+		unique().on(t.workspace, t.item, t.id, t.wearer),
 		foreignKey({
 			name: "article_item",
 			columns: [t.workspace, t.item, t.contact, t.wearer],
@@ -676,6 +683,50 @@ export const sitting = pgTable(
 		check(
 			"sitting_revision",
 			sql`${t.version}>0 and (${t.version}=1)=(${t.action}='new') and ${t.action} in ('new','continue','correct') and (${t.target} is not null)=(${t.action}='correct') and jsonb_typeof(${t.observations})='array'`,
+		),
+	],
+);
+
+// A revision belongs to one physical intake, even when a tag is reused.
+export const sampleRevision = pgTable(
+	"sample_revision",
+	{
+		workspace: uuid().notNull(),
+		item: uuid().notNull(),
+		wearer: uuid().notNull(),
+		article: uuid().notNull(),
+		version: integer().notNull(),
+		actor: text().notNull(),
+		command: uuid().notNull(),
+		day: date().notNull(),
+		job: text().notNull(),
+		custom: text().notNull(),
+		protocol: text().notNull(),
+		action: text().notNull(),
+		target: text(),
+		basisVersion: integer("basis_version"),
+		replacement: text(),
+		assessment: jsonb().notNull(),
+		observations: jsonb().notNull(),
+		proposals: jsonb().notNull(),
+		saved: timestamp({ withTimezone: true }).defaultNow().notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.article, t.version] }),
+		unique().on(t.workspace, t.actor, t.command),
+		foreignKey({
+			name: "sample_intake",
+			columns: [t.workspace, t.item, t.article, t.wearer],
+			foreignColumns: [
+				property.workspace,
+				property.item,
+				property.id,
+				property.wearer,
+			],
+		}),
+		check(
+			"sample_snapshot",
+			sql`${t.version}>0 and ${t.action} in ('assess','reassess','continue','correct','retake','copy') and (${t.target} is not null)=(${t.action} in ('correct','retake','copy') and (${t.replacement} is not null)=(${t.action}='retake') and (${t.basisVersion} is null or ${t.basisVersion}>0)) and jsonb_typeof(${t.assessment})='object' and jsonb_typeof(${t.observations})='array' and jsonb_typeof(${t.proposals})='array'`,
 		),
 	],
 );

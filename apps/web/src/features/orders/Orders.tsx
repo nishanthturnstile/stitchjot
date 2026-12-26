@@ -1,3 +1,4 @@
+import { pendingReceipt } from "../samples/pending";
 import { PropertyEditor } from "./property/Editor";
 import {
 	PropertyContext,
@@ -187,9 +188,16 @@ export function Orders({
 		wearer &&
 		(record?.items.find((i) => i.wearer === wearer && i.hold)?.item ??
 			record?.items.find((i) => i.wearer === wearer)?.item);
+	// After reload, bring an unresolved receipt back to its own piece.
+	const initialItem =
+		profileItem ||
+		(!choice
+			? record?.items.find((i) => pendingReceipt(workspace, i.item, i.articles))
+					?.item
+			: undefined);
 	const selected = Math.max(
 		0,
-		record?.items.findIndex((i) => i.item === (choice ?? profileItem)) ?? 0,
+		record?.items.findIndex((i) => i.item === (choice ?? initialItem)) ?? 0,
 	);
 	const order = record && jobFor(record, record.items[selected]!);
 	const focused =
@@ -199,8 +207,8 @@ export function Orders({
 	const savedJob = latest && compared && jobFor(latest, compared);
 	useEffect(() => {
 		if (!id) choose(undefined);
-		else if (profileItem) choose((current) => current ?? profileItem);
-	}, [id, profileItem]);
+		else if (initialItem) choose((current) => current ?? initialItem);
+	}, [id, initialItem]);
 	const locked = busy || !!pending;
 	const active = task?.original.id === id ? task : undefined;
 	const editing = manage || create || !!active;

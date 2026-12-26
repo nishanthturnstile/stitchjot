@@ -148,7 +148,7 @@ INSERT INTO item_event(workspace,item,version,action,quantity,reason)
 COMMIT;
 SQL
 family_snapshot() {
- sql -c "select md5(string_agg(o::text || i::text || e::text || coalesce(r::text,''), ';' order by i.id,e.version,r.command))
+ sql -c "select md5(string_agg(o::text || (to_jsonb(i)-'sample_basis_version')::text || e::text || coalesce(r::text,''), ';' order by i.id,e.version,r.command))
  from work_order o join order_item i on (i.workspace,i.order_id)=(o.workspace,o.id)
  join item_event e on (e.workspace,e.item)=(i.workspace,i.id)
  left join receipt r on (r.workspace,r.resource)=(o.workspace,o.id)"
@@ -229,14 +229,39 @@ INSERT INTO receipt(workspace,actor,command,operation,fingerprint,version,resour
 VALUES(:'workspace',:'actor',:'command','body:save','synthetic prior release',1,:'sitting_id');
 COMMIT;
 SQL
+migrate_to 15 14
+# A sample captured before design tracking stays linked and readable on upgrade.
+sql <<'SQL'
+BEGIN;
+SELECT i.workspace,i.id AS item,i.contact,i.wearer,o.actor,gen_random_uuid() AS article,gen_random_uuid() AS command,i.job
+ FROM order_item i JOIN owner o USING(workspace) WHERE i.job='Straight pant' LIMIT 1 \gset
+INSERT INTO customer_property(workspace,item,contact,wearer,id,owner,kind,tag,received,condition,returned,outcome,version)
+ VALUES (:'workspace',:'item',:'contact',:'wearer',:'article',:'contact','Sample garment','Legacy sample','2026-12-25','Intact','2026-12-25','Clean',1);
+INSERT INTO sample_revision(workspace,item,wearer,article,version,actor,command,day,job,custom,protocol,action,assessment,observations,proposals)
+ VALUES (:'workspace',:'item',:'wearer',:'article',1,:'actor',:'command','2026-12-25',:'job','','measurements-v1','assess',
+ '{"fits":"Unknown","comparable":false,"condition":"Intact","style":"","closure":"","stretch":"","alterations":"","laundering":"","damage":"","instructions":"Earlier assessment"}','[]','[]');
+INSERT INTO receipt(workspace,actor,command,operation,fingerprint,version,resource)
+ VALUES (:'workspace',:'actor',:'command','sample:save','synthetic prior release',1,:'article');
+COMMIT;
+SQL
+legacy_sample() {
+ sql -c "select (to_jsonb(s)-'basis_version'-'replacement')::text from sample_revision s
+  join customer_property a on (a.workspace,a.id)=(s.workspace,s.article) where a.tag='Legacy sample'"
+}
+legacy_sample_before=$(legacy_sample)
+test -n "$legacy_sample_before"
 sitting_before=$(sql -c 'select s::text from sitting s')
 job migrate
 job migrate
 check_migration_hash 1798278098130 0011_property
 check_migration_hash 1798264016273 0010_payments
-test "$(sql -c 'select version from foundation_version')" = 13
+test "$(sql -c 'select version from foundation_version')" = 15
 check_migration_hash 1798288700658 0012_sitting
 check_migration_hash 1798290000000 0013_sitting_history
+check_migration_hash 1798295259041 0014_sample
+check_migration_hash 1798302767511 0015_sample_review
+test "$legacy_sample_before" = "$(legacy_sample)"
+test "$(sql -c 'select count(*) from sample_revision where basis_version is null')" = 1
 test "$sitting_before" = "$(sql -c 'select s::text from sitting s')"
 test "$(sql -c 'select count(*) from payment')" = 0
 test "$pieces_before" = "$(family_snapshot)"
@@ -247,6 +272,13 @@ docker compose up -d --no-deps app
 curl -fsS --retry 12 --retry-all-errors --retry-delay 1 "$APP_ORIGIN/health/ready" >/dev/null
 node "$browser_check" source "$root/$source_project"
 docker compose stop app
+sample_snapshot() {
+ sql -c "select md5(string_agg(s::text||a::text,';' order by s.article,s.version))
+ from sample_revision s join customer_property a on (a.workspace,a.id)=(s.workspace,s.article)"
+}
+samples_before=$(sample_snapshot)
+test -n "$samples_before"
+test "$(sql -c "select count(*) from sample_revision where proposals->0->>'target'='9271000000'")" = 1
 pieces_before=$(family_snapshot)
 test "$(sql -c 'select count(*) from price_quote')" = 5
 test "$(sql -c 'select count(*) from price_allocation where parent is not null')" = 2
@@ -305,6 +337,9 @@ refuse job backup
 sql -c 'create policy ops_read on receipt for select to stitch_backup,stitch_restore using(true); create policy fewer on receipt as restrictive for select to stitch_backup using(false)'
 refuse job backup
 sql -c 'drop policy fewer on receipt'
+sql -c 'drop policy ops_read on sample_revision'
+refuse job backup
+job provision-ops checks-only
 sql -c 'drop policy ops_read on customer_property'
 refuse job backup
 job provision-ops checks-only
@@ -432,7 +467,9 @@ const data=await download({object:process.env.OBJECT,bytes:Number(process.env.SI
 const m=await sharp(data).metadata();
 if(m.width!==1024||m.height!==2048||m.exif||m.xmp||m.iptc||m.orientation)throw Error("Restored metadata or geometry");
 console.log("Restored private WebP: checksum, dimensions and metadata passed")'
-test "$(sql -c 'select count(*) from receipt')" = 24
+test "$(sql -c "select count(*) from receipt where operation<>'sample:save'")" = 24
+test "$(sql -c "select count(*) from receipt where operation='sample:save'")" = 7
+test "$samples_before" = "$(sample_snapshot)"
 test "$sitting_before" = "$(sql -c "select s::text from sitting s where action='new' and observations='[]'::jsonb")"
 test "$(sql -c 'select count(*) from account')" = 2
 test "$(sql -c 'select (select count(password) from account)+(select count(*) from session)+(select count(*) from recovery_code)+(select count(*) from verification)')" = 0
@@ -442,7 +479,7 @@ SELECT set_config('app.workspace',workspace::text,true) IS NOT NULL AS scoped FR
 SET LOCAL ROLE stitch_app;
 SET LOCAL app.actor='second';
 SELECT count(*)=1 AND bool_and(NOT onboarded AND unit IS NULL)
- AND NOT EXISTS(SELECT FROM sitting) AND NOT EXISTS(SELECT FROM customer_property) AND NOT EXISTS(SELECT FROM item_supply) AND NOT EXISTS(SELECT FROM payment) AND NOT EXISTS(SELECT FROM order_money)
+ AND NOT EXISTS(SELECT FROM sample_revision) AND NOT EXISTS(SELECT FROM sitting) AND NOT EXISTS(SELECT FROM customer_property) AND NOT EXISTS(SELECT FROM item_supply) AND NOT EXISTS(SELECT FROM payment) AND NOT EXISTS(SELECT FROM order_money)
  AND NOT EXISTS(SELECT FROM usual_rate) AND NOT EXISTS(SELECT FROM price_line)
  AND NOT EXISTS(SELECT FROM price_quote) AND NOT EXISTS(SELECT FROM price_allocation)
  AND NOT EXISTS(SELECT FROM current_quote) AND NOT EXISTS(SELECT FROM current_share)

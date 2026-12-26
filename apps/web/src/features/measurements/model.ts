@@ -16,7 +16,7 @@ const glyphs: Record<string, string> = {
 	"¾": "3/4",
 	"⅞": "7/8",
 };
-export function parse(raw: string, unit: Unit) {
+export function parse(raw: string, unit: Unit, allowZero = false) {
 	const token = raw
 		.trim()
 		.replace(/(in|″|"|cm|mm)$/i, (u) =>
@@ -32,7 +32,7 @@ export function parse(raw: string, unit: Unit) {
 		.trim()
 		.replaceAll("⁄", "/");
 	const fraction = /^(?:(\d{1,6})\s+)?(\d{1,2})\s*\/\s*(2|4|8|16)$/.exec(text);
-	let value = 0;
+	let value = Number.NaN;
 	if (
 		unit === "in" &&
 		fraction &&
@@ -46,7 +46,10 @@ export function parse(raw: string, unit: Unit) {
 		const [whole, decimal = ""] = text.split(".");
 		value = Number(whole + decimal.padEnd(5, "0")) * (factors[unit] / 100000);
 	}
-	return value > 0 && Number.isSafeInteger(value) ? value : null;
+	return (value > 0 || (allowZero && value === 0)) &&
+		Number.isSafeInteger(value)
+		? value
+		: null;
 }
 export function display(value: number, unit: Unit, tick = 16) {
 	if (unit !== "in")
@@ -143,8 +146,10 @@ export const request = z.discriminatedUnion("op", [
 export type Request = z.infer<typeof request>;
 export type Write = Extract<Request, { op: "save" }>;
 export function resolve(field: Field, o: Observation) {
-	const numbers = o.reads.map((r) => parse(r.raw, r.unit));
-	if (numbers.some((n) => !n))
+	const numbers = o.reads.map((r) =>
+		parse(r.raw, r.unit, "basis" in field && field.min === 0),
+	);
+	if (numbers.some((n) => n === null))
 		throw Error(
 			"Check the unit and tape tick. Use 34 1/2, 34½ or a positive decimal.",
 		);
@@ -161,22 +166,29 @@ export function resolve(field: Field, o: Observation) {
 		throw Error("Check the reading status.");
 	if (o.status === "Reported" && field.level && !o.level.trim())
 		throw Error("Add the marked level for this path.");
-	if (measured && (!a || !o.support.trim() || (field.level && !o.level.trim())))
+	if (
+		measured &&
+		(a === undefined || !o.support.trim() || (field.level && !o.level.trim()))
+	)
 		throw Error("Add the reading, support and marked level where needed.");
-	const disagrees = !!(a && b && Math.abs(a - b) > limit);
+	const disagrees =
+		a !== undefined && b !== undefined && Math.abs(a - b) > limit;
 	if (o.changed && !o.note.trim())
 		throw Error("Describe the changed marks, method or support.");
-	if ((o.confirmed && !disagrees) || (c && (!disagrees || !o.confirmed)))
+	if (
+		(o.confirmed && !disagrees) ||
+		(c !== undefined && (!disagrees || !o.confirmed))
+	)
 		throw Error("Confirm the unit, level and method or describe the change.");
 	let result: number | null = null;
 	let state: string = o.status;
 	if (measured) {
 		if (o.changed) state = "Re-mark and retake";
-		else if (!b) state = "Provisional";
+		else if (b === undefined) state = "Provisional";
 		else if (!disagrees) {
 			state = "Mean";
 			result = (a! + b) / 2;
-		} else if (!c) state = "Disputed · third reading needed";
+		} else if (c === undefined) state = "Disputed · third reading needed";
 		else if (Math.min(Math.abs(a! - c), Math.abs(b - c)) <= limit) {
 			state = "Median";
 			result = [a!, b, c].sort((x, y) => x - y)[1]!;
@@ -184,6 +196,9 @@ export function resolve(field: Field, o: Observation) {
 	}
 	return {
 		...o,
+		...("basis" in field && typeof field.basis === "string"
+			? { basis: field.basis }
+			: {}),
 		method: field.method,
 		side: field.side,
 		view: field.view,
@@ -236,9 +251,14 @@ export function valid(field: Field, f: Fact) {
 	const sorted = [...f.values].sort((a, b) => a - b);
 	const [lo, mid, hi] = sorted;
 	const limit = field.limit * scale;
-	if (f.status !== "Measured" || f.changed || !lo || !mid)
+	if (
+		f.status !== "Measured" ||
+		f.changed ||
+		lo === undefined ||
+		mid === undefined
+	)
 		return f.result === null;
-	if (!hi)
+	if (hi === undefined)
 		return mid - lo <= limit
 			? f.result !== null && 2 * f.result === lo + mid
 			: f.result === null;
@@ -248,4 +268,50 @@ export function valid(field: Field, f: Fact) {
 			? f.result === mid
 			: f.result === null)
 	);
+}
+
+function extendsReading(old: Fact, next: Fact) {
+	if (old.status === "Missing") return true;
+	return (
+		old.status === "Measured" &&
+		old.result === null &&
+		!old.changed &&
+		next.status === "Measured" &&
+		old.level === next.level &&
+		old.support === next.support &&
+		old.tick === next.tick &&
+		old.reads.every(
+			(r, i) => next.reads[i]?.raw === r.raw && next.reads[i]?.unit === r.unit,
+		) &&
+		(next.reads.length > old.reads.length || !!next.changed)
+	);
+}
+export function merge(
+	q: Pick<Write, "changes" | "action" | "target">,
+	list: Field[],
+	prior?: Pick<Sitting, "observations">,
+) {
+	const facts = new Map(prior?.observations.map((f) => [observationKey(f), f]));
+
+	const keys = q.changes.map(observationKey);
+	if (q.action === "correct") {
+		const key = keys[0];
+		if (keys.length !== 1 || key !== q.target || !facts.has(key)) return;
+	} else if (q.target !== null) return;
+	if ((prior && !q.changes.length) || new Set(keys).size !== keys.length)
+		return;
+	for (const change of q.changes) {
+		const field = list.find((f) => f.key === change.key);
+		if (!field) return;
+		const fact = resolve(field, change);
+		const key = observationKey(change);
+		const old = facts.get(key);
+		if (
+			!valid(field, fact) ||
+			(old && q.action !== "correct" && !extendsReading(old, fact))
+		)
+			return;
+		facts.set(key, fact);
+	}
+	return Array.from(facts.values());
 }

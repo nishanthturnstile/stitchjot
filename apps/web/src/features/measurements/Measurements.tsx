@@ -96,25 +96,7 @@ function Book({ wearer, item, close }: Props & { close: () => void }) {
 	const data = history.data;
 	const c = data?.status === "history" ? data : null;
 	const displayUnit = unit ?? c?.unit ?? "in";
-	useEffect(() => {
-		const d = dialog.current!;
-		d.showModal();
-		const viewport = window.visualViewport;
-		function fit() {
-			if (!viewport || viewport.scale !== 1) return;
-			d.style.setProperty("--available", viewport.height + "px");
-			d.style.setProperty("--shift", viewport.offsetTop + "px");
-			const active = document.activeElement;
-			if (active && d.contains(active))
-				active.scrollIntoView({ block: "nearest" });
-		}
-		fit();
-		viewport?.addEventListener("resize", fit);
-		return () => {
-			viewport?.removeEventListener("resize", fit);
-			d.close();
-		};
-	}, []);
+	useMeasurementDialog(dialog);
 	useEffect(() => {
 		const root = dialog.current;
 		const heading = edit
@@ -461,4 +443,28 @@ function Book({ wearer, item, close }: Props & { close: () => void }) {
 			)}
 		</dialog>
 	);
+}
+
+export function useMeasurementDialog(
+	dialog: React.RefObject<HTMLDialogElement | null>,
+) {
+	useEffect(() => {
+		const d = dialog.current!;
+		d.showModal();
+		const viewport = window.visualViewport;
+		function fit() {
+			if (!viewport || viewport.scale !== 1) return;
+			d.style.setProperty("--available", viewport.height + "px");
+			d.style.setProperty("--shift", viewport.offsetTop + "px");
+			const active = document.activeElement;
+			if (active && d.contains(active))
+				active.scrollIntoView({ block: "nearest" });
+		}
+		fit();
+		viewport?.addEventListener("resize", fit);
+		return () => {
+			viewport?.removeEventListener("resize", fit);
+			d.close();
+		};
+	}, [dialog]);
 }

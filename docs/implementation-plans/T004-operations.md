@@ -1,4 +1,4 @@
-# T004–T012 · Recovery operations
+# T004–T013 · Recovery operations
 
 [Design and evidence sources](T004-account-recovery-and-backup.md) · [Verification](T004-verification.md) · [Local setup](../../README.md)
 
@@ -10,7 +10,7 @@ For a synthetic rehearsal from a working tree run **`bash ops/rehearse.sh`**. It
 
 ### Provision once per cluster
 
-The normal migration job creates schema version 13, including the restricted function, not privileged cluster roles. Drain old writers during upgrade. Preserve the original secrets and volumes. After a successful migration, the installation administrator runs:
+The normal migration job creates schema version 15, including the restricted function, not privileged cluster roles. Drain old writers during upgrade. Preserve the original secrets and volumes. After a successful migration, the installation administrator runs:
 
 ```sh
 node ops/ops-secrets.mjs
@@ -19,14 +19,14 @@ docker compose run --rm --no-deps provision-ops
 docker compose build backup restore
 ```
 
-**Existing installation with operations roles:** run `node ops/media-secrets.mjs` to add only missing storage identities. Recreate media, migrate to version 13, rebuild both job images and run `docker compose run --rm --no-deps provision-ops checks-only` instead of recreating roles. This refreshes [count checks and scoped operations grants](../../ops/archive-checks.sql). Take and rehearse a new set. Schema 13 includes current and superseded BODY observations with the existing property, settlement and pricing records. The archive layout and encrypted `stitch-v12` manifest are compatible with schema 12 backups. Restore older formats with the matching isolated release, then upgrade and take a fresh paired backup. Keep the original counts and manifests intact.
+**Existing installation with operations roles:** run `node ops/media-secrets.mjs` to add only missing storage identities. Recreate media, migrate to version 15, rebuild both job images and run `docker compose run --rm --no-deps provision-ops checks-only` instead of recreating roles. This refreshes [count checks and scoped operations grants](../../ops/archive-checks.sql). Take and rehearse a new set. Schema 15 includes current and superseded BODY and SAMPLE observations, assessment history and linked proposals with the existing property, settlement and pricing records. The encrypted `stitch-v15` manifest requires the new layout. Restore older formats with the matching isolated release, then upgrade and take a fresh paired backup. Keep the original counts and manifests intact.
 
 The [generator](../../ops/ops-secrets.mjs) creates a new private subdirectory, not new application keys. Do not regenerate for an existing cluster. The [provisioner](../../ops/provision.sh) uses the existing postgres credential for a single transaction. It refuses existing roles. On interruption inspect role existence and grants privately before retrying; don't overwrite credentials. No extra extensions are needed. Use matching restricted secret mounts on a managed host.
 
 | Login | Allowed | Not supplied to the job |
 | --- | --- | --- |
 | stitch_assist | Execute the targeted assist function only | Auth signing key, application, migration and dump credentials |
-| stitch_backup | SELECT the nineteen allowlisted data tables across workspaces plus schema version | Password table, sessions, codes, private age key |
+| stitch_backup | SELECT the twenty allowlisted data tables across workspaces plus schema version | Password table, sessions, codes, private age key |
 | stitch_restore | NOLOGIN by default. On the isolated target only: select/insert approved data and insert credential identifiers without password | Superuser, signing secret, password write or schema ownership |
 
 The web role cannot run the operator function. All three roles are non-superuser without BYPASSRLS. Explicit policies grant all-studio read or load only where needed. Keep both role administration and custody of private restore keys separate from routine backups.
@@ -56,9 +56,9 @@ Set BACKUP_RECIPIENT to the absolute public file path and ARCHIVE_DIR to an exis
 docker compose run --rm --no-deps -T backup
 ```
 
-Apply the [T012 upgrade](../../README.md#local-upgrade-through-t012) before producing or accepting a `stitch-v12` set. Check journal order and hashes, scoped sitting, property and payment permissions and app readiness before reopening. For a schema 11 or older set, restore with the release that produced it, then upgrade the isolated restore and create a fresh backup.
+Apply the [T013 upgrade](../../README.md#local-upgrade-through-t013) before producing or accepting a `stitch-v15` set. Check journal order and hashes, scoped sample, sitting, property and payment permissions and app readiness before reopening. For a schema 14 or older set, restore with the release that produced it, then upgrade the isolated restore and create a fresh backup.
 
-The [archive job](../../ops/archive.sh) checks database schema 13, owner mappings, receipt ownership, read policies and privileged versus visible counts for nineteen tables including user, workspace, owner, receipt, operator audit, person, photo consent, work order, order item, item event, usual rate, price quote, price line, price allocation, payment, customer property, item supply, sitting revisions and attachment. The last count remains the photo count. Command receipts and payment rows are separate records. No accounts, sessions, verification tokens, recovery codes, throttles or upload attempts. The dedicated backup identity can read objects but cannot write them. Keep both stores on encrypted storage. Compose volumes alone do not encrypt them.
+The [archive job](../../ops/archive.sh) checks database schema 15, owner mappings, receipt ownership, read policies and privileged versus visible counts for twenty tables including user, workspace, owner, receipt, operator audit, person, photo consent, work order, order item, item event, usual rate, price quote, price line, price allocation, payment, customer property, item supply, sitting revisions, sample revisions and attachment. The last count remains the photo count. Command receipts and payment rows are separate records. No accounts, sessions, verification tokens, recovery codes, throttles or upload attempts. The dedicated backup identity can read objects but cannot write them. Keep both stores on encrypted storage. Compose volumes alone do not encrypt them.
 
 The read-only repeatable-read transaction exports a snapshot for the custom-format dump and produces the sorted attachment manifest from that same transaction. The [object job](../../ops/objects.sh) fetches exactly those immutable keys, verifies bytes and SHA-256 in temporary memory, and encrypts each object with age. The encrypted manifest binds the dump and counts by digest and lists key, size, digest, photo subject and attachment. A missing or corrupt object fails the job. No bucket listing determines backup contents.
 

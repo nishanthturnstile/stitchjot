@@ -339,3 +339,27 @@
 .body-tape:has(details[open]) svg {
 	align-self: start;
 }
+
+/* Give WebKit's native select the same field box as the other controls. */
+.body-book label:has(> select) {
+	position: relative;
+}
+.body-book label > select {
+	appearance: none;
+	padding-inline-end: 2rem;
+}
+.body-book label:has(> select)::after {
+	content: "";
+	position: absolute;
+	inset-inline-end: 0.875rem;
+	bottom: calc(var(--target) / 2 - 0.125rem);
+	width: 0.5rem;
+	height: 0.5rem;
+	border: solid currentColor;
+	border-width: 0 2px 2px 0;
+	transform: rotate(45deg);
+	pointer-events: none;
+}
+.body-book .body-input label:has(> select)::after {
+	bottom: 1.625rem;
+}

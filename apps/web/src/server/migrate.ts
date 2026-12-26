@@ -41,7 +41,7 @@ try {
 	if (
 		!(
 			await client.query(
-				"select version from foundation_version where version=13",
+				"select version from foundation_version where version=15",
 			)
 		).rowCount
 	)
@@ -49,9 +49,9 @@ try {
 	const { rows } = await client.query(
 		`select 1 from pg_roles where rolname='stitch_app' and not rolsuper and not rolbypassrls
  and has_table_privilege(oid,'workspace','SELECT')
- and exists(select from pg_class where oid='sitting'::regclass and relrowsecurity and relforcerowsecurity
+ and (select count(*) from pg_class where oid in ('sitting'::regclass,'sample_revision'::regclass) and relrowsecurity and relforcerowsecurity
  and has_table_privilege('stitch_app',oid,'SELECT') and has_table_privilege('stitch_app',oid,'INSERT')
- and not has_table_privilege('stitch_app',oid,'DELETE,TRUNCATE') and not has_any_column_privilege('stitch_app',oid,'UPDATE'))
+ and not has_table_privilege('stitch_app',oid,'DELETE,TRUNCATE') and not has_any_column_privilege('stitch_app',oid,'UPDATE'))=2
  and ${propertyAccess}
  and ${pricingAccess}
  and has_column_privilege(oid,'order_item','quantity','UPDATE')

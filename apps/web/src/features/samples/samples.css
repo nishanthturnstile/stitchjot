@@ -1,0 +1,114 @@
+.sample-book :focus-visible {
+	outline-offset: 3px;
+}
+.sample-book .body-context.pinned {
+	top: calc(-1 * clamp(1rem, 3vw, 1.75rem) + 0.5rem);
+	box-shadow:
+		0 -0.5rem var(--card),
+		0 0.5rem var(--card);
+}
+.sample-book .body-context h3 {
+	font-size: 1.25rem;
+}
+.sample-book .body-tape {
+	grid-template-columns: minmax(0, 5.75rem) minmax(0, 1fr);
+}
+.sample-book .body-diagram {
+	align-self: start;
+}
+.sample-book figcaption {
+	display: contents;
+}
+@media (width < 23rem) or (width >= 46rem) {
+	.sample-book figcaption {
+		display: block;
+	}
+}
+.sample-book figcaption > :is(strong, p) {
+	grid-column: 2;
+	margin: 0;
+}
+.sample-book .body-diagram {
+	grid-row: 1 / 4;
+}
+.sample-method {
+	grid-column: 1 / -1;
+	border-top: 1px solid var(--border);
+	padding-top: 0.625rem;
+}
+.sample-method p + p {
+	margin-top: 0.375rem;
+	font-weight: 600;
+}
+.sample-equation {
+	display: grid;
+	gap: 0.5rem;
+}
+.sample-equation > div {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 0.25rem 0.75rem;
+}
+.sample-equation > div:last-child {
+	border-top: 1px solid currentColor;
+	padding-top: 0.5rem;
+}
+.sample-book .body-history-entry details {
+	grid-column: 1 / -1;
+}
+@media (min-width: 46rem) {
+	.sample-method {
+		margin-top: 0.75rem;
+	}
+	.sample-book .body-history-entry {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+	.sample-equation {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 1rem;
+	}
+	.sample-equation > div {
+		display: block;
+	}
+	.sample-equation > div:last-child {
+		border: 0;
+		padding: 0;
+	}
+}
+@container sample (width < 16rem) {
+	.sample-book .body-input,
+	.sample-book .body-fractions {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	}
+	.sample-book .body-input label:first-child,
+	.sample-book .body-fractions label {
+		grid-column: 1 / -1;
+	}
+	.sample-book .body-input label:last-child {
+		grid-column: 1 / -1;
+	}
+	.sample-book .body-tape,
+	.sample-book .body-work {
+		display: block;
+	}
+	.sample-book .body-diagram {
+		height: 7rem;
+	}
+	.sample-method,
+	.sample-book .body-work > div {
+		margin-top: 0.75rem;
+	}
+}
+.sample-book fieldset {
+	container: sample / inline-size;
+}
+
+.sample-book .body-history-entry > .body-actions {
+	grid-column: 1 / -1;
+	justify-content: start;
+}
+.sample-book .body-history-entry > .body-actions button {
+	flex-grow: 0;
+}
