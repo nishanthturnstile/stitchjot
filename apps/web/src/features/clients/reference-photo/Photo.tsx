@@ -10,7 +10,7 @@ export async function sendPhoto(
 	person: Pick<Person, "id" | "version">,
 	file: File,
 	command: string,
-	order?: { item: string; version: number },
+	order?: { article?: string; item: string; version: number },
 ): Promise<Result> {
 	const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
 	const digest = Array.from(new Uint8Array(hash), (b) =>
@@ -39,6 +39,7 @@ export function Photo({
 	contactName,
 	originalVersion,
 	orderVersion,
+	article,
 	checking,
 	error: readError,
 	refresh,
@@ -50,6 +51,7 @@ export function Photo({
 	contactName: string;
 	originalVersion: number;
 	orderVersion?: number;
+	article?: string | undefined;
 	checking: boolean;
 	error: Error | null;
 	refresh: () => void;
@@ -97,7 +99,7 @@ export function Photo({
 				!allowed && (
 					<p role="alert">
 						Details changed for {person.name}. Confirm this is still the right
-						wearer before saving.
+						{article ? "owner" : "wearer"} before saving.
 					</p>
 				)}
 			<CheckField
@@ -109,7 +111,8 @@ export function Photo({
 					error("");
 				}}
 			>
-				I have permission to take and keep this photo of {person.name}.
+				I have permission to take and keep this photo of{" "}
+				{article ? article + " belonging to " + person.name : person.name}.
 			</CheckField>
 
 			{allowed && !readError && (

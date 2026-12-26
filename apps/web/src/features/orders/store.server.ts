@@ -1,3 +1,8 @@
+import {
+	propertySql,
+	ownersSql,
+	recordProperty,
+} from "./property/store.server";
 import { customerText } from "./slip/copy";
 import { slipRequest } from "./slip/request";
 import { moneySql, historySql, recordPayment } from "./payment/store.server";
@@ -82,12 +87,12 @@ async function read(
 async function load({ tx, workspace }: Context, id: string) {
 	const row = (
 		await tx.query<Omit<Order, "prices"> & { prices: Stored[] }>(
-			`select ${header},${snapshotsSql},${historySql},coalesce(f.version,0) as "contactVersion",
+			`select ${header},${ownersSql},${snapshotsSql},${historySql},coalesce(f.version,0) as "contactVersion",
  (select (clock_timestamp() at time zone zone)::date::text from workspace where id=o.workspace) as today,o.version,coalesce(f.phone,'') as phone,f.archived is not null as archived,
  json_agg(json_build_object(${brief},
  'occasion',i.occasion,'design',i.design,'fit',i.fit,'cloth',i.cloth,'instructions',i.instructions,'notes',i.notes,
  'minor',coalesce(p.minor,false),'revision',coalesce(p.version,0),
- 'photos',array(select a.id from attachment a where a.workspace=i.workspace and a.item=i.id and a.subject=i.wearer and a.active and not p.minor order by a.saved desc),
+ ${propertySql},'photos',array(select a.id from attachment a where a.workspace=i.workspace and a.article is null and a.item=i.id and a.subject=i.wearer and a.active and not p.minor order by a.saved desc),
  'events',coalesce((select json_agg(json_build_object('action',e.action,'reason',e.reason,'at',e.at,'version',e.version,'quantity',e.quantity) order by e.version desc)
  from item_event e where e.workspace=i.workspace and e.item=i.id),'[]'::json)
  ) order by i.position) as items
@@ -228,9 +233,17 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 	};
 	if (q.op === "rate") {
 		if (!(await saveRate(c, q, id))) return { status: "conflict" };
-	} else if (q.op === "payment" || "quote" in q || q.op === "discard") {
+	} else if (
+		q.op === "property" ||
+		q.op === "payment" ||
+		"quote" in q ||
+		q.op === "discard"
+	) {
 		if (!old) return { status: "blocked" };
-		if (q.op === "payment") {
+		if (q.op === "property") {
+			const failure = await recordProperty(c, old, q);
+			if (failure) return { status: failure };
+		} else if (q.op === "payment") {
 			const failure = await recordPayment(c, old, q);
 			if (failure) return { status: failure };
 		} else if (!(await savePrice(c, old, q))) return { status: "blocked" };
@@ -286,6 +299,14 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 				(d, n) =>
 					d.item !== (before[n]?.item ?? null) ||
 					(old?.booked && before[n] && d.quantity !== before[n].quantity),
+			)
+		)
+			return { status: "blocked" };
+		if (
+			old?.items.some(
+				(i, n) =>
+					(i.articles.length || i.supplies.length) &&
+					(old.contact !== q.contact || i.wearer !== q.items[n]?.wearer),
 			)
 		)
 			return { status: "blocked" };

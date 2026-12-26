@@ -14,6 +14,90 @@ try {
 	const page = await browser.newPage({ baseURL });
 	const button = (name) =>
 		page.getByRole("button", { name, exact: true }).click();
+	async function property(source) {
+		await page.locator(".pieces [data-piece='2']").click();
+		const panel = page.locator(".property");
+		const tag = (name) =>
+			panel.getByRole("article", { name, exact: true, includeHidden: true });
+		const receive = async (kind, name) => {
+			await button("Receive article");
+			await page.getByLabel("Article type").selectOption(kind);
+			await page
+				.getByLabel("Article owner")
+				.selectOption({ label: "Meena (contact)" });
+			await page.getByLabel("Article tag").fill(name);
+			await page.getByLabel("Condition at receipt").fill("Blue edge");
+			await button("Save receipt");
+			await expect(tag(name).first()).toContainText("Return pending");
+		};
+		if (source) {
+			await receive("Cloth", "Bolt");
+			await button("Check material");
+			await page
+				.getByText("Usable dimensions and cloth checks", { exact: true })
+				.click();
+			await page.getByLabel("Usable length").fill("190");
+			await page.getByLabel("Usable width").fill("60");
+			await page.getByLabel("Direction or nap").fill("One way");
+			await page.getByLabel("Border").fill("Gold");
+			await page.getByLabel("Shrinkage").fill("Washed");
+			await page.getByLabel("Tailor’s assessment").selectOption("Too narrow");
+			await page.getByLabel("Reason for assessment").fill("Needs 90 cm");
+			await page.getByLabel("Substitute material").selectOption("Refused");
+			await button("Save assessment");
+			await receive("Saree", "Silk");
+			await tag("Silk").getByText("Check material").click();
+			await page.getByLabel("Detach saree piece").selectOption("Granted");
+			await button("Save assessment");
+			await receive("Sample garment", "Blouse");
+			await tag("Blouse").getByText("Record return").click();
+			await page.getByLabel("Condition at return").fill("Clean");
+			await button("Review return");
+			await button("Confirm return");
+			await expect(tag("Blouse")).toContainText("Returned");
+			await expect(tag("Silk")).toContainText("Return pending");
+			await receive("Sample garment", "Blouse");
+			await button("Add supply");
+			await page.getByLabel("Provided by").selectOption("Customer");
+			await button("Save supply");
+			await button("Add supply");
+			await page.getByLabel("Supply name").fill("Zip");
+			await page.getByLabel("Supply status").selectOption("Not needed");
+			await button("Save supply");
+			await tag("Silk").getByText("Add property photo").click();
+			await page.getByRole("checkbox").click();
+			await page.locator("input[type=file]").setInputFiles({
+				name: "sample.png",
+				mimeType: "image/png",
+				buffer: Buffer.from(
+					"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4z8AAAAMBAQCc479ZAAAAAElFTkSuQmCC",
+					"base64",
+				),
+			});
+			await button("Save photo");
+		}
+		await expect(tag("Bolt")).toContainText("Too narrow");
+		await expect(tag("Bolt")).toContainText("Needs 90 cm");
+		await expect(tag("Bolt")).toContainText(/Substitute material\s*Refused/);
+		await expect(tag("Silk")).toContainText(/Detach saree piece\s*Granted/);
+		const history = panel.locator("[data-property-history]");
+		if ((await history.getAttribute("open")) === null)
+			await history.locator("summary").click();
+		await expect(tag("Blouse")).toHaveCount(2);
+		await expect(tag("Blouse").last()).toContainText("Clean");
+		await expect(tag("Blouse").first()).toContainText("Return pending");
+		await expect(panel).toContainText("Customer · Still needed");
+		await expect(panel).toContainText(/Zip\s*Not needed/);
+		const img = tag("Silk").locator("img");
+		await tag("Silk")
+			.locator(".client-photos")
+			.scrollIntoViewIfNeeded({ timeout: 5000 });
+		await expect(img).toHaveCount(1);
+		await expect.poll(() => img.evaluate((el) => el.naturalWidth)).toBe(1);
+		await expect(panel.locator("img")).toHaveCount(1);
+		await expect(page.locator(".money-balance")).toHaveText("₹1,700 due");
+	}
+
 	async function compareCopy() {
 		await button("Preview customer copy");
 		const message = page.getByRole("region", { name: "Message to share" });
@@ -21,7 +105,7 @@ try {
 		await expect(message).toContainText("Received after refunds ₹450");
 		await expect(message).toContainText("Price reductions ₹50");
 		await expect(message).not.toContainText(
-			/Credit typo|Waiting for lining|https?:/,
+			/Credit typo|Blue edge|Bolt|Needs 90|Gold|Silk|Waiting for lining|https?:/,
 		);
 		const digest = createHash("sha256")
 			.update(await message.textContent())
@@ -95,6 +179,7 @@ try {
 		await button("Review entry");
 		await button("Correct by ₹50");
 		await expect(page.locator(".money-balance")).toHaveText("₹1,700 due");
+		await property(process.argv[2] === "source");
 		await compareCopy();
 		const cookies = await page.context().cookies();
 		if (!cookies.length) throw Error();
@@ -177,7 +262,9 @@ try {
 		await expect(page.locator(".quote-history")).toContainText("₹600");
 		await expect(page.getByText("Order · Agreed ₹2,200")).toBeVisible();
 		await expect(page.locator(".money-balance")).toHaveText("₹1,700 due");
+		await property(process.argv[2] === "source");
 		await compareCopy();
+		await page.locator(".pieces [data-piece='0']").click();
 		await page.locator(".money-history summary").click();
 		await expect(page.locator(".money-history li")).toHaveCount(4);
 		await expect(page.locator(".money-history li").first()).toContainText(
@@ -191,7 +278,10 @@ try {
 		await expect(
 			page.getByText("Placed on hold: Waiting for lining"),
 		).toBeVisible();
-		await expect(page.locator(".client-photos img")).toHaveCount(0);
+		await expect(page.locator(".property .client-photos")).toHaveCount(1);
+		await expect(
+			page.locator(".job-sheet > section:not(.property) .client-photos"),
+		).toHaveCount(0);
 		await page.locator(".quote-history summary").click();
 		await expect(page.locator(".quote-history")).toContainText("₹350");
 		await button("Orders");

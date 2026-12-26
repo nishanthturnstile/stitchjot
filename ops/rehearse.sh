@@ -215,10 +215,12 @@ test "$(sql -c "select to_regclass('payment') is null")" = t
 test "$(sql -c 'select count(*) from drizzle.__drizzle_migrations')" = 10
 test "$pieces_before" = "$(family_snapshot)"
 test "$prices_before" = "$(price_snapshot)"
+migrate_to 11 10
 job migrate
 job migrate
+check_migration_hash 1798278098130 0011_property
 check_migration_hash 1798264016273 0010_payments
-test "$(sql -c 'select version from foundation_version')" = 10
+test "$(sql -c 'select version from foundation_version')" = 11
 test "$(sql -c 'select count(*) from payment')" = 0
 test "$pieces_before" = "$(family_snapshot)"
 test "$prices_before" = "$(price_snapshot)"
@@ -286,6 +288,9 @@ refuse job backup
 sql -c 'create policy ops_read on receipt for select to stitch_backup,stitch_restore using(true); create policy fewer on receipt as restrictive for select to stitch_backup using(false)'
 refuse job backup
 sql -c 'drop policy fewer on receipt'
+sql -c 'drop policy ops_read on customer_property'
+refuse job backup
+job provision-ops checks-only
 sql -c 'drop policy ops_read on payment'
 refuse job backup
 job provision-ops checks-only
@@ -310,18 +315,18 @@ BEGIN;
 SELECT gen_random_uuid() AS new_id \gset
 INSERT INTO photo_consent(workspace,id,subject,actor,capture,revision)
  SELECT workspace,:'new_id',subject,actor,capture,revision FROM photo_consent
- WHERE (workspace,id) IN (SELECT workspace,id FROM attachment WHERE item IS NOT NULL);
+ WHERE (workspace,id) IN (SELECT workspace,id FROM attachment WHERE item IS NOT NULL AND article IS NULL);
 INSERT INTO attachment(workspace,id,subject,object,bytes,checksum,mime,width,height)
- SELECT workspace,:'new_id',subject,:'later',bytes,checksum,mime,width,height FROM attachment WHERE item IS NOT NULL;
+ SELECT workspace,:'new_id',subject,:'later',bytes,checksum,mime,width,height FROM attachment WHERE item IS NOT NULL AND article IS NULL;
 COMMIT;
 SQL
 touch .secrets/archives/resume
 wait "$copy"
-test "$(sql -c 'select count(*) from attachment')" = 3
+test "$(sql -c 'select count(*) from attachment')" = 4
 export RESTORE_SET=$(find "$PWD/.secrets/archives" -name 'studio-*' -type d)
 test -s "$RESTORE_SET/studio.age"
 test -s "$RESTORE_SET/manifest.age"
-test "$(find "$RESTORE_SET/objects" -type f | wc -l | tr -d ' ')" = 2
+test "$(find "$RESTORE_SET/objects" -type f | wc -l | tr -d ' ')" = 3
 test "$(sql -c 'select count(password) from account')" = 1
 sql -c "select json_build_object('actor',actor,'workspace',workspace,'email','owner@example.test','approval',gen_random_uuid(),'independentlyVerified',true) from owner where actor<>'second'" >.secrets/request
 node -e 'const r=JSON.parse(require("fs").readFileSync(".secrets/request"));r.workspace=crypto.randomUUID();console.log(JSON.stringify(r))' >.secrets/wrong
@@ -349,7 +354,7 @@ RESTORE_SET="$root/incomplete" refuse job restore
 cp -R "$RESTORE_SET" "$root/corrupt-photo"
 # Corrupt the first object in manifest order so this negative check can reuse
 # the still-empty target. A later failure may leave earlier objects in storage.
-first_object=$(printf '%s\n' "$key" "$legacy" | LC_ALL=C sort | head -n 1)
+first_object=$(basename "$(find "$RESTORE_SET/objects" -type f | LC_ALL=C sort | head -n 1)" .age)
 printf x >>"$root/corrupt-photo/objects/$first_object.age"
 (cd "$root/corrupt-photo"; shasum -a 256 studio.age counts.age manifest.age objects/*.age > SHA256SUMS)
 RESTORE_SET="$root/corrupt-photo" refuse job restore
@@ -361,7 +366,7 @@ RESTORE_SET="$root/damaged" refuse job restore
 RESTORE_SET="$root/damaged" refuse job restore
 test "$(sql -c 'select count(*) from owner')" = 0
 cp -R "$RESTORE_SET" "$root/mismatch"
-printf '0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0\n' | docker run --rm -i --entrypoint age "$source_project-backup" -r "$(cat "$root/$source_project/.secrets/ops/recipient")" > "$root/mismatch/counts.age"
+printf '0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0\n' | docker run --rm -i --entrypoint age "$source_project-backup" -r "$(cat "$root/$source_project/.secrets/ops/recipient")" > "$root/mismatch/counts.age"
 (cd "$root/mismatch"; shasum -a 256 studio.age counts.age manifest.age objects/*.age > SHA256SUMS)
 RESTORE_SET="$root/mismatch" refuse job restore
 test "$(sql -c 'select count(*) from owner')" = 0
@@ -410,7 +415,7 @@ const data=await download({object:process.env.OBJECT,bytes:Number(process.env.SI
 const m=await sharp(data).metadata();
 if(m.width!==1024||m.height!==2048||m.exif||m.xmp||m.iptc||m.orientation)throw Error("Restored metadata or geometry");
 console.log("Restored private WebP: checksum, dimensions and metadata passed")'
-test "$(sql -c 'select count(*) from receipt')" = 11
+test "$(sql -c 'select count(*) from receipt')" = 21
 test "$(sql -c 'select count(*) from account')" = 2
 test "$(sql -c 'select (select count(password) from account)+(select count(*) from session)+(select count(*) from recovery_code)+(select count(*) from verification)')" = 0
 test "$(sql <<'SQL'
@@ -419,7 +424,7 @@ SELECT set_config('app.workspace',workspace::text,true) IS NOT NULL AS scoped FR
 SET LOCAL ROLE stitch_app;
 SET LOCAL app.actor='second';
 SELECT count(*)=1 AND bool_and(NOT onboarded AND unit IS NULL)
- AND NOT EXISTS(SELECT FROM payment) AND NOT EXISTS(SELECT FROM order_money)
+ AND NOT EXISTS(SELECT FROM customer_property) AND NOT EXISTS(SELECT FROM item_supply) AND NOT EXISTS(SELECT FROM payment) AND NOT EXISTS(SELECT FROM order_money)
  AND NOT EXISTS(SELECT FROM usual_rate) AND NOT EXISTS(SELECT FROM price_line)
  AND NOT EXISTS(SELECT FROM price_quote) AND NOT EXISTS(SELECT FROM price_allocation)
  AND NOT EXISTS(SELECT FROM current_quote) AND NOT EXISTS(SELECT FROM current_share)

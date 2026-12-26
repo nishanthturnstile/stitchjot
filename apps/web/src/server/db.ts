@@ -1,4 +1,4 @@
-import { pricingAccess } from "./pricing-access.ts";
+import { pricingAccess, propertyAccess } from "./pricing-access.ts";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { connection, origin, secret } from "./config";
@@ -16,9 +16,10 @@ export const auth = identity(drizzle(pool), schema, origin(), secret("auth"));
 export async function ready() {
 	try {
 		const { rows } =
-			await pool.query(`select version from foundation_version where version=10 and
+			await pool.query(`select version from foundation_version where version=11 and
  (select count(*) from pg_class where oid in ('workspace'::regclass,'receipt'::regclass,'owner'::regclass,'recovery_code'::regclass,'person'::regclass,'attachment'::regclass,'photo_consent'::regclass,'upload_attempt'::regclass,'work_order'::regclass,'order_item'::regclass,'item_event'::regclass) and relrowsecurity and relforcerowsecurity)=11
  and not exists (select position,quantity,set_no from order_item limit 0)
+ and ${propertyAccess}
  and ${pricingAccess}
  and has_column_privilege('order_item','quantity','UPDATE')
  and has_column_privilege('order_item','set_no','UPDATE')

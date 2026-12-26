@@ -1,3 +1,9 @@
+import { PropertyEditor } from "./property/Editor";
+import {
+	PropertyContext,
+	propertyTrigger,
+	type Edit,
+} from "./property/Property";
 import { CustomerCopy } from "./slip/CustomerCopy";
 import { PaymentEditor } from "./payment/Editor";
 import { savedEntryText, type Action } from "./payment/Money";
@@ -39,7 +45,16 @@ type Attempt = {
 	index?: number | undefined;
 };
 type Task = {
-	action: "edit" | "review" | "photo" | "hold" | "price" | "payment" | "slip";
+	property?: Edit;
+	action:
+		| "property"
+		| "edit"
+		| "review"
+		| "photo"
+		| "hold"
+		| "price"
+		| "payment"
+		| "slip";
 	payment?: Action;
 	opening?: Promise<void>;
 	scope?: Scope;
@@ -50,6 +65,7 @@ type Task = {
 const key = "pending-order";
 const savedLabels: Record<string, string> = {
 	photo: "Photo saved",
+	property: "Property saved",
 	payment: "Money entry saved",
 	confirm: "Price confirmed",
 	estimate: "Estimate saved",
@@ -107,11 +123,15 @@ export function Orders({
 		version: number;
 		recovered: boolean;
 	}>();
-	// Keep an unresolved payment reference across reauthentication in this tab.
+	// Keep an unresolved payment or property reference across reauthentication in this tab.
 	// It contains opaque IDs only and is read by the originating workspace.
 	const paymentKey = "pending-payment:" + workspace;
+	const propertyKey = "pending-property:" + workspace;
 	const [pending, hold] = useState(
-		() => sessionStorage.getItem(paymentKey) ?? sessionStorage.getItem(key),
+		() =>
+			sessionStorage.getItem(paymentKey) ??
+			sessionStorage.getItem(propertyKey) ??
+			sessionStorage.getItem(key),
 	);
 	const paymentPending = pending?.startsWith("payment:");
 	const attempt = useRef<Attempt | null>(null);
@@ -121,6 +141,9 @@ export function Orders({
 	const origin = useRef<string | undefined>(undefined);
 	const listTop = useRef(0);
 	const router = useRouter();
+	const propertyResult = useRef<
+		{ attribute: "record" | "supply"; value: string } | undefined
+	>(undefined);
 	const copyOrigin = useRef<{
 		id: string;
 		top: number;
@@ -181,11 +204,20 @@ export function Orders({
 	const locked = busy || !!pending;
 	const active = task?.original.id === id ? task : undefined;
 	const editing = manage || create || !!active;
+	const article =
+		active?.property?.action === "photo" ? active.property.article : undefined;
+	const subject = article
+		? order?.owners.find((o) => o.id === article.owner)
+		: undefined;
 	const photoBlocked =
 		active?.action === "photo" &&
 		(order?.item !== focused?.item ||
 			order?.wearer !== focused?.wearer ||
 			order?.minor ||
+			(article &&
+				(!subject ||
+					subject.minor ||
+					!order?.articles.some((a) => a.id === article.id && !a.returned))) ||
 			order?.archived ||
 			query.error?.message === "missing");
 	useEffect(() => {
@@ -263,6 +295,29 @@ export function Orders({
 			feedback.current?.focus();
 			return;
 		}
+		if (
+			propertyResult.current &&
+			saved &&
+			!active &&
+			!locked &&
+			!query.isError
+		) {
+			const { attribute, value } = propertyResult.current;
+			return afterWorkspaceVisible(() => {
+				propertyResult.current = undefined;
+				const row = document.querySelector<HTMLElement>(
+					"[data-property-" + attribute + '="' + CSS.escape(value) + '"]',
+				);
+				const history = row?.closest<HTMLDetailsElement>(
+					"[data-property-history]",
+				);
+				if (history) history.open = true;
+				const target =
+					row ?? document.querySelector<HTMLElement>("[data-property-heading]");
+				target?.focus({ preventScroll: true });
+				target?.scrollIntoView({ block: "nearest" });
+			});
+		}
 		if (pending || feedbackMessage) {
 			window.scrollTo(0, 0);
 			feedback.current?.focus();
@@ -297,6 +352,8 @@ export function Orders({
 		feedbackMessage,
 		pending,
 		query.isError,
+		saved,
+		locked,
 	]);
 	function cancel() {
 		if (create) {
@@ -326,9 +383,17 @@ export function Orders({
 				document
 					.querySelector<HTMLDetailsElement>(".money-history")
 					?.setAttribute("open", "");
-			const target =
-				document.querySelector<HTMLElement>('[data-return="' + back + '"]') ??
-				(pay && document.querySelector<HTMLElement>('[data-return="payment"]'));
+			const target = active?.property
+				? (document.querySelector<HTMLElement>(
+						'[data-property-trigger="' +
+							CSS.escape(propertyTrigger(active.property)) +
+							'"]',
+					) ?? document.querySelector<HTMLElement>("[data-property-heading]"))
+				: (document.querySelector<HTMLElement>(
+						'[data-return="' + back + '"]',
+					) ??
+					(pay &&
+						document.querySelector<HTMLElement>('[data-return="payment"]')));
 			target?.focus();
 		});
 		if (id) void query.refetch();
@@ -371,7 +436,10 @@ export function Orders({
 		if (!command) return;
 		const photo = next?.photo ?? pending?.startsWith("photo:");
 		const payment = next ? next.write?.op === "payment" : paymentPending;
-		const pendingKey = payment ? paymentKey : key;
+		const property = next
+			? next.write?.op === "property"
+			: pending?.startsWith("property:");
+		const pendingKey = payment ? paymentKey : property ? propertyKey : key;
 		if (next) {
 			attempt.current = next;
 			const item =
@@ -388,7 +456,7 @@ export function Orders({
 								? order?.item
 								: undefined;
 			const token = [
-				photo ? "photo" : payment ? "payment" : "order",
+				photo ? "photo" : payment ? "payment" : property ? "property" : "order",
 				command,
 				id,
 				item,
@@ -434,11 +502,12 @@ export function Orders({
 			}
 			if (
 				!intent &&
-				payment &&
+				(payment || property) &&
 				r.status === "saved" &&
-				(r.op !== "payment" || r.id !== pending?.split(":")[2])
+				(r.op !== (payment ? "payment" : "property") ||
+					r.id !== pending?.split(":")[2])
 			)
-				throw Error("Unexpected payment acknowledgement");
+				throw Error("Unexpected order acknowledgement");
 			sessionStorage.removeItem(pendingKey);
 			hold(null);
 			attempt.current = null;
@@ -470,6 +539,8 @@ export function Orders({
 							: r.id;
 				// Keep the old form inert until the destination has actually loaded.
 				if (target && target !== id) await open(target);
+				if (property && !intent && target !== id)
+					choose(pending?.split(":")[3]);
 				if (r.op === "payment") {
 					if (r.id === id) await query.refetch();
 					ack(true);
@@ -481,8 +552,37 @@ export function Orders({
 					});
 					return;
 				}
+				let propertyRefreshFailed = false;
 				if (id && target === id && r.op !== "rate") {
 					const result = await query.refetch();
+					const change =
+						intent?.write?.op === "property" ? intent.write.change : undefined;
+					if (change || article) {
+						propertyRefreshFailed = result.isError;
+						if (!result.isError) {
+							const item = result.data?.items[intent?.index ?? selected];
+							const row =
+								change?.action === "receive"
+									? item?.articles.find((a) => a.receivedVersion === r.version)
+											?.id
+									: change && "article" in change
+										? change.article
+										: article?.id;
+							const supply =
+								change?.action === "supply"
+									? item?.supplies.find(
+											(s) =>
+												s.name.toLowerCase() ===
+												change.supply.name.toLowerCase(),
+										)?.name
+									: undefined;
+							propertyResult.current = row
+								? { attribute: "record", value: row }
+								: supply
+									? { attribute: "supply", value: supply }
+									: undefined;
+						}
+					}
 					if (intent?.index !== undefined && !result.isError)
 						choose(result.data?.items[intent.index]?.item);
 					else if (!intent && !result.isError) {
@@ -503,10 +603,21 @@ export function Orders({
 				}
 				ack(true);
 				setPriceSaved(r.op === "estimate" || r.op === "confirm");
+				const propertyLabel =
+					intent?.write?.op === "property"
+						? {
+								receive: "Receipt saved",
+								return: "Return recorded",
+								assess: "Material check saved",
+								supply: "Supply saved",
+							}[intent.write.change.action]
+						: undefined;
 				say(
-					!next
-						? "Save confirmed. Showing the latest record."
-						: (savedLabels[r.op] ?? "Saved") +
+					propertyRefreshFailed
+						? "Save confirmed. Refresh the order to see the updated property."
+						: !next
+							? "Save confirmed. Showing the latest record."
+							: (propertyLabel ?? savedLabels[r.op] ?? "Saved") +
 								" at " +
 								new Date().toLocaleTimeString("en-IN", {
 									timeZone: zone,
@@ -536,12 +647,15 @@ export function Orders({
 					(active?.action === "edit" ||
 						active?.action === "review" ||
 						active?.action === "price" ||
-						active?.action === "payment")
+						active?.action === "payment" ||
+						active?.action === "property")
 				)
 					compare(result.data);
 				if (active?.action === "photo") {
 					say(
-						"Details changed. Review the wearer and job, then confirm permission again.",
+						article
+							? "Details changed. Check the article and owner, then confirm photo permission again."
+							: "Details changed. Review the wearer and job, then confirm permission again.",
 					);
 					return;
 				}
@@ -555,15 +669,23 @@ export function Orders({
 			} else if (r.status === "blocked" && photo) {
 				dirty.current = false;
 				setTask(undefined);
-				say("Photo capture stopped. Check the wearer’s eligibility.");
+				say(
+					article
+						? "Photo unavailable for this receipt. Check the article and owner."
+						: "Photo capture stopped. Check the wearer’s eligibility.",
+				);
 				void query.refetch();
 			} else
 				say(
 					r.status === "invalid"
 						? photo
 							? "Choose a smaller single-frame JPEG, PNG or WebP."
-							: "Check the order details."
-						: "Action unavailable. Check the contact, wearer and order status.",
+							: property
+								? "Check the article tag and dates against the saved property."
+								: "Check the order details."
+						: property
+							? "Property action unavailable. Check the saved article, owner and item."
+							: "Action unavailable. Check the contact, wearer and order status.",
 				);
 		} catch (e) {
 			say(
@@ -679,14 +801,18 @@ export function Orders({
 			</div>
 			{editing ? (
 				<section
-					className="client-task"
+					className={
+						active?.property ? "client-task property-task" : "client-task"
+					}
 					onFocusCapture={(e) => revealField(e.target)}
 					onInputCapture={(e) => {
 						if (e.target instanceof HTMLElement) revealField(e.target);
 					}}
 					inert={locked}
 					onChangeCapture={
-						active?.action !== "hold" && active?.action !== "photo"
+						active?.action !== "property" &&
+						active?.action !== "hold" &&
+						active?.action !== "photo"
 							? undefined
 							: mark
 					}
@@ -771,33 +897,56 @@ export function Orders({
 								<Button onClick={cancel}>Use saved details</Button>
 							)}
 						</>
+					) : active?.action === "property" && focused && active.property ? (
+						<PropertyEditor
+							job={focused}
+							edit={active.property}
+							latest={savedJob}
+							{...{ save, cancel, locked, backStep }}
+						/>
 					) : active?.action === "photo" ? (
 						order &&
 						!photoBlocked && (
 							<div className="client-paper">
-								<h1 tabIndex={-1}>Reference photo for {order.name}</h1>
-								<p className="client-hint photo-context">
-									{active.original.items.length > 1 &&
-										"Item " + (active.index + 1) + " · "}
-									{caption(order)} ·{" "}
-									{order.booked ? "Delivery" : "Proposed delivery"}:{" "}
-									{formatDay(order.delivery)}
-								</p>
-								{active.original.items.length > 1 && (
+								<h1 tabIndex={-1}>
+									{article
+										? "Property photo · " + article.tag + " · " + subject?.name
+										: "Reference photo for " + order.name}
+								</h1>
+								{article ? (
+									<PropertyContext job={order} />
+								) : (
+									<p className="client-hint photo-context">
+										{active.original.items.length > 1 &&
+											"Item " + (active.index + 1) + " · "}
+										{caption(order)} ·{" "}
+										{order.booked ? "Delivery" : "Proposed delivery"}:{" "}
+										{formatDay(order.delivery)}
+									</p>
+								)}
+								{!article && active.original.items.length > 1 && (
 									<p className="client-hint">
 										Only this item will show the photo in Orders. It also
 										appears on {order.name}’s profile.
 									</p>
 								)}
 								<Photo
+									article={article?.tag}
 									person={{
-										name: order.name,
-										version: order.revision,
+										name: subject?.name ?? order.name,
+										version: subject?.version ?? order.revision,
 										contact:
-											order.contact === order.wearer ? null : order.contact,
+											order.contact === (subject?.id ?? order.wearer)
+												? null
+												: order.contact,
 									}}
 									contactName={order.family}
-									originalVersion={focused!.revision}
+									originalVersion={
+										article
+											? focused!.owners.find((o) => o.id === article.owner)!
+													.version
+											: focused!.revision
+									}
 									orderVersion={order.version}
 									checking={query.isFetching}
 									error={query.error}
@@ -811,10 +960,17 @@ export function Orders({
 											photo: true,
 											send: () =>
 												sendPhoto(
-													{ id: order.wearer, version: order.revision },
+													{
+														id: subject?.id ?? order.wearer,
+														version: subject?.version ?? order.revision,
+													},
 													file,
 													command,
-													{ item: order.item, version: order.version },
+													{
+														item: order.item,
+														version: order.version,
+														...(article ? { article: article.id } : {}),
+													},
 												),
 										});
 									}}
@@ -858,6 +1014,21 @@ export function Orders({
 					)}
 					{order && record ? (
 						<Detail
+							property={
+								query.isError
+									? undefined
+									: (property) => {
+											clear();
+											setTask({
+												action:
+													property.action === "photo" ? "photo" : "property",
+												property,
+												original: record,
+												index: selected,
+											});
+											if (property.action === "photo") void query.refetch();
+										}
+							}
 							key={order.item}
 							order={record}
 							selected={selected}
@@ -867,6 +1038,7 @@ export function Orders({
 							choose={(n) => {
 								choose(record.items[n]!.item);
 								say("");
+								propertyResult.current = undefined;
 								requestAnimationFrame(() => {
 									const heading =
 										document.querySelector<HTMLElement>(".job-identity h2");

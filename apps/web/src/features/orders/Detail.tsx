@@ -1,3 +1,4 @@
+import { Property, type Edit } from "./property/Property";
 import { Money, type Action } from "./payment/Money";
 import { PricePanel, splitMessage, type Scope } from "./quote/Breakdown";
 import { pricingLabel, partition, rupees } from "./quote/pricing";
@@ -232,6 +233,7 @@ function SplitQuantity({
 	);
 }
 export function Detail({
+	property,
 	pay,
 	order,
 	selected,
@@ -246,6 +248,7 @@ export function Detail({
 	order: Order;
 	selected: number;
 	paymentsUnavailable: boolean;
+	property?: ((edit: Edit) => void) | undefined;
 	pay: (action: Action) => void;
 	price: (scope: Scope) => void;
 	choose: (n: number) => void;
@@ -346,6 +349,25 @@ export function Detail({
 					mode="detail"
 					{...o}
 				/>
+				{o.booked && o.quantity === 1 && (
+					<Button
+						className="property-shortcut"
+						variant="outline"
+						onClick={() => {
+							const heading = document.querySelector<HTMLElement>(
+								"[data-property-heading]",
+							);
+							heading?.focus({ preventScroll: true });
+							heading?.scrollIntoView({ block: "start" });
+						}}
+					>
+						Customer property
+						{o.articles.some((a) => !a.returned) &&
+							" · " +
+								o.articles.filter((a) => !a.returned).length +
+								" awaiting return"}
+					</Button>
+				)}
 				{o.booked &&
 					(order.items.length === 1 ? (
 						money
@@ -457,6 +479,7 @@ export function Detail({
 				)}
 			</section>
 
+			<Property job={o} edit={property} />
 			{hasNotes(o) && (
 				<section>
 					<h2>

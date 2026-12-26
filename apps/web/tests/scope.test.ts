@@ -27,7 +27,7 @@ test("scoped transactions, lost reply, forged scope, rollback and concurrent sav
 					"select count(*)::int as n from drizzle.__drizzle_migrations",
 				)
 			).rows[0].n,
-		).toBe(11);
+		).toBe(12);
 		expect((await admin.query("select 1 from owner")).rowCount).toBe(0);
 		for (const id of [a, b]) {
 			await admin.query(
@@ -886,6 +886,19 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 			return r.order;
 		}
 		const first = await reopen();
+		expect(
+			await act({
+				op: "property",
+				command: uuid(),
+				id: familyId,
+				version: 1,
+				item: first.items[0]!.item,
+				change: {
+					action: "supply",
+					supply: { name: "Zip", provider: "", state: "Not needed" },
+				},
+			}),
+		).toMatchObject({ status: "blocked" });
 		const pair = first.items[0]!.item;
 		const pause = {
 			...hold,
@@ -1023,6 +1036,169 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 			).rejects.toMatchObject({ code: "23514", constraint });
 		}
 		expect(await act(split)).toEqual(results[0]);
+		const intake = {
+			op: "property",
+			id: familyId,
+			item: pair,
+			version: 5,
+			command: uuid(),
+			change: {
+				action: "receive",
+				owner: wearer,
+				ownerVersion: 1,
+				tag: "Green",
+				kind: "Sample garment",
+				received: "2026-01-02",
+				condition: "New",
+			},
+		};
+		expect(await act(intake, b)).toMatchObject({ status: "missing" });
+		expect(await act(intake, { ...a, session: b.session })).toMatchObject({
+			status: "denied",
+		});
+		expect(await act({ ...intake, item })).toMatchObject({ status: "blocked" });
+		expect(
+			await act({ ...intake, change: { ...intake.change, owner: other } }),
+		).toMatchObject({ status: "blocked" });
+		expect(
+			await act({
+				...intake,
+				change: { ...intake.change, received: "9999-01-01" },
+			}),
+		).toMatchObject({ status: "invalid" });
+		const resultsIntake = await Promise.all([act(intake), act(intake)]);
+		expect(resultsIntake[0]).toEqual(resultsIntake[1]);
+		expect(resultsIntake[0]).toMatchObject({ version: 6 });
+		const received = await reopen();
+		expect(received.items[0]!.articles).toHaveLength(1);
+		expect(received.items[3]!.articles).toEqual([]);
+		const article = received.items[0]!.articles[0]!.id;
+		const photoFor = { ...photo, order: { item: pair, article, version: 6 } };
+		expect(
+			await run(pool, a, false, (c) => eligible(c, photoFor)),
+		).toBeUndefined();
+		expect(
+			await run(pool, a, false, (c) =>
+				eligible(c, { ...photoFor, id: contact }),
+			),
+		).toMatchObject({ status: "blocked" });
+		expect(
+			await run(pool, a, false, (c) =>
+				eligible(c, {
+					...photoFor,
+					order: { ...photoFor.order, item: received.items[1]!.item },
+				}),
+			),
+		).toMatchObject({ status: "blocked" });
+		expect(
+			await run(pool, b, false, (c) => eligible(c, photoFor)),
+		).toMatchObject({
+			status: "blocked",
+		});
+		expect(received.items[0]!.articles[0]!.receivedVersion).toBe(6);
+		const image = await sharp({
+			create: { width: 8, height: 8, channels: 3, background: "navy" },
+		})
+			.jpeg()
+			.toBuffer();
+		const uploadFor = { ...photoFor, digest: digest(image) };
+		const savedPhoto = await attach(
+			pool,
+			a,
+			uploadFor,
+			image,
+			"image/jpeg",
+			async () => {},
+		);
+		if (savedPhoto.status !== "saved") throw Error("property photo save");
+		expect((await reopen()).items[0]!.articles[0]!.photos).toEqual([
+			savedPhoto.id,
+		]);
+		expect(
+			await run(pool, a, false, (c) => readable(c, savedPhoto.id)),
+		).toBeDefined();
+
+		// The blouse is for the contact, and the sample belongs to a different
+		// adult family member. A wearer flag must still apply to this photo.
+		const flagWearer = (minor: boolean) =>
+			run(pool, a, true, ({ tx, workspace }) =>
+				tx.query("update person set minor=$3 where workspace=$1 and id=$2", [
+					workspace,
+					contact,
+					minor,
+				]),
+			);
+		await flagWearer(true);
+		expect((await reopen()).items[0]!.articles[0]!.photos).toEqual([]);
+		expect(
+			await run(pool, a, false, (c) => readable(c, savedPhoto.id)),
+		).toBeUndefined();
+		const noPut = async () => {
+			throw Error("flagged photo reached storage");
+		};
+		for (const command of [uploadFor.command, uuid()]) {
+			expect(
+				await attach(
+					pool,
+					a,
+					{ ...uploadFor, command },
+					image,
+					"image/jpeg",
+					noPut,
+				),
+			).toMatchObject({ status: "blocked" });
+		}
+		await flagWearer(false);
+		const reassign = editable(received);
+		reassign.items[0]!.wearer = wearer;
+		expect(
+			await act({ ...modify, ...reassign, version: 6, command: uuid() }),
+		).toMatchObject({ status: "blocked" });
+		const giveBack = {
+			...intake,
+			command: uuid(),
+			version: 6,
+			change: {
+				action: "return",
+				article,
+				returned: "2026-01-03",
+				outcome: "Clean",
+			},
+		};
+		expect(
+			await act({ ...giveBack, item: received.items[1]!.item }),
+		).toMatchObject({ status: "blocked" });
+		expect(
+			await act({
+				...giveBack,
+				change: { ...giveBack.change, returned: "2026-01-01" },
+			}),
+		).toMatchObject({ status: "invalid" });
+		const returns = await Promise.all([
+			act(giveBack),
+			act({ ...giveBack, command: uuid() }),
+		]);
+		expect(returns.map((r) => r.status).sort()).toEqual(["conflict", "saved"]);
+		expect(await act(intake)).toEqual(resultsIntake[0]);
+		expect(
+			await act({ ...giveBack, command: uuid(), version: 7 }),
+		).toMatchObject({
+			status: "blocked",
+		});
+		expect((await reopen()).items[0]).toMatchObject({
+			articles: [{ returned: "2026-01-03", outcome: "Clean" }],
+			events: received.items[0]!.events,
+			hold: received.items[0]!.hold,
+		});
+		expect(
+			await run(
+				pool,
+				b,
+				false,
+				async (c) =>
+					(await c.tx.query("select * from customer_property")).rowCount,
+			),
+		).toBe(0);
 		const stopped = { ...draft, command: uuid() };
 		await act({ op: "check", abandon: true, command: stopped.command });
 		expect(await act(stopped)).toMatchObject({ status: "abandoned" });

@@ -72,7 +72,13 @@ export const photoSchema = z.strictObject({
 	id,
 	version: expected.positive(),
 	capture: z.literal(true),
-	order: z.strictObject({ item: id, version: expected.positive() }).optional(),
+	order: z
+		.strictObject({
+			article: id.optional(),
+			item: id,
+			version: expected.positive(),
+		})
+		.optional(),
 	digest: z.string().regex(/^[a-f0-9]{64}$/),
 });
 export type Photo = z.infer<typeof photoSchema>;

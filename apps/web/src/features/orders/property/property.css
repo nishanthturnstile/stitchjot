@@ -1,0 +1,156 @@
+.property,
+.property-task {
+	overflow-wrap: anywhere;
+}
+.property-header,
+.property-receipt-head,
+.property-supply {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 0.5rem 1rem;
+}
+.property-header > div,
+.property-receipt-head > div,
+.property-supply > p {
+	min-width: 0;
+}
+.property-columns,
+.property-custody,
+.property-supplies,
+.property-receipt {
+	display: grid;
+	min-width: 0;
+	gap: 0.75rem;
+	align-content: start;
+}
+.property-columns {
+	gap: 1.25rem;
+}
+.property h3,
+.property-form legend {
+	font-size: 1.125rem;
+	font-weight: 650;
+}
+.property h3 span {
+	color: var(--muted-foreground);
+	font-variant-numeric: tabular-nums;
+}
+.property-receipt,
+.property-supply {
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	padding: 0.75rem;
+	background: var(--card);
+}
+.property-receipt h4 {
+	font-size: 1.25rem;
+	font-weight: 650;
+	line-height: 1.25;
+}
+.property-owner {
+	display: block;
+	color: var(--muted-foreground);
+}
+.property-pending,
+.property-returned {
+	border-radius: var(--radius);
+	padding: 0.125rem 0.5rem;
+	background: var(--warning);
+	color: var(--warning-foreground);
+}
+.property-returned {
+	background: var(--muted);
+	color: var(--foreground);
+}
+.property-facts,
+.property-context dl {
+	display: grid;
+	gap: 0.375rem 1rem;
+}
+.property-facts dt,
+.property-context dt {
+	color: var(--muted-foreground);
+}
+.property-disclosure summary {
+	min-height: var(--target);
+	padding-block: 0.625rem;
+	cursor: pointer;
+	font-weight: 650;
+}
+.property-disclosure[open] > :not(summary) {
+	margin-block: 0.375rem;
+}
+.property-supplies {
+	padding-block-start: 0.75rem;
+	border-block-start: 1px solid var(--border);
+	justify-items: start;
+}
+.property-supply {
+	width: 100%;
+	align-items: center;
+}
+.property-context {
+	border-inline-start: 3px solid var(--border);
+	padding-inline-start: 0.75rem;
+}
+.property-context dl {
+	grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+	margin-block-start: 0.5rem;
+}
+.property-form fieldset {
+	display: grid;
+	gap: 0.75rem;
+}
+.property-form .property-disclosure > div {
+	display: grid;
+	gap: 1rem;
+}
+.orders .property-task .client-footer {
+	position: static;
+	padding-block-end: 0;
+}
+.orders
+	.property-task
+	.client-editor
+	:is(input, textarea, select, button):focus-visible {
+	scroll-margin-block: 1rem;
+}
+.orders :is(.property, .property-task) button {
+	height: auto;
+	min-height: var(--target);
+	min-width: var(--target);
+	max-width: 100%;
+	white-space: normal;
+	padding-block: 0.375rem;
+}
+.property-shortcut {
+	justify-self: start;
+}
+.property .property-supply-link {
+	padding-inline: 0;
+	text-decoration: underline;
+}
+@container clients (width >= 48rem) {
+	.property-columns {
+		grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+	}
+	.property-supplies {
+		border-block-start: 0;
+		border-inline-start: 1px solid var(--border);
+		padding-block-start: 0;
+		padding-inline-start: 1rem;
+	}
+}
+@container clients (width >= 29rem) {
+	.property-facts {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+@media (forced-colors: active) {
+	.property-pending,
+	.property-returned {
+		border: 1px solid CanvasText;
+	}
+}

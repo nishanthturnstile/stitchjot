@@ -1,6 +1,7 @@
 export * from "./auth-schema";
 import {
 	pgTable,
+	jsonb,
 	bigint,
 	date,
 	text,
@@ -174,6 +175,7 @@ export const attachment = pgTable(
 		...businessKey(),
 		subject: uuid().notNull(),
 		item: uuid(),
+		article: uuid(),
 		object: uuid().unique().notNull(),
 		bytes: integer().notNull(),
 		checksum: text().notNull(),
@@ -204,6 +206,20 @@ export const attachment = pgTable(
 			foreignColumns: [orderItem.workspace, orderItem.id],
 		}),
 		index().on(t.workspace, t.item),
+		check(
+			"photo_article_item",
+			sql`${t.article} is null or ${t.item} is not null`,
+		),
+		foreignKey({
+			name: "photo_article",
+			columns: [t.workspace, t.item, t.article, t.subject],
+			foreignColumns: [
+				property.workspace,
+				property.item,
+				property.id,
+				property.owner,
+			],
+		}),
 	],
 );
 export const uploadAttempt = pgTable(
@@ -302,6 +318,7 @@ export const orderItem = pgTable(
 			sql`${t.hold} is null or length(trim(${t.hold})) between 1 and 500`,
 		),
 		unique().on(t.workspace, t.orderId, t.id),
+		unique().on(t.workspace, t.id, t.contact, t.wearer),
 		uniqueIndex("item_position").on(t.workspace, t.orderId, t.position),
 		check(
 			"item_count",
@@ -540,6 +557,86 @@ export const payment = pgTable(
 			"payment_context",
 			sql`day between date '0001-01-01' and date '9999-12-31' and length(note)<=500 and
  ((kind='receipt' and original is null) or note ~ '[^[:space:]]')`,
+		),
+	],
+);
+
+const propertyLink = () => ({
+	workspace: uuid().notNull(),
+	item: uuid().notNull(),
+	contact: uuid().notNull(),
+	wearer: uuid().notNull(),
+});
+export const property = pgTable(
+	"customer_property",
+	{
+		...propertyLink(),
+		id: uuid().notNull(),
+		owner: uuid().notNull(),
+		kind: text().notNull(),
+		tag: text().notNull(),
+		received: date().notNull(),
+		condition: text().notNull(),
+		assessment: jsonb(),
+		returned: date(),
+		outcome: text(),
+		version: integer().notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.id] }),
+		unique().on(t.workspace, t.item, t.id, t.owner),
+		foreignKey({
+			name: "article_item",
+			columns: [t.workspace, t.item, t.contact, t.wearer],
+			foreignColumns: [
+				orderItem.workspace,
+				orderItem.id,
+				orderItem.contact,
+				orderItem.wearer,
+			],
+		}),
+		foreignKey({
+			name: "article_owner",
+			columns: [t.workspace, t.owner, t.contact],
+			foreignColumns: [person.workspace, person.id, person.family],
+		}),
+		index().on(t.workspace, t.returned),
+		uniqueIndex("active_tag")
+			.on(t.workspace, t.item, sql`lower(${t.tag})`)
+			.where(sql`${t.returned} is null`),
+		check(
+			"article_intake",
+			sql`${t.kind} in ('Cloth','Saree','Sample garment','Leftovers') and length(trim(${t.tag})) between 1 and 80 and length(trim(${t.condition})) between 1 and 300 and ${t.version}>0`,
+		),
+		check(
+			"article_return",
+			sql`(${t.returned} is null)=(${t.outcome} is null) and ${t.returned}>=${t.received} and length(trim(${t.outcome})) between 1 and 300`,
+		),
+	],
+);
+export const supply = pgTable(
+	"item_supply",
+	{
+		...propertyLink(),
+		name: text().notNull(),
+		provider: text().notNull(),
+		state: text().notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.item, t.name] }),
+		foreignKey({
+			name: "supply_item",
+			columns: [t.workspace, t.item, t.contact, t.wearer],
+			foreignColumns: [
+				orderItem.workspace,
+				orderItem.id,
+				orderItem.contact,
+				orderItem.wearer,
+			],
+		}),
+		check(
+			"supply_details",
+			sql`length(trim(${t.name})) between 1 and 80 and ${t.state} in ('Received','Still needed','Not needed') and ${t.provider} in ('Customer','Tailor','') and (${t.state}='Not needed')=(${t.provider}='')`,
 		),
 	],
 );

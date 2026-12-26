@@ -430,6 +430,22 @@ test("B06: flagged wearer can book but cannot capture a photo", async ({
 	).toBeVisible();
 	await expect(page.getByText("Photos are blocked for minors.")).toBeVisible();
 	await expect(page.getByRole("button", { name: "Add photo" })).toHaveCount(0);
+	await click(page, "Receive article");
+	await page.getByLabel("Article type").selectOption("Sample garment");
+	await page
+		.getByLabel("Article owner")
+		.selectOption({ label: "Meena (contact)" });
+	await page.getByLabel("Article tag").fill("Adult sample");
+	await page.getByLabel("Condition at receipt").fill("Clean");
+	await click(page, "Save receipt");
+	const row = page.getByRole("article", { name: "Adult sample" });
+	await expect(row.getByText("Owner · Meena")).toBeVisible();
+	await expect(
+		row.getByText("Property photos are blocked for minors."),
+	).toBeVisible();
+	await expect(
+		row.getByRole("button", { name: "Add property photo" }),
+	).toHaveCount(0);
 	await page.setViewportSize({ width: 320, height: 720 });
 	await page.addStyleTag({ content: "html{font-size:200%}" });
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
@@ -3524,4 +3540,280 @@ test("Back unwinds wearer selection, booking review and payment without losing i
 		page.getByRole("button", { name: "Record payment" }),
 	).toBeFocused();
 	await expect(page.getByText(/No payments recorded/)).toBeVisible();
+});
+
+test("T011 property survives lost acknowledgement, stale tab and failed photo", async ({
+	page,
+	context,
+}) => {
+	test.setTimeout(75000);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await family(page);
+	await link(page, "New order");
+	await dates(page, "Kurti");
+	await click(page, "Copy item");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await pieceButton(page, 2).click();
+	const panel = page.locator(".property");
+	const receive = page.getByRole("button", { name: "Receive article" });
+	await receive.focus();
+	await page.keyboard.press("Enter");
+	await click(page, "Save receipt");
+	await expect(page.getByLabel("Article type")).toBeFocused();
+	await page.getByLabel("Article type").selectOption("Leftovers");
+	await page
+		.getByLabel("Article owner")
+		.selectOption({ label: "Meena (contact)" });
+	await page.getByLabel("Article tag").fill("PrivateBundle");
+	await page.getByLabel("Condition at receipt").fill("Tied");
+	await layout(page);
+	const sent: string[] = [];
+	await page.route("**/_serverFn/**", async (r) => {
+		const data = r.request().postData();
+		if (!data?.includes("PrivateBundle")) return r.continue();
+		sent.push(data);
+		if (sent.length === 2) await r.fetch();
+		await r.abort();
+	});
+	await click(page, "Save receipt");
+	await expect(page.getByLabel("Article tag")).toHaveValue("PrivateBundle");
+	await click(page, "Check and retry");
+	await click(page, "Check and retry");
+	const receipt = panel.getByRole("article", { name: "PrivateBundle" });
+	await expect(receipt).toContainText("Owner · Meena");
+	await expect(receipt).toBeFocused();
+	expect(sent).toHaveLength(2);
+	expect(sent[0]).toEqual(sent[1]);
+	await page.unroute("**/_serverFn/**");
+	await expect(pieceButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+	await layout(page);
+	await click(page, "Add property photo");
+	await page.getByRole("checkbox").click();
+	await page.locator("input[type=file]").setInputFiles({
+		name: "invalid.png",
+		mimeType: "image/png",
+		buffer: Buffer.from("invalid"),
+	});
+	await click(page, "Save photo");
+	await expect(page.getByText(/Choose a smaller single-frame/)).toBeVisible();
+	page.once("dialog", (d) => d.accept());
+	await click(page, "Cancel");
+	await expect(panel).toContainText("Return pending");
+	const stale = await context.newPage();
+	await stale.goto(page.url());
+	await pieceButton(stale, 2).click();
+	await click(stale, "Record return");
+	await stale.getByLabel("Condition at return").fill("Local entry");
+	await click(stale, "Review return");
+	await click(page, "Put on hold");
+	await page.getByLabel("Reason for hold").fill("Waiting");
+	await click(page, "Confirm hold");
+	await click(page, "Record return");
+	await page.getByLabel("Condition at return").fill("Intact");
+	await click(page, "Review return");
+	await expect(
+		page.getByRole("button", { name: "Back to edit" }),
+	).toBeFocused();
+	await expect(page.locator(".property-task")).toContainText("Owner · Meena");
+	await expect(page.locator(".property-task")).toContainText("Item 2");
+	await page.keyboard.press("Escape");
+	await expect(page.getByLabel("Condition at return")).toBeFocused();
+	await expect(page.getByLabel("Condition at return")).toHaveValue("Intact");
+	await click(page, "Review return");
+	await page.goBack();
+	await expect(page.getByLabel("Condition at return")).toHaveValue("Intact");
+	await click(page, "Review return");
+	await click(page, "Confirm return");
+	await expect(receipt).toBeFocused();
+	await expect(receipt).toContainText("Intact");
+	await click(stale, "Confirm return");
+	await expect(stale.getByLabel("Condition at return")).toHaveValue(
+		"Local entry",
+	);
+	await expect(stale.locator(".property")).toContainText("Intact");
+	await expect(
+		stale.getByRole("button", { name: "Review return" }),
+	).toBeDisabled();
+	await page.reload();
+	await pieceButton(page, 1).click();
+	await expect(panel).not.toContainText("PrivateBundle");
+	await pieceButton(page, 2).click();
+	await expect(panel).toContainText("Intact");
+	await expect(page.getByText("Placed on hold: Waiting")).toBeVisible();
+});
+
+test("T011 rechecks a committed supply after signing back in", async ({
+	page,
+}) => {
+	const credentials = {
+		email: crypto.randomUUID() + "@example.test",
+		password: crypto.randomUUID(),
+	};
+	await simpleBooking(page, undefined, credentials);
+	await click(page, "Add supply");
+	await page.getByLabel("Supply name").fill("PrivateTrim");
+	await page.getByLabel("Provided by").selectOption("Tailor");
+	await page.getByLabel("Supply status").selectOption("Received");
+	let sends = 0;
+	await page.route("**/_serverFn/**", async (route) => {
+		if (!route.request().postData()?.includes("PrivateTrim"))
+			return route.continue();
+		sends++;
+		expect(await (await route.fetch()).text()).toContain('"saved"');
+		await route.abort();
+	});
+	await click(page, "Save supply");
+	await expect(page.getByText(/Save not confirmed/)).toBeVisible();
+	expect(
+		await page.evaluate(() => JSON.stringify(sessionStorage)),
+	).not.toContain("PrivateTrim");
+	await click(page, "Sign out");
+	await expect(page).toHaveURL(/\/sign-in$/);
+	await page.getByLabel("Email").fill(credentials.email);
+	await page.getByLabel("Password").fill(credentials.password);
+	await click(page, "Sign in");
+	await link(page, "Orders");
+	await click(page, "Check previous save");
+	await expect(page.locator(".property")).toContainText(
+		/PrivateTrim\s*Tailor · Received/,
+	);
+	expect(sends).toBe(1);
+});
+
+test("T011 property targets, focus and reflow at the counter", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 300 });
+	await family(page);
+	await click(page, "Edit wearer");
+	const wearer = "Priya Chandrasekaran Venkatasubramanian ".repeat(2).trim();
+	await page.getByLabel("Name (required)").fill(wearer);
+	await click(page, "Save wearer");
+	await link(page, "New order");
+	await dates(page, "Kurti");
+	await click(page, "Copy item");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await link(page, "Wearer profile");
+	await page.locator('a[href^="/orders?id="]').click();
+	await pieceButton(page, 2).click();
+	await page
+		.getByRole("button", { name: "Customer property", exact: true })
+		.click();
+	const heading = page.getByRole("heading", { name: "Customer property" });
+	await expect(heading).toBeFocused();
+	await page.keyboard.press("Tab");
+	const receive = page.getByRole("button", { name: "Receive article" });
+	await expect(receive).toBeFocused();
+	await page.keyboard.press("Enter");
+	await expect(
+		page.getByRole("heading", { name: "Receive article" }),
+	).toBeFocused();
+	await page.getByLabel("Article tag").fill("Unfinished");
+	page.once("dialog", (d) => d.dismiss());
+	await page.keyboard.press("Escape");
+	await expect(page.getByLabel("Article tag")).toHaveValue("Unfinished");
+	page.once("dialog", (d) => d.accept());
+	await page.keyboard.press("Escape");
+	await expect(receive).toBeFocused();
+	await expect(pieceButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+	await receive.click();
+	await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+	await page.keyboard.press("Tab");
+	const focus = await page.locator(":focus").evaluate((el) => ({
+		outline: getComputedStyle(el).outlineStyle,
+		width: getComputedStyle(el).outlineWidth,
+		duration: getComputedStyle(el).transitionDuration,
+	}));
+	expect(focus.outline).toBe("solid");
+	expect(parseFloat(focus.width)).toBeGreaterThanOrEqual(2);
+	expect(parseFloat(focus.duration)).toBeLessThan(0.001);
+	for (const width of [320, 390, 768, 1440]) {
+		await page.setViewportSize({ width, height: 240 });
+		const measured = await page.locator(".property-task").evaluate((task) => {
+			const targets = [...task.querySelectorAll("button, select, input")].map(
+				(el) => el.getBoundingClientRect(),
+			);
+			const footer = task.querySelector(".client-footer")!;
+			return {
+				viewport: innerWidth,
+				scroll: document.documentElement.scrollWidth,
+				target: Math.min(...targets.flatMap((r) => [r.height, r.width])),
+				gap: parseFloat(getComputedStyle(footer).gap),
+				position: getComputedStyle(footer).position,
+			};
+		});
+		expect(measured.scroll).toBe(measured.viewport);
+		expect(measured.target).toBeGreaterThanOrEqual(48);
+		expect(measured.gap).toBeGreaterThanOrEqual(8);
+		expect(measured.position).toBe("static");
+	}
+	await page.setViewportSize({ width: 320, height: 300 });
+	await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+	await expect
+		.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+		.toBe(320);
+	await page.getByLabel("Condition at receipt").focus();
+	await expect(page.getByLabel("Condition at receipt")).toBeInViewport();
+});
+
+test("T011 delayed intake acknowledgement focuses the returned original", async ({
+	page,
+	context,
+}) => {
+	await simpleBooking(page);
+	const second = await context.newPage();
+
+	async function fillReceipt(screen: Page, condition: string) {
+		await click(screen, "Receive article");
+		await screen.getByLabel("Article type").selectOption("Sample garment");
+		await screen
+			.getByLabel("Article owner")
+			.selectOption({ label: "Meena (contact)" });
+		await screen.getByLabel("Article tag").fill("Repeat sample");
+		await screen.getByLabel("Condition at receipt").fill(condition);
+	}
+
+	let markCommitted!: () => void;
+	const committed = new Promise<void>((resolve) => {
+		markCommitted = resolve;
+	});
+	let acknowledge!: () => void;
+	const release = new Promise<void>((resolve) => {
+		acknowledge = resolve;
+	});
+	await page.route("**/_serverFn/**", async (route) => {
+		if (!route.request().postData()?.includes("First receipt"))
+			return route.continue();
+		const response = await route.fetch();
+		expect(await response.text()).toContain('"saved"');
+		markCommitted();
+		await release;
+		await route.fulfill({ response });
+	});
+	try {
+		await fillReceipt(page, "First receipt");
+		await click(page, "Save receipt");
+		await committed;
+		await second.goto(page.url());
+		await click(second, "Record return");
+		await second.getByLabel("Condition at return").fill("Returned intact");
+		await click(second, "Review return");
+		await click(second, "Confirm return");
+		await expect(second.getByText(/Returned intact/)).toBeVisible();
+		await fillReceipt(second, "Second receipt");
+		await click(second, "Save receipt");
+		await expect(second.getByText(/Second receipt/)).toBeVisible();
+	} finally {
+		acknowledge();
+	}
+	const original = page
+		.locator("[data-property-history]")
+		.getByRole("article", { name: "Repeat sample" });
+	await expect(original).toBeFocused();
+	await expect(original).toContainText("First receipt");
+	await expect(original).toContainText("Returned intact");
+	await expect(page.getByText(/Second receipt/)).toBeVisible();
+	await expect(page.getByText(/Receipt saved/)).toBeVisible();
 });

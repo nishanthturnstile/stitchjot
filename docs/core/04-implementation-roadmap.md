@@ -53,7 +53,7 @@ Use the [family-order scenarios](./02-requirements.md#2-user-scenarios-and-accep
 
 ## 3. Cut preparation
 
-- [ ] **T011 · Receive and return customer property — REQ-008.** Tag cloth and samples, record condition, usable dimensions, direction, permissions and missing supplies. **Acceptance:** received but too-narrow cloth remains unsuitable; returning a sample does not return the saree.
+- [x] **T011 · Receive and return customer property — REQ-008.** Tag cloth and samples, record condition, usable dimensions, direction, permissions and missing supplies. **Acceptance:** received but too-narrow cloth remains unsuitable; returning a sample does not return the saree. [Software verification](../implementation-plans/T011-verification.md) · [Design review](../implementation-plans/T011-property-design.md).
 - [ ] **T012 · Capture a sitting — REQ-009.** Introduce the shared [measurement rules](../engineering/01-measurement-specification.md) through guided entry, corrections and dated history. **Acceptance:** 34½″ round-trips through centimetres. For 400, 409 and 401 mm length readings, resolve to 401 mm, not the mean of all three.
 - [ ] **T013 · Copy a well-fitting sample — REQ-010.** Tie finished measurements to the correct wearer and intake. **Acceptance:** 36″ plus a requested ½″ gives 36½″, never extra ease. A returned sample is unavailable for a new manual copy.
 - [ ] **T014 · Prepare a repeat item — REQ-011.** Compare sittings, select compatible readings and request only missing or stale additions. **Acceptance:** a changed hem calls for its new round; switching wearers clears the previous selection. An estimate is not permission to cut.

@@ -12,6 +12,20 @@ import {
 	type Photo,
 } from "./model";
 
+// The property owner and the wearer can differ. Filter both private reads
+// and saved upload acknowledgements against their current eligibility.
+export const visiblePhoto = `
+ from attachment a
+ join photo_consent c on (c.workspace,c.subject,c.id)=(a.workspace,a.subject,a.id)
+ join person p on (p.workspace,p.id)=(a.workspace,a.subject)
+ where a.workspace=$1 and a.id=$2 and a.active and c.capture and not p.minor
+ and (a.article is null or exists (
+  select from customer_property article
+  join person wearer on (wearer.workspace,wearer.id)=(article.workspace,article.wearer)
+  where (article.workspace,article.item,article.id)=(a.workspace,a.item,a.article)
+  and not wearer.minor
+ ))`;
+
 export type Identity = { actor: string; session: string };
 export type Context = { tx: PoolClient; workspace: string; actor: string };
 export function run<T>(
@@ -71,7 +85,7 @@ export async function receipt(
 	const op = row.operation.slice(7);
 	const visible =
 		op === "photo"
-			? "select 1 from attachment a join person p on p.workspace=a.workspace and p.id=a.subject where a.workspace=$1 and a.id=$2 and a.active and not p.minor"
+			? "select 1" + visiblePhoto
 			: "select 1 from person where workspace=$1 and id=$2";
 	if (!(await tx.query(visible, [workspace, row.resource])).rowCount)
 		return { status: "blocked" };
@@ -154,7 +168,7 @@ export async function clients(c: Context, q: RequestData): Promise<Result> {
 			? []
 			: (
 					await tx.query<{ id: string }>(
-						"select id from attachment where workspace=$1 and subject=$2 and active order by saved desc",
+						"select id from attachment where workspace=$1 and subject=$2 and article is null and active order by saved desc",
 						[workspace, q.id],
 					)
 				).rows.map((r) => r.id);

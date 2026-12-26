@@ -27,6 +27,7 @@ function booking(): Order {
 		family: "Meena Surname",
 		phone: "555 4321",
 		archived: false,
+		owners: [],
 		items: [
 			{
 				...fresh(wearer),
@@ -35,6 +36,10 @@ function booking(): Order {
 				revision: 1,
 				name: "Priya",
 				minor: false,
+				articles: [],
+				supplies: [
+					{ name: "private-lining", state: "Still needed", provider: "Tailor" },
+				],
 				job: "Other garment",
 				custom: "Lehenga",
 				delivery: "2027-01-01",
@@ -148,6 +153,16 @@ test("reject raw free text, injected links, readings, bidi and private fields", 
 		body: "private-body",
 		sample: "private-sample",
 		photoMetadata: "private-metadata",
+		articles: [
+			{
+				tag: "private-tag",
+				condition: "private-condition",
+				photos: ["private-photo"],
+			},
+		],
+		supplies: [
+			{ name: "private-trim", provider: "Customer", state: "Still needed" },
+		],
 	});
 	order.family = "Meena 5551234";
 	order.prices[0]!.quote.lines[1]!.description = "Piping · private";

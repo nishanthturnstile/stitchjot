@@ -124,6 +124,12 @@ export function Pieces({
 												Design · {i.design}
 											</small>
 										)}
+										{prices?.[n]?.articles.some((a) => !a.returned) && (
+											<small className="piece-attention">
+												{prices[n]!.articles.filter((a) => !a.returned).length}{" "}
+												awaiting return
+											</small>
+										)}
 										{check && (
 											<span className="piece-attention">Check details</span>
 										)}

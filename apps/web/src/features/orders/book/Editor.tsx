@@ -199,7 +199,15 @@ export function Editor({
 	// affect every row. A previously reported index may have been removed.
 	const [validation, report] = useState<Validation>();
 	const current = latest ?? original;
-	const guard = current ? priceGuard(current, items, contact) : "";
+	const guard = current?.items.some(
+		(i, n) =>
+			(i.articles.length || i.supplies.length) &&
+			(current.contact !== contact || items[n]?.wearer !== i.wearer),
+	)
+		? "Customer property or supplies are recorded. Keep the original contact and wearer. Add a new item for another wearer."
+		: current
+			? priceGuard(current, items, contact)
+			: "";
 	function parse(intent: Validation) {
 		return change.safeParse({
 			...intent,

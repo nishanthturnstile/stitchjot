@@ -4,6 +4,20 @@
 const settlementScope = (table: "payment" | "receipt") =>
 	`((workspace = (NULLIF(current_setting('app.workspace'::text, true), ''::text))::uuid) AND (actor = current_setting('app.actor'::text, true)) AND (EXISTS ( SELECT FROM owner WHERE (owner.workspace = ${table}.workspace))))`;
 
+// Property and pricing both depend on the same order write access.
+export const propertyAccess = `
+ (select count(*) from pg_class c where c.oid in ('customer_property'::regclass,'item_supply'::regclass)
+ and relrowsecurity and relforcerowsecurity
+ and exists(select from pg_policy where polrelid=c.oid and polname='scoped' and polcmd='*'
+   and polroles=array['stitch_app'::regrole::oid] and polqual is not null and polwithcheck is not null)
+ and has_table_privilege('stitch_app',c.oid,'SELECT') and has_table_privilege('stitch_app',c.oid,'INSERT')
+ and not has_table_privilege('stitch_app',c.oid,'DELETE,TRUNCATE'))=2
+ and has_column_privilege('stitch_app','attachment','article','INSERT')
+ and (select bool_and(has_column_privilege('stitch_app','customer_property',attname,'UPDATE')=(attname in ('assessment','returned','outcome')))
+ from pg_attribute where attrelid='customer_property'::regclass and attnum>0 and not attisdropped)
+ and (select bool_and(has_column_privilege('stitch_app','item_supply',attname,'UPDATE')=(attname in ('provider','state')))
+ from pg_attribute where attrelid='item_supply'::regclass and attnum>0 and not attisdropped)`;
+
 // Both the migration job and runtime probe check the runtime role.
 export const pricingAccess = `
  exists(select from pg_roles where rolname='stitch_app' and not rolsuper and not rolbypassrls)

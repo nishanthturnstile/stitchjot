@@ -1,3 +1,9 @@
+import {
+	propertyChange,
+	type Article,
+	type Supply,
+	type Owner,
+} from "./property/model";
 import { paymentInput, type Money, type Payment } from "./payment/ledger";
 import {
 	quoteSchema,
@@ -148,6 +154,7 @@ export const writeReply = z.discriminatedUnion("status", [
 		version: z.int().positive(),
 		op: z.enum([
 			...operations,
+			"property",
 			"payment",
 			"photo",
 			"estimate",
@@ -274,6 +281,11 @@ export const reason = text(500).pipe(
 export const filters = ["All", "Drafts", "Booked", "On hold"] as const;
 export const requestSchema = z.discriminatedUnion("op", [
 	z.strictObject({
+		op: z.literal("property"),
+		...existing,
+		change: propertyChange,
+	}),
+	z.strictObject({
 		op: z.literal("list"),
 		wearer: id.optional(),
 		term: text(100).optional(),
@@ -356,6 +368,8 @@ export type Item = Brief &
 		minor: boolean;
 		revision: number;
 		photos: string[];
+		articles: Article[];
+		supplies: Supply[];
 		events: {
 			action: (typeof operations)[number] | "add";
 			reason: string | null;
@@ -367,6 +381,7 @@ export type Item = Brief &
 export type Order = Header & {
 	version: number;
 	phone: string;
+	owners: Owner[];
 	prices: Snapshot[];
 	payments: Payment[];
 	today: string;
@@ -395,5 +410,10 @@ export type Result =
 	| { status: "unavailable"; requestId: string }
 	| {
 			status:
-				"denied" | "invalid" | "conflict" | "missing" | "blocked" | "abandoned";
+				| "denied"
+				| "invalid"
+				| "conflict"
+				| "missing"
+				| "blocked"
+				| "abandoned";
 	  };

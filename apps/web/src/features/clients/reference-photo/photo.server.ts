@@ -7,6 +7,7 @@ import {
 	receipt,
 	record,
 	fingerprint,
+	visiblePhoto,
 } from "../store.server";
 import type { Photo, Result } from "../model";
 import { digest, sanitise } from "../../../server/media/images";
@@ -30,8 +31,15 @@ export async function eligible(
 	if (q.order) {
 		const match = (
 			await c.tx.query(
-				"select o.version from order_item i join work_order o on (o.workspace,o.id)=(i.workspace,i.order_id) where i.workspace=$1 and i.id=$2 and i.wearer=$3",
-				[c.workspace, q.order.item, q.id],
+				`select o.version from order_item i
+ join work_order o on (o.workspace,o.id)=(i.workspace,i.order_id)
+ join person wearer on (wearer.workspace,wearer.id)=(i.workspace,i.wearer)
+ where i.workspace=$1 and i.id=$2 and not wearer.minor and
+ (($4::uuid is null and i.wearer=$3) or exists(
+  select from customer_property a where
+  (a.workspace,a.item,a.id,a.owner)=(i.workspace,i.id,$4,$3) and a.returned is null
+ ))`,
+				[c.workspace, q.order.item, q.id, q.order.article ?? null],
 			)
 		).rows[0];
 		if (!match) return { status: "blocked" };
@@ -42,10 +50,7 @@ export async function eligible(
 export async function readable({ tx, workspace }: Context, id: string) {
 	return (
 		await tx.query<Stored>(
-			`select a.object,a.bytes,a.checksum from attachment a
- join photo_consent c on (c.workspace,c.subject,c.id)=(a.workspace,a.subject,a.id)
- join person p on (p.workspace,p.id)=(a.workspace,a.subject)
- where a.workspace=$1 and a.id=$2 and a.active and c.capture and not p.minor`,
+			"select a.object,a.bytes,a.checksum" + visiblePhoto,
 			[workspace, id],
 		)
 	).rows[0];
@@ -170,7 +175,7 @@ export async function attach(
 				[workspace, id, q.id, actor, q.version],
 			);
 			await tx.query(
-				"insert into attachment(workspace,id,subject,object,bytes,checksum,mime,width,height,item) values($1,$2,$3,$4,$5,$6,'image/webp',$7,$8,$9)",
+				"insert into attachment(workspace,id,subject,object,bytes,checksum,mime,width,height,item,article) values($1,$2,$3,$4,$5,$6,'image/webp',$7,$8,$9,$10)",
 				[
 					workspace,
 					id,
@@ -181,6 +186,7 @@ export async function attach(
 					image.width,
 					image.height,
 					q.order?.item ?? null,
+					q.order?.article ?? null,
 				],
 			);
 			return record(c, q, id, 1);
