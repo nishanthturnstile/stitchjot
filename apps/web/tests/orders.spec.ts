@@ -533,6 +533,19 @@ test("B10: sticky controls never hide focused fields, Escape and return preserve
 	await family(page);
 	await link(page, "New order");
 	await dates(page, "Kurti");
+	const delivery = await page.locator("#job-delivery").boundingBox();
+	const trial = await page.locator("#job-trial").boundingBox();
+	expect(trial!.y).toBeGreaterThan(delivery!.y + delivery!.height);
+	for (const date of ["delivery", "trial", "booking"]) {
+		const field = page.locator("#job-" + date);
+		expect(
+			await field.evaluate((input) => {
+				const box = input.getBoundingClientRect();
+				const parent = input.parentElement!.getBoundingClientRect();
+				return box.left >= parent.left && box.right <= parent.right + 1;
+			}),
+		).toBe(true);
+	}
 	await optional(page);
 	const footer = page.locator(".job-actions");
 	await expect(footer).toHaveCSS("position", "sticky");
@@ -3231,6 +3244,13 @@ test("S02: interrupted preparation, offline, page restoration and reopening", as
 	await expect(page.locator(".slip-text")).toHaveCount(0);
 	await click(page, "Preview customer copy");
 	await expect(page.locator(".slip-text")).toBeVisible();
+	// Phones hide the navigation while the private preview is open.
+	if ((page.viewportSize()?.width ?? 0) < 704) {
+		await expect(page.getByRole("navigation")).toBeHidden();
+		await page.goBack();
+		await expect(page.locator("[data-return=slip]")).toBeFocused();
+		await expect(page.locator(".slip-text")).toHaveCount(0);
+	}
 	await link(page, "Clients");
 	await page.goBack();
 	await expect(page.locator("[data-return=slip]")).toBeVisible();
@@ -3470,4 +3490,38 @@ test("S06: reissue after an addition and preserve held work on an archived booki
 		/PRIVATE|archive|sample size|delivered/i,
 	);
 	expect(facts(page)).toEqual(before);
+});
+
+test("Back unwinds wearer selection, booking review and payment without losing input", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await family(page);
+	await link(page, "New order");
+	await dates(page, "Kurti");
+	await click(page, "Change contact");
+	await page.goBack();
+	await expect(
+		page.getByRole("button", { name: "Change contact" }),
+	).toBeFocused();
+	await click(page, "Review booking");
+	await expect(
+		page.getByRole("button", { name: "Back to edit" }),
+	).toBeVisible();
+	await page.goBack();
+	await expect(page.getByLabel("Delivery date")).toHaveValue("2027-01-03");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await click(page, "Record payment");
+	await page.locator("#pay-amount").fill("500");
+	await click(page, "Cash");
+	await click(page, "Review entry");
+	await page.goBack();
+	await expect(page.locator("#pay-amount")).toHaveValue("500");
+	page.once("dialog", (dialog) => dialog.accept());
+	await page.goBack();
+	await expect(
+		page.getByRole("button", { name: "Record payment" }),
+	).toBeFocused();
+	await expect(page.getByText(/No payments recorded/)).toBeVisible();
 });

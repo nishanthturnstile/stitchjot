@@ -1,6 +1,13 @@
+import { focusWhenVisible } from "@/ui/viewport";
 import { Check } from "lucide-react";
 import { useForm, useStore } from "@tanstack/react-form";
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+	useLayoutEffect,
+	useRef,
+	useState,
+	useImperativeHandle,
+	type Ref,
+} from "react";
 import { Button } from "@/ui/button";
 import { Field, FieldLabel, FieldError } from "@/ui/field";
 import { Input } from "@/ui/input";
@@ -30,6 +37,7 @@ const confirmations = {
 	credit: "Give credit of",
 };
 export function PaymentEditor({
+	backStep,
 	order,
 	action,
 	mark,
@@ -40,6 +48,7 @@ export function PaymentEditor({
 	refreshing,
 	refresh,
 }: {
+	backStep: Ref<() => boolean>;
 	order: Order;
 	action: Action;
 	mark: () => void;
@@ -89,7 +98,7 @@ export function PaymentEditor({
 		}
 	}, [issues]);
 	useLayoutEffect(() => {
-		heading.current?.focus();
+		return focusWhenVisible(() => heading.current?.focus());
 	}, [review, base]);
 	function change(field: "method" | "amount" | "note" | "day", value: string) {
 		mark();
@@ -145,16 +154,13 @@ export function PaymentEditor({
 				(kind === "refund" ? -1n : 1n) * (paise(v.amount) ?? 0n) &&
 			remaining(p, base.payments) > 0n,
 	);
+	useImperativeHandle(backStep, () => () => {
+		if (!review) return false;
+		setReview(false);
+		return true;
+	});
 	return (
-		<div
-			className="client-paper quote-editor money-editor"
-			onKeyDown={(e) => {
-				if (e.key === "Escape" && review) {
-					e.preventDefault();
-					setReview(false);
-				}
-			}}
-		>
+		<div className="client-paper quote-editor money-editor">
 			<h1 ref={heading} tabIndex={-1}>
 				{review ? "Review entry" : source ? "Correct entry" : actions[kind]}
 			</h1>

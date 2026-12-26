@@ -1,5 +1,12 @@
+import { focusWhenVisible } from "@/ui/viewport";
 import { useForm, useStore } from "@tanstack/react-form";
-import { useRef, useState, useLayoutEffect } from "react";
+import {
+	useRef,
+	useState,
+	useLayoutEffect,
+	useImperativeHandle,
+	type Ref,
+} from "react";
 import { Plus, ChevronDown, LockKeyhole, Pencil } from "lucide-react";
 import { Button } from "@/ui/button";
 import { Alert, AlertTitle } from "@/ui/alert";
@@ -48,6 +55,7 @@ function QuotedWork({
 }
 
 export function QuoteEditor({
+	backStep,
 	order,
 	selected,
 	scope,
@@ -57,6 +65,7 @@ export function QuoteEditor({
 	latest,
 	zone,
 }: {
+	backStep: Ref<() => boolean>;
 	order: Order;
 	selected: number;
 	scope: Scope;
@@ -114,7 +123,7 @@ export function QuoteEditor({
 	}
 	useLayoutEffect(() => {
 		window.scrollTo(0, 0);
-		heading.current?.focus();
+		return focusWhenVisible(() => heading.current?.focus());
 	}, [review]);
 	// Focus as the new fields mount. A deferred frame can steal the next
 	// keystroke from a field the tailor has already started editing.
@@ -233,21 +242,16 @@ export function QuoteEditor({
 			change={(s) => patch({ [key]: s })}
 		/>
 	);
+	useImperativeHandle(backStep, () => () => {
+		if (review) setReview(false);
+		else if (adding) {
+			add(false);
+			focusField("lines");
+		} else return false;
+		return true;
+	});
 	return (
-		<div
-			className="client-paper quote-editor"
-			onKeyDown={(e) => {
-				if (e.defaultPrevented || e.key !== "Escape") return;
-				if (review) {
-					e.preventDefault();
-					setReview(false);
-				} else if (adding) {
-					e.preventDefault();
-					add(false);
-					focusField("lines");
-				}
-			}}
-		>
+		<div className="client-paper quote-editor">
 			<div className="client-bar">
 				<h1 ref={heading} tabIndex={-1}>
 					{review ? "Review agreement" : action}

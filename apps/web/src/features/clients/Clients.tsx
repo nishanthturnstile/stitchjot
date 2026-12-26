@@ -1,4 +1,4 @@
-import { afterWorkspaceVisible } from "@/ui/viewport";
+import { afterWorkspaceVisible, focusWhenVisible } from "@/ui/viewport";
 import { useEffect, useRef, useState } from "react";
 import { useBlocker, useRouteContext } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -62,8 +62,13 @@ export function Clients({
 		};
 	}, [cache, workspace]);
 	useBlocker({
-		shouldBlockFn: () => {
+		shouldBlockFn: ({ action }) => {
 			if (working.current) return true;
+			// Client tasks share the directory or profile URL.
+			if (action === "BACK" && task && !pending) {
+				cancel();
+				return true;
+			}
 			if (dirty.current && !confirm("Discard unsaved changes?")) return true;
 			if (task) {
 				dirty.current = false;
@@ -111,9 +116,10 @@ export function Clients({
 	useEffect(() => {
 		if (pending || (task && message)) return;
 		if (task || id) {
-			window.scrollTo(0, 0);
-			title.current?.focus({ preventScroll: true });
-			return;
+			return focusWhenVisible(() => {
+				window.scrollTo(0, 0);
+				title.current?.focus({ preventScroll: true });
+			});
 		}
 		const previous = origin.current;
 		return afterWorkspaceVisible(() => {

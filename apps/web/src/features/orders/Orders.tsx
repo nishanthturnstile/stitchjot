@@ -116,6 +116,7 @@ export function Orders({
 	const paymentPending = pending?.startsWith("payment:");
 	const attempt = useRef<Attempt | null>(null);
 	const dirty = useRef(false);
+	const backStep = useRef<(() => boolean) | null>(null);
 	const working = useRef(false);
 	const origin = useRef<string | undefined>(undefined);
 	const listTop = useRef(0);
@@ -214,8 +215,16 @@ export function Orders({
 		say("");
 	}
 	useBlocker({
-		shouldBlockFn: () => {
+		shouldBlockFn: ({ action }) => {
 			if (working.current) return true;
+			// Local steps share a URL. The customer copy has its own history entry.
+			if (action === "BACK" && !pending && active?.action !== "slip") {
+				if (backStep.current?.()) return true;
+				if (manage || active) {
+					cancel();
+					return true;
+				}
+			}
 			if (dirty.current && !confirm("Discard unsaved changes?")) return true;
 			clear();
 			attempt.current = null;
@@ -269,10 +278,12 @@ export function Orders({
 			// Restore after the router finishes its own history scroll. A save may
 			// have moved this job to the first row, so keep the target visible too.
 			return afterWorkspaceVisible(() => {
+				origin.current = undefined;
+				// The tailor may already be typing a new search on this frame.
+				if (document.querySelector(".order-list input:focus")) return;
 				window.scrollTo(0, listTop.current);
 				row.focus({ preventScroll: true });
 				row.scrollIntoView({ block: "nearest" });
-				origin.current = undefined;
 			});
 		}
 		document.querySelector<HTMLElement>(".orders > :not([hidden]) h1")?.focus();
@@ -310,7 +321,7 @@ export function Orders({
 					? "set"
 					: (active?.addition ?? active?.action);
 		clear();
-		requestAnimationFrame(() => {
+		afterWorkspaceVisible(() => {
 			if (pay?.source)
 				document
 					.querySelector<HTMLDetailsElement>(".money-history")
@@ -369,7 +380,7 @@ export function Orders({
 					: next.write && "items" in next.write && next.index !== undefined
 						? next.write.items[next.index]?.item
 						: next.write &&
-							  ("quote" in next.write ||
+								("quote" in next.write ||
 									next.write.op === "discard" ||
 									next.write.op === "payment")
 							? focused?.item
@@ -680,11 +691,14 @@ export function Orders({
 							: mark
 					}
 					onKeyDown={(e) => {
-						if (e.key === "Escape" && !locked && !e.defaultPrevented) cancel();
+						if (e.key !== "Escape" || locked || e.defaultPrevented) return;
+						e.preventDefault();
+						if (!backStep.current?.()) cancel();
 					}}
 				>
 					{manage ? (
 						<Rates
+							backStep={backStep}
 							key={rateKey}
 							resetDirty={() => {
 								dirty.current = false;
@@ -706,6 +720,7 @@ export function Orders({
 						/>
 					) : active?.action === "payment" ? (
 						<PaymentEditor
+							backStep={backStep}
 							order={active.original}
 							action={active.payment!}
 							latest={record}
@@ -716,6 +731,7 @@ export function Orders({
 						/>
 					) : active?.action === "price" ? (
 						<QuoteEditor
+							backStep={backStep}
 							order={active.original}
 							selected={active.index}
 							scope={active.scope!}
@@ -807,6 +823,7 @@ export function Orders({
 						)
 					) : (
 						<Editor
+							backStep={backStep}
 							key={id ?? wearer ?? "new"}
 							original={active?.original}
 							startIndex={active?.index ?? 0}

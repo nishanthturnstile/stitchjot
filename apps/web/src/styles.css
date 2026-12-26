@@ -355,6 +355,8 @@
 		display: none;
 	}
 	.machine {
+		/* Isolate the SVG so Android Chrome doesn't repaint it over nearby controls. */
+		transform: translateZ(0);
 		width: 100%;
 		max-width: 24rem;
 		color: #192c68;
@@ -1793,10 +1795,18 @@
 		border-color: var(--destructive);
 	}
 	.orders input[type="date"] {
+		box-sizing: border-box;
+		min-height: var(--target);
 		min-width: 0;
 		max-width: 100%;
 		display: block;
 		text-align: left;
+	}
+	@supports (-webkit-touch-callout: none) {
+		.orders input[type="date"] {
+			-webkit-appearance: none;
+			appearance: none;
+		}
 	}
 	.orders :is(input, textarea, select, button) {
 		scroll-margin-block: 1rem 7rem;
@@ -1930,9 +1940,14 @@
 			padding-inline: 0.375rem;
 		}
 	}
-	@container clients (width < 22rem) {
+	/* Keep the native iOS date control inside its column. */
+	@container clients (width < 28rem) {
 		.job-dates,
-		.job-booking [data-slot="field"],
+		.job-booking [data-slot="field"] {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+	@container clients (width < 22rem) {
 		.job-calendar {
 			grid-template-columns: minmax(0, 1fr);
 		}

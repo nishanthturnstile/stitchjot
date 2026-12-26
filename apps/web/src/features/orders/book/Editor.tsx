@@ -1,8 +1,15 @@
+import { focusWhenVisible } from "@/ui/viewport";
 import { priceGuard } from "../quote/pricing";
 import { Quantity, GarmentSet } from "./Quantity";
 import { hasNotes } from "../Notes";
 import { Pieces } from "../Pieces";
-import { useEffect, useRef, useState } from "react";
+import {
+	useEffect,
+	useRef,
+	useState,
+	useImperativeHandle,
+	type Ref,
+} from "react";
 import { useForm, useStore } from "@tanstack/react-form";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -62,6 +69,7 @@ const fieldNames: Record<string, string> = {
 	setNo: "Set",
 };
 export function Editor({
+	backStep,
 	original,
 	startIndex,
 	addition,
@@ -75,6 +83,7 @@ export function Editor({
 	save,
 	locked,
 }: {
+	backStep: Ref<() => boolean>;
 	original: Order | undefined;
 	startIndex: number;
 	addition: "add" | "copy" | undefined;
@@ -313,15 +322,17 @@ export function Editor({
 		setCompared(latest.version);
 	}, [latest, original, form]);
 	useEffect(() => {
-		window.scrollTo(0, 0);
-		if (picking)
-			document
-				.querySelector<HTMLInputElement>(".client-task [role=combobox]")
-				?.focus();
-		else if (returning.current) {
-			returning.current = false;
-			document.getElementById("job-contact")?.focus();
-		} else heading.current?.focus({ preventScroll: true });
+		const returnToContact = returning.current;
+		returning.current = false;
+		return focusWhenVisible(() => {
+			window.scrollTo(0, 0);
+			if (picking)
+				document
+					.querySelector<HTMLInputElement>(".client-task [role=combobox]")
+					?.focus();
+			else if (returnToContact) document.getElementById("job-contact")?.focus();
+			else heading.current?.focus({ preventScroll: true });
+		});
 	}, [picking, review]);
 	function validate(op: Validation["op"], confirm = false) {
 		if (guard) {
@@ -444,17 +455,18 @@ export function Editor({
 		returning.current = true;
 		pick(false);
 	}
+	useImperativeHandle(backStep, () => () => {
+		if (picking) closePicker();
+		else if (switching && !review) {
+			switchList(false);
+			document.querySelector<HTMLElement>(".edit-identity button")?.focus();
+		} else if (review && !startReview) setReview(false);
+		else return false;
+		return true;
+	});
 	if (picking)
 		return (
-			<div
-				className="order-list job-picker"
-				onKeyDown={(e) => {
-					if (e.key === "Escape") {
-						e.preventDefault();
-						closePicker();
-					}
-				}}
-			>
+			<div className="order-list job-picker">
 				<Button variant="ghost" onClick={closePicker}>
 					<ArrowLeft aria-hidden />
 					Back to order
@@ -501,23 +513,7 @@ export function Editor({
 						? "Back to order"
 						: "Orders"}
 			</Button>
-			<div
-				className="client-paper job-form"
-				onKeyDown={(e) => {
-					if (e.key === "Escape" && switching) {
-						e.preventDefault();
-						switchList(false);
-						document
-							.querySelector<HTMLElement>(".edit-identity button")
-							?.focus();
-						return;
-					}
-					if (e.key === "Escape" && review && !startReview) {
-						e.preventDefault();
-						setReview(false);
-					}
-				}}
-			>
+			<div className="client-paper job-form">
 				<h1 tabIndex={-1} ref={heading}>
 					{review
 						? adding

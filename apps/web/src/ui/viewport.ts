@@ -75,6 +75,15 @@ export function useKeyboardClearance() {
 	}, []);
 }
 
+// A history traversal can mask the form immediately after React moves focus.
+// Preserve synchronous keyboard focus and only restore it if it was lost.
+export function focusWhenVisible(focus: () => void) {
+	focus();
+	return afterWorkspaceVisible(() => {
+		if (document.activeElement === document.body) focus();
+	});
+}
+
 // Back/Forward can remount a list before the session check reveals it.
 // Consume the return target only once the browser can actually focus it.
 export function afterWorkspaceVisible(restore: () => void) {

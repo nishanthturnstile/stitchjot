@@ -1,5 +1,6 @@
+import { afterWorkspaceVisible } from "@/ui/viewport";
 import { ArrowLeft, Pencil, Plus } from "lucide-react";
-import { useState } from "react";
+import { useState, useImperativeHandle, type Ref } from "react";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
 import { Field, FieldLabel, FieldError, FieldGroup } from "@/ui/field";
@@ -141,11 +142,13 @@ export function RateList({
 	);
 }
 export function Rates({
+	backStep,
 	save,
 	cancel,
 	mark,
 	resetDirty,
 }: {
+	backStep: Ref<() => boolean>;
 	save: (q: Write) => void;
 	cancel: () => void;
 	mark: () => void;
@@ -155,7 +158,7 @@ export function Rates({
 	const [editing, edit] = useState<Rate | null>();
 	const list = editing === undefined && !!rates.data?.length;
 	const focusTitle = () =>
-		requestAnimationFrame(() => document.getElementById("rate-title")?.focus());
+		afterWorkspaceVisible(() => document.getElementById("rate-title")?.focus());
 	const [checked, check] = useState(false);
 
 	const form = useForm({
@@ -218,16 +221,12 @@ export function Rates({
 		});
 		focusTitle();
 	}
+	useImperativeHandle(backStep, () => () => {
+		back();
+		return true;
+	});
 	return (
-		<div
-			className="client-paper quote-rates"
-			onKeyDown={(e) => {
-				if (e.key === "Escape") {
-					e.preventDefault();
-					back();
-				}
-			}}
-		>
+		<div className="client-paper quote-rates">
 			<div className="client-bar">
 				<h1 id="rate-title" tabIndex={-1}>
 					{list || !rates.data?.length

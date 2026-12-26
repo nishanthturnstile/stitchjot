@@ -669,3 +669,26 @@ test("C30: long names and large text fit the directory, profile and actions", as
 	await expect(page.getByRole("option")).toBeVisible();
 	await fits();
 });
+
+test("Back closes a client task before leaving the directory or profile", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await register(page);
+	await click(page, "New client");
+	await page.goBack();
+	await expect(page.getByRole("button", { name: "New client" })).toBeFocused();
+	await family(page);
+	await click(page, "Edit wearer");
+	const name = page.getByLabel("Name (required)");
+	await name.fill("Unfinished");
+	page.once("dialog", (dialog) => dialog.dismiss());
+	await page.goBack();
+	await expect(name).toBeVisible();
+	await expect(name).toHaveValue("Unfinished");
+	page.once("dialog", (dialog) => dialog.accept());
+	await page.goBack();
+	await expect(page.getByRole("heading", { name: "For Priya" })).toBeFocused();
+	await page.goBack();
+	await expect(page.getByRole("heading", { name: "For Meena" })).toBeVisible();
+});
