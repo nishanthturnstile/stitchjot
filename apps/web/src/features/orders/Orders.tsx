@@ -1,3 +1,6 @@
+import { QuoteEditor } from "./quote/Editor";
+import { Rates } from "./quote/Rates";
+import type { Scope } from "./quote/Breakdown";
 import { afterWorkspaceVisible } from "@/ui/viewport";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -33,7 +36,8 @@ type Attempt = {
 	index?: number | undefined;
 };
 type Task = {
-	action: "edit" | "review" | "photo" | "hold";
+	action: "edit" | "review" | "photo" | "hold" | "price";
+	scope?: Scope;
 	original: Order;
 	addition?: "add" | "copy" | undefined;
 	index: number;
@@ -76,6 +80,9 @@ export function Orders({
 }) {
 	const { workspace, zone } = useWorkspace()!;
 	const cache = useQueryClient();
+	const [priceSaved, setPriceSaved] = useState(false);
+	const [rateKey, savedRate] = useState("");
+	const [manage, manageRates] = useState(false);
 	const [task, setTask] = useState<Task>();
 	const [latest, compare] = useState<Order>();
 	const [busy, wait] = useState(false);
@@ -130,7 +137,7 @@ export function Orders({
 	}, [id, profileItem]);
 	const locked = busy || !!pending;
 	const active = task?.original.id === id ? task : undefined;
-	const editing = create || !!active;
+	const editing = manage || create || !!active;
 	const photoBlocked =
 		active?.action === "photo" &&
 		(order?.item !== focused?.item ||
@@ -155,6 +162,8 @@ export function Orders({
 		return () => channel.close();
 	}, [cache, workspace]);
 	function clear() {
+		manageRates(false);
+		setPriceSaved(false);
 		dirty.current = false;
 		compare(undefined);
 		setTask(undefined);
@@ -199,21 +208,35 @@ export function Orders({
 			});
 		}
 		document.querySelector<HTMLElement>(".orders > :not([hidden]) h1")?.focus();
-	}, [id, create, active, order?.id, busy, message, pending, query.isError]);
+	}, [
+		id,
+		create,
+		active,
+		manage,
+		order?.id,
+		busy,
+		message,
+		pending,
+		query.isError,
+	]);
 	function cancel() {
 		if (create) {
 			void open();
 			return;
 		}
 		if (dirty.current && !confirm("Discard unsaved changes?")) return;
-		const back = active?.addition ?? active?.action;
+		const back = manage
+			? "rates"
+			: active?.scope === "set"
+				? "set"
+				: (active?.addition ?? active?.action);
 		clear();
 		requestAnimationFrame(() =>
 			document
 				.querySelector<HTMLElement>('[data-return="' + back + '"]')
 				?.focus(),
 		);
-		void query.refetch();
+		if (id) void query.refetch();
 	}
 	function begin(action: Task["action"], addition?: Task["addition"]) {
 		if (!record) return;
@@ -234,9 +257,12 @@ export function Orders({
 					? next.write.item
 					: next.write && "items" in next.write && next.index !== undefined
 						? next.write.items[next.index]?.item
-						: photo
-							? order?.item
-							: undefined;
+						: next.write &&
+								("quote" in next.write || next.write.op === "discard")
+							? focused?.item
+							: photo
+								? order?.item
+								: undefined;
 			const token = [photo ? "photo" : "order", command, id, item].join(":");
 			sessionStorage.setItem(key, token);
 			hold(token);
@@ -292,10 +318,22 @@ export function Orders({
 				if (photo)
 					void cache.invalidateQueries({ queryKey: [workspace, "clients"] });
 				working.current = false;
-				const target = photo ? pending?.split(":")[2] || id : r.id;
+				if (r.op === "rate" && !id && !create) {
+					savedRate(command);
+					manageRates(true);
+					void cache.invalidateQueries({
+						queryKey: [workspace, "orders", "rates"],
+					});
+				}
+				const target =
+					r.op === "rate"
+						? undefined
+						: photo
+							? pending?.split(":")[2] || id
+							: r.id;
 				// Keep the old form inert until the destination has actually loaded.
 				if (target && target !== id) await open(target);
-				else if (id) {
+				else if (id && r.op !== "rate") {
 					const result = await query.refetch();
 					if (intent?.index !== undefined && !result.isError)
 						choose(result.data?.items[intent.index]?.item);
@@ -316,14 +354,23 @@ export function Orders({
 					}
 				}
 				ack(true);
+				setPriceSaved(r.op === "estimate" || r.op === "confirm");
 				say(
 					!next
 						? "Save confirmed. Showing the latest record."
 						: (photo
 								? "Photo saved"
-								: r.op === "book"
-									? "Order booked"
-									: "Saved") +
+								: r.op === "confirm"
+									? "Price confirmed"
+									: r.op === "estimate"
+										? "Estimate saved"
+										: r.op === "rate"
+											? "Usual rate saved"
+											: r.op === "book"
+												? "Order booked"
+												: r.op === "discard"
+													? "Estimate discarded"
+													: "Saved") +
 								" at " +
 								new Date().toLocaleTimeString("en-IN", {
 									timeZone: zone,
@@ -334,11 +381,22 @@ export function Orders({
 			} else if (r.status === "abandoned") {
 				say("Attempt stopped. No change was saved.");
 			} else if (r.status === "conflict") {
+				if (manage) {
+					void cache.invalidateQueries({
+						queryKey: [workspace, "orders", "rates"],
+					});
+					say(
+						"This rate changed elsewhere. Check the saved price before editing again.",
+					);
+					return;
+				}
 				const result = id ? await query.refetch() : null;
 				if (
 					result?.data &&
 					!result.isError &&
-					(active?.action === "edit" || active?.action === "review")
+					(active?.action === "edit" ||
+						active?.action === "review" ||
+						active?.action === "price")
 				)
 					compare(result.data);
 				if (active?.action === "photo") {
@@ -416,6 +474,25 @@ export function Orders({
 						{message}
 					</p>
 				) : null}
+				{priceSaved &&
+					saved &&
+					message &&
+					!locked &&
+					record &&
+					record.items.length > 1 &&
+					order && (
+						<Button
+							variant="link"
+							onClick={() => {
+								const heading =
+									document.querySelector<HTMLElement>(".job-identity h2");
+								heading?.focus({ preventScroll: true });
+								heading?.scrollIntoView({ block: "start" });
+							}}
+						>
+							View item {order.position}
+						</Button>
+					)}
 				{pending && !busy && !message && (
 					<p>
 						There’s an unconfirmed save in this tab. Check it before starting
@@ -437,14 +514,20 @@ export function Orders({
 				)}
 			</div>
 			<div
-				hidden={!!id || create}
+				hidden={!!id || create || manage}
 				inert={locked}
 				onClickCapture={() => {
 					listTop.current = window.scrollY;
 				}}
 			>
 				<div className="order-list">
-					<OrderList onPick={choose} />
+					<OrderList
+						onPick={choose}
+						rates={() => {
+							clear();
+							manageRates(true);
+						}}
+					/>
 				</div>
 			</div>
 			{editing ? (
@@ -456,7 +539,7 @@ export function Orders({
 					}}
 					inert={locked}
 					onChangeCapture={
-						active?.action === "edit" || active?.action === "review" || create
+						active?.action !== "hold" && active?.action !== "photo"
 							? undefined
 							: mark
 					}
@@ -464,7 +547,23 @@ export function Orders({
 						if (e.key === "Escape" && !locked && !e.defaultPrevented) cancel();
 					}}
 				>
-					{active?.action === "hold" && focused ? (
+					{manage ? (
+						<Rates
+							key={rateKey}
+							resetDirty={() => {
+								dirty.current = false;
+								say("");
+							}}
+							{...{ save, mark, cancel }}
+						/>
+					) : active?.action === "price" ? (
+						<QuoteEditor
+							order={active.original}
+							selected={active.index}
+							scope={active.scope!}
+							{...{ save, mark, cancel, latest, zone }}
+						/>
+					) : active?.action === "hold" && focused ? (
 						<>
 							{savedJob && (
 								<div className="client-context">
@@ -609,6 +708,15 @@ export function Orders({
 									record.items.length,
 								)
 							}
+							price={(scope) => {
+								clear();
+								setTask({
+									original: record,
+									index: selected,
+									action: "price",
+									scope,
+								});
+							}}
 							{...{ zone, begin }}
 							resume={() =>
 								save({

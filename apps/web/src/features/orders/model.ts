@@ -1,3 +1,9 @@
+import {
+	quoteSchema,
+	rateSchema,
+	type Rate,
+	type Snapshot,
+} from "./quote/pricing";
 import { z } from "zod";
 export const garments = [
 	"Saree blouse",
@@ -139,7 +145,14 @@ export const writeReply = z.discriminatedUnion("status", [
 		status: z.literal("saved"),
 		id,
 		version: z.int().positive(),
-		op: z.enum([...operations, "photo"]),
+		op: z.enum([
+			...operations,
+			"photo",
+			"estimate",
+			"confirm",
+			"discard",
+			"rate",
+		]),
 	}),
 	z.strictObject({ status: z.literal("unavailable"), requestId: id }),
 	z.strictObject({
@@ -268,12 +281,37 @@ export const requestSchema = z.discriminatedUnion("op", [
 	z.strictObject({ op: z.literal("open"), id }),
 	z.strictObject({ op: z.literal("check"), command: id, abandon: z.boolean() }),
 	change,
+	z.strictObject({ op: z.literal("rates") }),
+	z.strictObject({
+		op: z.literal("rate"),
+		command: id,
+		id: id.nullable(),
+		version: version.or(z.literal(0)),
+		rate: rateSchema,
+	}),
+	z.strictObject({
+		op: z.enum(["estimate", "confirm"]),
+		command: id,
+		id,
+		version,
+		quote: quoteSchema,
+	}),
+	z.strictObject({
+		op: z.literal("discard"),
+		command: id,
+		id,
+		version,
+		estimate: id,
+	}),
 	z.strictObject({ op: z.literal("split"), ...existing }),
 	z.strictObject({ op: z.literal("hold"), ...existing, reason }),
 	z.strictObject({ op: z.literal("resume"), ...existing }),
 ]);
 export type RequestData = z.infer<typeof requestSchema>;
-export type Write = Exclude<RequestData, { op: "list" | "open" | "check" }>;
+export type Write = Exclude<
+	RequestData,
+	{ op: "list" | "open" | "check" | "rates" }
+>;
 export type Header = {
 	id: string;
 	family: string;
@@ -289,6 +327,8 @@ export type Brief = Pick<
 	position: number;
 	name: string;
 	hold: string | null;
+	agreed: string | null;
+	estimated: { amount: string | null } | null;
 };
 export type Row = Header & { items: Brief[] };
 export type Item = Brief &
@@ -297,7 +337,7 @@ export type Item = Brief &
 		revision: number;
 		photos: string[];
 		events: {
-			action: Write["op"] | "add";
+			action: (typeof operations)[number] | "add";
 			reason: string | null;
 			at: string;
 			version: number;
@@ -307,6 +347,7 @@ export type Item = Brief &
 export type Order = Header & {
 	version: number;
 	phone: string;
+	prices: Snapshot[];
 	archived: boolean;
 	items: Item[];
 };
@@ -323,11 +364,17 @@ export function editable(order: Order) {
 	};
 }
 export type Result =
+	| { status: "rates"; rates: Rate[] }
 	| { status: "listed"; rows: Row[]; more: boolean }
 	| { status: "opened"; order: Order }
 	| { status: "saved"; id: string; version: number; op: string }
 	| { status: "unavailable"; requestId: string }
 	| {
 			status:
-				"denied" | "invalid" | "conflict" | "missing" | "blocked" | "abandoned";
+				| "denied"
+				| "invalid"
+				| "conflict"
+				| "missing"
+				| "blocked"
+				| "abandoned";
 	  };

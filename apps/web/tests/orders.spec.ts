@@ -615,6 +615,18 @@ test("B11: long names and custom work at 200% text wrap across entry, review, de
 		page.getByRole("heading", { level: 1, name: work + " for " + name }),
 	).toBeVisible();
 	await fits();
+	await click(page, "Quote item");
+	await expect(page.locator(".quote-context")).toContainText(name);
+	await page.locator("#line-0-rate").fill("123456.78");
+	await expect(page.locator(".quote-footer")).toHaveCSS("position", "static");
+	await expect(page.locator(".quote-footer")).toContainText("₹1,23,456.78");
+	await fits();
+	await click(page, "Review price");
+	await fits();
+	await click(page, "Confirm price");
+	await page.locator(".quote-history summary").click();
+	await expect(page.locator(".quote-history")).toContainText("₹1,23,456.78");
+	await fits();
 	await click(page, "Orders");
 	await expect(
 		page.getByRole("link", { name: new RegExp(work) }),
@@ -1005,6 +1017,12 @@ test.describe("Family orders", () => {
 		await click(page, "Review booking");
 		await expect(page.getByText(/5 identical pieces/)).toBeVisible();
 		await click(page, "Book order");
+		await click(page, "Quote item");
+		await page.locator("#line-0-rate").fill("600");
+		await expect(page.locator(".quote-footer")).toContainText("₹3,000");
+		await click(page, "Review price");
+		await click(page, "Confirm price");
+		await expect(page.locator(".quote-panel")).toContainText("Agreed ₹3,000");
 		await click(page, "Split off one");
 		await expect(
 			page.getByRole("button", { name: "Cancel", exact: true }),
@@ -1017,6 +1035,9 @@ test.describe("Family orders", () => {
 		await expect(
 			page.getByText("4 remaining + 1 separate = 5 total"),
 		).toBeVisible();
+		await expect(page.locator(".split-line")).toContainText(
+			"separate piece gets ₹600",
+		);
 		await click(page, "Confirm split");
 		await expect(pieceButton(page, 2)).toHaveAttribute("aria-pressed", "true");
 		await expect(pieceButton(page, 1)).toContainText("× 4");
@@ -1031,6 +1052,16 @@ test.describe("Family orders", () => {
 			page.getByRole("heading", { name: "5 pieces", exact: true }),
 		).toBeVisible();
 		await pieceButton(page, 2).click();
+		await click(page, "Quote additional work");
+		await expect(page.locator(".quote-context")).toContainText(
+			"Puffed sleeves",
+		);
+		await page.locator("#line-0-description").fill("Puffed sleeves");
+		await page.locator("#line-0-rate").fill("100");
+		await click(page, "Review price");
+		await click(page, "Confirm price");
+		await expect(pieceButton(page, 1)).toContainText("Agreed ₹2,400");
+		await expect(pieceButton(page, 2)).toContainText("Agreed ₹700");
 		await click(page, "Copy item");
 		await expect(page.getByLabel("Design", { exact: true })).toHaveValue(
 			"Puffed sleeves",
@@ -1385,6 +1416,27 @@ test.describe("Family orders", () => {
 		await expect(pieceButton(page, 3)).toContainText("3 Jan 2027");
 		await click(page, "Book order");
 		await expect(page.locator(".family-heading")).toContainText("Booked");
+		await pieceButton(page, 1).click();
+		await click(page, "Quote Set 1");
+		await page.locator("#line-0-rate").fill("1000");
+		await expect(page.locator(".share-check")).toContainText("₹1,000 left");
+		await click(page, "Divide equally");
+		await expect(page.locator("#share-0")).toHaveValue("333.34");
+		await expect(page.locator("#share-2")).toHaveValue("333.33");
+		await click(page, "Review price");
+		await click(page, "Edit shares");
+		await expect(page.locator("#share-0")).toBeFocused();
+		await click(page, "Review price");
+		await click(page, "Confirm price");
+		await expect(page.locator(".set-label")).toContainText("Agreed ₹1,000");
+		await pieceButton(page, 10).click();
+		await click(page, "Quote item");
+		await page.locator("#line-0-rate").fill("225");
+		await click(page, "Review price");
+		await click(page, "Confirm price");
+		await expect(page.locator(".order-price")).toContainText(
+			"Partly agreed ₹1,225",
+		);
 		await page.reload();
 		await expect(pieceButton(page, 10)).toContainText("10 Jan 2027");
 		await expect(pieceButton(page, 2)).toContainText("12 Jan 2027");
@@ -1435,4 +1487,740 @@ test.describe("Family orders", () => {
 				),
 		).resolves.toBe(true);
 	});
+	test("Q01, Q03, Q05, Q08: usual rates, paused estimate, negotiated agreement and lost reply", async ({
+		page,
+		context,
+	}) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		const profile = page.url();
+		await link(page, "Orders");
+		await click(page, "Usual rates");
+		await page.getByLabel("Work or material").fill("Cotton blouse");
+		await page.getByLabel("Usual rate (₹)").fill("600");
+		await layout(page);
+		await click(page, "Save usual rate");
+		await expect(page.getByText(/Usual rate saved/)).toBeVisible();
+		await page.goto(profile);
+		await link(page, "New order");
+		await dates(page, "Saree blouse");
+		await click(page, "Save draft");
+		await click(page, "Quote item");
+		await page.getByRole("button", { name: /Use Cotton blouse/ }).click();
+		await expect(page.locator("#line-0-rate")).toHaveValue("600");
+		await click(page, "Add charge");
+		await click(page, "Lining");
+		await page.locator("#line-1-supplier").selectOption("Tailor");
+		await click(page, "Save estimate");
+		await expect(page.getByText(/Estimate saved/)).toBeVisible();
+		await page.reload();
+		await click(page, "Edit estimate");
+		await expect(page.locator("#line-1-rate")).toHaveValue("");
+		await expect(
+			page.getByRole("button", { name: "Review price" }),
+		).toHaveCount(0);
+		await click(page, "Cancel");
+		await click(page, "Review booking");
+		await click(page, "Book order");
+		await click(page, "Edit estimate");
+		await page.locator("#line-1-rate").fill("150");
+		await click(page, "Discount or final price");
+		await page.locator("#discount").fill("50");
+		await page.locator("#final").fill("675");
+		await click(page, "Review price");
+		await expect(page.locator('[data-slot="alert"]')).toBeFocused();
+		await click(page, "Explain the negotiated price.");
+		await expect(page.locator("#reason")).toBeFocused();
+		await page.locator("#reason").fill("Festival price");
+		await layout(page);
+		await click(page, "Review price");
+		await expect(
+			page.getByRole("heading", { name: "Review agreement" }),
+		).toBeFocused();
+		await expect(page.locator(".quote-totals")).toContainText("₹700");
+		await expect(page.locator(".quote-totals")).toContainText("₹675");
+		await page.getByRole("button", { name: /Edit charge 2/ }).click();
+		await expect(page.locator("#line-1-rate")).toBeFocused();
+		await page.locator("#line-1-rate").fill("155");
+		await expect(page.locator(".quote-totals")).toContainText("₹705");
+		await page.locator("#line-1-rate").fill("150");
+		await click(page, "Review price");
+		await page.keyboard.press("Escape");
+		await expect(page.locator("#reason")).toHaveValue("Festival price");
+		await click(page, "Review price");
+		const other = await context.newPage();
+		await other.goto(page.url());
+		await click(other, "Edit estimate");
+		await other.locator("#line-1-rate").fill("140");
+		let sent = 0;
+		await page.route("**/_serverFn/**", async (route) => {
+			if (route.request().postData()?.includes("Festival price")) {
+				sent++;
+				await route.fetch();
+				await route.abort();
+			} else await route.continue();
+		});
+		await click(page, "Confirm price");
+		await expect(page.getByText(/Save not confirmed/)).toBeVisible();
+		await page.reload();
+		await click(page, "Check previous save");
+		await expect(page.getByText(/Save confirmed/)).toBeVisible();
+		expect(sent).toBe(1);
+		await expect(page.locator(".quote-history")).toHaveCount(1);
+		await page.locator(".quote-history summary").click();
+		await expect(page.locator(".quote-history")).toContainText(
+			"Festival price",
+		);
+		await click(other, "Save estimate");
+		await expect(other.getByText(/changed elsewhere/)).toBeVisible();
+		await expect(other.locator("#line-1-rate")).toHaveValue("140");
+		await other.close();
+		const order = page.url();
+		await click(page, "Orders");
+		await click(page, "Usual rates");
+		await page.getByRole("button", { name: /Cotton blouse.*Edit/ }).click();
+		await page.getByLabel("Usual rate (₹)").fill("750");
+		await click(page, "Save usual rate");
+		await expect(page.getByText(/Usual rate saved/)).toBeVisible();
+		await page.goto(order);
+		await expect(page.locator(".quote-panel")).toContainText("Agreed ₹675");
+		await click(page, "Copy item");
+		await click(page, "Review additions");
+		await click(page, "Confirm additions");
+		await click(page, "Quote item");
+		await page.getByRole("button", { name: /Use Cotton blouse/ }).click();
+		await expect(page.locator("#line-0-rate")).toHaveValue("750");
+	});
+
+	test("Q04,Q07: festival set shares, profile totals, separate extra work", async ({
+		page,
+	}) => {
+		await click(page, "Meena");
+		const profile = page.url();
+		await link(page, "New order");
+		await dates(page, "Saree blouse");
+		await click(page, "Increase quantity");
+		await click(page, "Add item");
+		await page
+			.getByLabel("Wearer", { exact: true })
+			.selectOption({ label: "Priya" });
+		await dates(page, "Kurti");
+		await click(page, "Group into a set");
+		await page.getByLabel("Garment set").selectOption({ label: "Start Set 1" });
+		await click(page, "Add to Set 1");
+		await dates(page, "Straight pant");
+		await click(page, "Review booking");
+		await click(page, "Book order");
+		await pieceButton(page, 1).click();
+		await click(page, "Quote item");
+		await expect(page.locator("#line-0-quantity")).toHaveValue("2");
+		await page.locator("#line-0-rate").fill("600");
+		await click(page, "Review price");
+		await click(page, "Confirm price");
+		await expect(page.locator(".quote-panel")).toContainText("Agreed ₹1,200");
+		await pieceButton(page, 2).click();
+		await click(page, "Quote Set 1");
+		await page.locator("#line-0-rate").fill("1000");
+		await click(page, "Divide equally");
+		await page.locator("#share-0").fill("650");
+		await expect(page.locator(".share-check")).toContainText("₹150 over");
+		await click(page, "Review price");
+		await expect(page.getByRole("alert")).toContainText("Enter every share");
+		await page.locator("#share-1").fill("350");
+		await expect(page.locator(".share-check")).toContainText(
+			"All ₹1,000 divided",
+		);
+		await layout(page);
+		await click(page, "Review price");
+		await layout(page);
+		await click(page, "Confirm price");
+		await expect(page.getByText("Order · Agreed ₹2,200")).toBeVisible();
+		await pieceButton(page, 3).click();
+		await expect(page.locator(".quote-panel")).toContainText("Agreed ₹350");
+		await expect(page.locator(".quote-panel")).toContainText(
+			"share is included",
+		);
+		await expect(page.getByRole("button", { name: "Quote item" })).toHaveCount(
+			0,
+		);
+		await page.reload();
+		await expect(page.getByText("Order · Agreed ₹2,200")).toBeVisible();
+		await page.goto(profile);
+		await expect(page.locator("[data-order]")).toContainText("Agreed ₹1,200");
+		await click(page, "Priya");
+		await expect(page.locator("[data-order]")).toContainText("Agreed ₹1,000");
+		await page.locator("[data-order]").click();
+		await click(page, "Quote additional work");
+		await page.locator("#line-0-description").fill("Extra embroidery");
+		await page.locator("#line-0-rate").fill("125");
+		await click(page, "Review price");
+		await click(page, "Confirm price");
+		await expect(page.getByText("Order · Agreed ₹2,325")).toBeVisible();
+		await expect(page.locator(".quote-history")).toHaveCount(2);
+		await expect(page.locator(".quote-history").last()).toContainText(
+			"Added after booking",
+		);
+		await click(page, "Orders");
+		await expect(page.getByRole("link", { name: /Agreed ₹2,325/ })).toHaveCount(
+			1,
+		);
+	});
+
+	test("Q06, Q11: override, no-charge fabric, precommit retry, split and reopen", async ({
+		page,
+	}) => {
+		await link(page, "New order");
+		await dates(page, "Saree blouse");
+		await page.getByLabel("Quantity", { exact: true }).fill("3");
+		await click(page, "Review booking");
+		await click(page, "Book order");
+		await click(page, "Quote item");
+		await page.locator("#line-0-rate").fill("350");
+		await click(page, "Charge details");
+		await page.locator("#line-0-override").fill("1000");
+		await expect(page.locator("#line-0-override")).toHaveValue("1000");
+		await expect(page.locator(".quote-footer")).toContainText("₹1,000");
+		await click(page, "Add charge");
+		await click(page, "Fabric");
+		await page.locator("#line-1-supplier").selectOption("Customer");
+		await page.locator("#line-1-quantity").fill("2.125");
+		await page.locator("#line-1-unit").fill("metre");
+		await click(page, "Add charge");
+		await click(page, "Other charges");
+		await click(page, "Remove charge");
+		await page.setViewportSize({ width: 320, height: 700 });
+		await page.addStyleTag({ content: "html{font-size:200%}" });
+		await expect
+			.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+			.toBe(320);
+		await click(page, "Review price");
+		await expect(page.locator(".charge-row").first()).toContainText(
+			"Calculated ₹1,050 · Fixed amount",
+		);
+		await expect(page.locator(".quote-totals")).toContainText("₹1,000");
+		const writes: string[] = [];
+		await page.route("**/_serverFn/**", async (route) => {
+			const data = route.request().postData();
+			if (data?.includes("2.125")) {
+				writes.push(data);
+				if (writes.length === 1) {
+					await route.abort();
+					return;
+				}
+			}
+			await route.continue();
+		});
+		await click(page, "Confirm price");
+		await click(page, "Check and retry");
+		await expect(page.getByText(/Save confirmed/)).toBeVisible();
+		expect(writes).toHaveLength(2);
+		expect(writes[0]).toBe(writes[1]);
+		await page.reload();
+		await page.route("**/_serverFn/**", async (route) => {
+			if (route.request().postData()?.includes('"split"')) {
+				await route.fetch();
+				await route.abort();
+			} else await route.continue();
+		});
+		for (let n = 0; n < 2; n++) {
+			if (n) await pieceButton(page, 1).click();
+			await click(page, "Split off one");
+			await click(page, "Confirm split");
+			if (!n) {
+				await click(page, "Check and retry");
+				await expect(page.getByText(/Save confirmed/)).toBeVisible();
+				await page.unroute("**/_serverFn/**");
+			}
+			await expect(page.locator(".pieces li")).toHaveCount(n + 2);
+		}
+		await page.reload();
+		await expect(page.getByText("Order · Agreed ₹1,000")).toBeVisible();
+		await expect(pieceButton(page, 1)).toContainText("₹333.34");
+		await expect(pieceButton(page, 2)).toContainText("₹333.33");
+		await expect(pieceButton(page, 3)).toContainText("₹333.33");
+		await page.locator(".quote-history summary").click();
+		await expect(page.locator(".quote-history")).toContainText("No charge");
+		await expect(page.locator(".quote-history")).toContainText("Replaced");
+		await layout(page);
+	});
+
+	test("Q03: a flat service price, discard an incomplete estimate and hold without repricing", async ({
+		page,
+	}) => {
+		await link(page, "New order");
+		await dates(page, "Saree fall");
+		await click(page, "Review booking");
+		await click(page, "Book order");
+		await click(page, "Quote item");
+		await click(page, "Save estimate");
+		await expect(page.locator(".quote-panel")).toContainText(
+			"Estimate incomplete",
+		);
+		await click(page, "Edit estimate");
+		await click(page, "Charge details");
+		await page.locator("#line-0-override").fill("85.25");
+		await click(page, "Save estimate");
+		await expect(page.locator(".quote-panel")).toContainText("Estimate ₹85.25");
+		await click(page, "Edit estimate");
+		page.once("dialog", (d) => d.accept());
+		await click(page, "Discard estimate");
+		await expect(page.locator(".quote-panel")).toContainText("Price not set");
+		await click(page, "Quote item");
+		await click(page, "Charge details");
+		await page.locator("#line-0-override").fill("85.25");
+		await click(page, "Review price");
+		await click(page, "Confirm price");
+		await expect(page.locator(".quote-panel")).toContainText("Agreed ₹85.25");
+		await click(page, "Put on hold");
+		await page.getByLabel("Reason for hold").fill("Waiting for thread");
+		await click(page, "Confirm hold");
+		await click(page, "Edit details");
+		await page.getByLabel("Delivery date").fill("2027-01-05");
+		await click(page, "Save changes");
+		await expect(
+			page.getByRole("button", { name: "Resume work" }),
+		).toBeVisible();
+		await page.reload();
+		await expect(page.locator(".quote-panel")).toContainText("Agreed ₹85.25");
+		await expect(page.locator(".quote-history")).toHaveCount(1);
+	});
+});
+
+test("Q13: rate loading, retry, search, local changes and keyboard return", async ({
+	page,
+}) => {
+	await family(page);
+	const profile = page.url();
+	await link(page, "Orders");
+	let release!: () => void;
+	const blocked = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let stopped = false;
+	await page.route("**/_serverFn/**", async (route) => {
+		if (!stopped && route.request().postData()?.includes('"rates"')) {
+			stopped = true;
+			await blocked;
+			await route.abort();
+		} else await route.continue();
+	});
+	await click(page, "Usual rates");
+	try {
+		await expect(page.getByText("Loading usual rates…")).toBeVisible();
+	} finally {
+		release();
+	}
+	await expect(page.getByText(/Couldn’t load rates/)).toBeVisible();
+	await click(page, "Retry");
+	await expect(page.getByText("Add your first rate")).toBeVisible();
+	await click(page, "Save usual rate");
+	await expect(page.locator("#description")).toBeFocused();
+	for (const [name, price] of [
+		["Cotton blouse", "600"],
+		["Silk blouse with hand embroidery", "123456.78"],
+	] as const) {
+		if (price !== "600") await click(page, "Add rate");
+		await page.locator("#description").fill(name);
+		await page.locator("#rate").fill(price);
+		await click(page, "Save usual rate");
+		await expect(page.locator(".rate-list")).toContainText(name);
+	}
+	await page.getByLabel("Find a usual rate").fill("zip");
+	await expect(page.getByText(/No matching rates/)).toBeVisible();
+	await page.getByLabel("Find a usual rate").fill("silk");
+	await expect(page.locator(".rate-list button")).toHaveCount(1);
+	await expect(page.locator(".rate-list")).toContainText("₹1,23,456.78");
+	for (const width of [320, 390, 768, 1440]) {
+		await page.setViewportSize({ width, height: 844 });
+		await expect
+			.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+			.toBe(width);
+		const lines = await page
+			.locator(".rate-list .workshop-value")
+			.evaluate((el) => {
+				const amount = document.createRange();
+				amount.selectNodeContents(el.firstChild!);
+				return amount.getClientRects().length;
+			});
+		expect(lines).toBe(1);
+	}
+	await page.keyboard.press("Escape");
+	await expect(
+		page.getByRole("button", { name: "Usual rates", exact: true }),
+	).toBeFocused();
+	await page.goto(profile);
+	await link(page, "New order");
+	await dates(page, "Saree blouse");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await page.setViewportSize({ width: 390, height: 844 });
+	await click(page, "Quote item");
+	await expect(page.getByRole("button", { name: "All rates" })).toBeVisible();
+	await expect(page.locator(".quote-editor :is(input,select)")).toHaveCount(1);
+	await click(page, "All rates");
+	await expect(page.locator("#rate-search")).toBeFocused();
+	await page.locator("#rate-search").fill("cotton");
+	await page.locator(".rate-list button").press("Enter");
+	const rate = page.locator("#line-0-rate");
+	await expect(rate).toBeFocused();
+	await expect(rate).toHaveValue("600");
+	await expect(rate).toHaveAttribute("inputmode", "decimal");
+	await rate.fill("650.50");
+	await expect(page.locator(".quote-footer [aria-live=polite]")).toContainText(
+		"₹650.50",
+	);
+	page.once("dialog", (d) => d.dismiss());
+	await click(page, "Cancel");
+	await expect(rate).toHaveValue("650.50");
+	await click(page, "Review price");
+	await click(page, "Confirm price");
+	await expect(page.locator(".quote-panel")).toContainText("Agreed ₹650.50");
+	await click(page, "Orders");
+	await click(page, "Usual rates");
+	await expect(page.locator(".rate-list button").first()).toContainText("₹600");
+});
+test("Q14: materials, hidden error links, fractional charges, focus and zoom", async ({
+	page,
+}) => {
+	await family(page);
+	await link(page, "New order");
+	await dates(page, "Saree blouse");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await page.setViewportSize({ width: 390, height: 844 });
+	await click(page, "Quote item");
+	await page.locator("#line-0-rate").fill("600");
+	await click(page, "Add charge");
+	await click(page, "Fabric");
+	await page.locator("#line-1-supplier").selectOption("Customer");
+	await expect(page.locator("#line-1-rate")).toHaveCount(0);
+	await click(page, "Add charge");
+	await click(page, "Lining");
+	await page.locator("#line-2-rate").fill("100.25");
+	await page.locator("#line-2-quantity").fill("1.125");
+	await page.locator("#line-2-unit").fill("metre");
+	await click(page, "Add charge");
+	await click(page, "Padding");
+	await page.locator("#line-3-supplier").selectOption("Tailor");
+	await page.locator("#line-3-rate").fill("35");
+	await expect(page.locator(".charge-edit")).toHaveCount(1);
+	await click(page, "Review price");
+	await page.getByRole("button", { name: /Charge 3.*supplies/ }).click();
+	await expect(page.locator("#line-2-supplier")).toBeFocused();
+	await page.locator("#line-2-supplier").selectOption("Tailor");
+	await expect(page.locator(".quote-footer")).toContainText("₹747.78");
+	await expect(page.locator(".quote-footer")).toHaveCSS("position", "sticky");
+	await page.emulateMedia({ reducedMotion: "reduce", forcedColors: "active" });
+	for (let n = 0; n < 8; n++) {
+		await page.keyboard.press("Tab");
+		await page.waitForFunction(
+			() => {
+				const el = document.activeElement!;
+				const footer = document.querySelector(".quote-footer")!;
+				const rect = el.getBoundingClientRect();
+				return (
+					rect.top >= 0 &&
+					rect.bottom <=
+						(footer.contains(el)
+							? innerHeight
+							: footer.getBoundingClientRect().top)
+				);
+			},
+			undefined,
+			{ timeout: 1500 },
+		);
+	}
+	await page.setViewportSize({ width: 390, height: 370 });
+	await expect(page.locator(".quote-footer")).toHaveCSS("position", "static");
+	await page.setViewportSize({ width: 320, height: 720 });
+	await expect(page.locator(".quote-editor button").first()).toHaveCSS(
+		"transition-property",
+		"none",
+	);
+	const check = async () => {
+		await expect
+			.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+			.toBe(320);
+		const small = await page
+			.locator(".quote-editor :is(button,summary,input,select):visible")
+			.evaluateAll((nodes) =>
+				nodes
+					.filter(
+						(e) =>
+							Math.min(
+								e.getBoundingClientRect().width,
+								e.getBoundingClientRect().height,
+							) < 48,
+					)
+					.map((e) => e.outerHTML.slice(0, 100)),
+			);
+		expect(small).toEqual([]);
+	};
+	await check();
+	await click(page, "Review price");
+	await expect(page.locator(".quote-editor")).toContainText("1.125 metre");
+	await expect(page.locator(".quote-editor")).toContainText("No charge");
+	await check();
+	await click(page, "Confirm price");
+	await page.reload();
+	await expect(page.locator(".quote-panel")).toContainText("Agreed ₹747.78");
+});
+
+test("Q15: half paise per line, retry estimate, duplicate confirmation and denied access", async ({
+	page,
+	browser,
+}) => {
+	await family(page);
+	await link(page, "New order");
+	await dates(page, "Saree fall");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await click(page, "Quote item");
+	for (const n of [0, 1]) {
+		if (n) {
+			await click(page, "Add charge");
+			await click(page, "Customisation and alteration");
+		}
+		await page.locator("#line-" + n + "-rate").fill("0.01");
+		await click(page, "Charge details");
+		await page.locator("#line-" + n + "-quantity").fill("0.5");
+	}
+	await expect(page.locator(".quote-footer")).toContainText("₹0.02");
+	const writes: string[] = [];
+	await page.route("**/_serverFn/**", async (route) => {
+		const data = route.request().postData();
+		if (data?.includes('"estimate"')) {
+			writes.push(data);
+			if (writes.length === 1) return route.abort();
+		}
+		if (data?.includes('"confirm"')) {
+			const first = await route.fetch();
+			const repeat = await route.fetch();
+			expect(await first.text()).toContain('"saved"');
+			expect(await repeat.text()).toContain('"saved"');
+			return route.fulfill({ response: repeat });
+		}
+		return route.continue();
+	});
+	await click(page, "Save estimate");
+	await click(page, "Check and retry");
+	await expect(page.locator(".quote-panel")).toContainText("Estimate ₹0.02");
+	expect(writes).toHaveLength(2);
+	expect(writes[0]).toBe(writes[1]);
+	await page.reload();
+	await click(page, "Edit estimate");
+	await click(page, "Review price");
+	await expect(page.locator(".charge-row .workshop-value")).toHaveText([
+		"₹0.01",
+		"₹0.01",
+	]);
+	await click(page, "Confirm price");
+	await expect(page.locator(".quote-panel")).toContainText("Agreed ₹0.02");
+	await page.reload();
+	await expect(page.locator(".quote-history")).toHaveCount(1);
+	const visitor = await browser.newPage();
+	await visitor.goto(page.url());
+	await expect(visitor.getByLabel("Email")).toBeVisible();
+	await studio(visitor);
+	await visitor.goto(page.url());
+	await expect(visitor.getByText("Couldn’t open this order.")).toBeVisible();
+	await expect(visitor.getByText(/₹0\.02/)).toHaveCount(0);
+	await visitor.close();
+});
+
+test("Q16: customer supplies cannot be charged through a negotiated total", async ({
+	page,
+}) => {
+	await family(page);
+	await link(page, "New order");
+	await dates(page, "Saree blouse");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await click(page, "Quote item");
+	await click(page, "Charge details");
+	await page.locator("#line-0-category").selectOption("Lining");
+	await page.locator("#line-0-rate").fill("125");
+	page.once("dialog", (d) => d.accept());
+	await page.locator("#line-0-supplier").selectOption("Customer");
+	await expect(page.locator("#line-0-rate")).toHaveCount(0);
+	await click(page, "Discount or final price");
+	await page.locator("#final").fill("125");
+	await page.locator("#reason").fill("Lining");
+	await click(page, "Review price");
+	await expect(page.getByRole("alert").first()).toContainText(
+		"Customer supplies are free",
+	);
+	await expect(page.getByRole("button", { name: "Confirm price" })).toHaveCount(
+		0,
+	);
+	await page.locator("#final").clear();
+	await page.locator("#reason").clear();
+	await click(page, "Add charge");
+	await click(page, "Stitching");
+	await page.locator("#line-1-rate").fill("600");
+	await click(page, "Review price");
+	await expect(page.locator(".quote-totals")).toContainText("₹600");
+	await expect(page.locator(".charge-row").first()).toContainText("No charge");
+	await click(page, "Confirm price");
+	await expect(page.locator(".quote-panel")).toContainText("Agreed ₹600");
+});
+
+test("Q17: large prices remain readable and a separately priced set leaves its other garment unpriced", async ({
+	page,
+}) => {
+	await family(page);
+	await link(page, "New order");
+	await dates(page, "Kurti");
+	await click(page, "Group into a set");
+	await page.getByLabel("Garment set").selectOption("1");
+	await click(page, "Add to Set 1");
+	await dates(page, "Straight pant");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await page.setViewportSize({ width: 320, height: 844 });
+	await pieceButton(page, 1).click();
+	await click(page, "Quote item");
+	const rate = page.locator("#line-0-rate");
+	await rate.fill("92233720368547758.07");
+	await expect(
+		rate.evaluate((el) => el.scrollWidth <= el.clientWidth),
+	).resolves.toBe(true);
+	await click(page, "Review price");
+	const total = page.locator(".quote-totals .workshop-value");
+	await expect(total).toHaveText("₹92,23,37,20,36,85,47,758.07");
+	await expect(
+		total.evaluate((el) => {
+			const range = document.createRange();
+			range.selectNodeContents(el);
+			return range.getClientRects().length;
+		}),
+	).resolves.toBe(1);
+	await click(page, "Confirm price");
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(pieceButton(page, 1)).toContainText(
+		"Agreed ₹92,23,37,20,36,85,47,758.07",
+	);
+	await pieceButton(page, 2).click();
+	await expect(page.locator(".quote-panel")).toContainText("Price not set");
+	await expect(page.locator(".quote-panel")).toContainText(
+		"Each piece is priced separately",
+	);
+	await expect(page.locator(".quote-panel")).not.toContainText(
+		"Includes this item",
+	);
+});
+
+test("Q18: confirmation races a design edit and a split without accepting a stale price", async ({
+	page,
+	context,
+}) => {
+	await family(page);
+	await link(page, "New order");
+	await dates(page, "Saree blouse");
+	await click(page, "Increase quantity");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await expect(page.locator(".quote-panel")).toBeVisible();
+	const other = await context.newPage();
+	await other.goto(page.url());
+	for (const action of ["design", "split"]) {
+		await click(page, "Quote item");
+		await page.locator("#line-0-rate").fill("600");
+		await click(page, "Review price");
+		let release!: () => void;
+		const paused = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const request = page.waitForRequest(
+			(r) => !!r.postData()?.includes('"confirm"'),
+		);
+		await page.route("**/_serverFn/**", async (route) => {
+			if (route.request().postData()?.includes('"confirm"')) {
+				await paused;
+			}
+			return route.continue();
+		});
+		await click(page, "Confirm price");
+		await request;
+		try {
+			if (action === "design") {
+				await click(other, "Edit details");
+				await optional(other);
+				await other.getByLabel("Design", { exact: true }).fill("Puff sleeves");
+				await click(other, "Save changes");
+				await expect(other.getByText("Puff sleeves")).toBeVisible();
+			} else {
+				await click(other, "Split off one");
+				await click(other, "Confirm split");
+				await expect(other.locator(".pieces li")).toHaveCount(2);
+			}
+		} finally {
+			release();
+		}
+		await expect(page.getByText(/changed elsewhere/)).toBeVisible();
+		await expect(
+			page.getByRole("button", { name: "Confirm price" }),
+		).toBeDisabled();
+		await expect(page.locator(".quote-totals")).toContainText("₹1,200");
+		if (action === "design")
+			await expect(page.locator(".quote-editor [role=alert]")).toContainText(
+				"Puff sleeves",
+			);
+		page.once("dialog", (d) => d.accept());
+		await click(page, "Use saved order");
+		await page.unroute("**/_serverFn/**");
+		await expect(page.locator(".quote-panel")).toContainText("Price not set");
+	}
+	await expect(page.locator(".pieces li")).toHaveCount(2);
+	await other.close();
+});
+
+test("Q19: rate changes preserve a held garment and its copy starts unpriced", async ({
+	page,
+}) => {
+	await family(page);
+	const profile = page.url();
+	await link(page, "Orders");
+	await click(page, "Usual rates");
+	await page.getByLabel("Work or material").fill("Blouse");
+	await page.getByLabel("Usual rate (₹)").fill("600");
+	await click(page, "Save usual rate");
+	await expect(page.locator(".rate-list")).toContainText("₹600");
+	await page.goto(profile);
+	await link(page, "New order");
+	await dates(page, "Saree blouse");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await click(page, "Quote item");
+	await page.getByRole("button", { name: /Use Blouse/ }).click();
+	await click(page, "Review price");
+	await click(page, "Confirm price");
+	await expect(page.locator(".quote-panel")).toContainText("Agreed ₹600");
+	const order = page.url();
+	await click(page, "Put on hold");
+	await page.getByLabel("Reason for hold").fill("Missing fabric");
+	await click(page, "Confirm hold");
+	await click(page, "Orders");
+	await click(page, "Usual rates");
+	await page.locator(".rate-list button").click();
+	await page.getByLabel("Usual rate (₹)").fill("750");
+	await click(page, "Save usual rate");
+	await expect(page.locator(".rate-list")).toContainText("₹750");
+	await page.goto(order);
+	await expect(page.locator(".quote-panel")).toContainText("Agreed ₹600");
+	await click(page, "Copy item");
+	await click(page, "Review additions");
+	await click(page, "Confirm additions");
+	await expect(page.locator(".quote-panel")).toContainText("Price not set");
+	await expect(page.locator(".quote-history")).toHaveCount(0);
+	await click(page, "Quote item");
+	await page.getByRole("button", { name: /Use Blouse/ }).click();
+	await expect(page.locator("#line-0-rate")).toHaveValue("750");
+	await click(page, "Review price");
+	await click(page, "Confirm price");
+	await expect(page.locator(".order-price")).toContainText("Agreed ₹1,350");
+	await page.reload();
+	await expect(pieceButton(page, 1)).toContainText("On hold");
+	await expect(pieceButton(page, 1)).toContainText("Agreed ₹600");
+	await expect(pieceButton(page, 2)).toContainText("Agreed ₹750");
+	await expect(pieceButton(page, 2)).not.toContainText("On hold");
 });

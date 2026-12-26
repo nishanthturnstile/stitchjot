@@ -1,3 +1,14 @@
+import {
+	rates,
+	saveRate,
+	savePrice,
+	summarySql,
+	snapshotsSql,
+	snapshot,
+	splitPrices,
+	type Stored,
+} from "./quote/store.server";
+import { priceGuard } from "./quote/pricing";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { digits } from "../clients/model";
@@ -14,7 +25,7 @@ import {
 
 const header = `o.id,o.booked is not null as booked,coalesce(o.contact::text,'') as contact,
  coalesce(f.name,'') as family,coalesce(o.booking::text,'') as booking`;
-const brief = `'item',i.id,'position',i.position,'wearer',coalesce(i.wearer::text,''),'name',coalesce(p.name,''),
+const brief = `${summarySql},'item',i.id,'position',i.position,'wearer',coalesce(i.wearer::text,''),'name',coalesce(p.name,''),
  'trial',coalesce(i.trial::text,''),'delivery',coalesce(i.delivery::text,''),
  'job',i.job,'custom',i.custom,'hold',i.hold,'quantity',i.quantity,'setNo',i.set_no`;
 const joins = `from work_order o join order_item i on (i.workspace,i.order_id)=(o.workspace,o.id)
@@ -62,9 +73,9 @@ async function read(
 }
 // One statement keeps history, photo visibility and revision on one snapshot.
 async function load({ tx, workspace }: Context, id: string) {
-	return (
-		await tx.query<Order>(
-			`select ${header},o.version,coalesce(f.phone,'') as phone,f.archived is not null as archived,
+	const row = (
+		await tx.query<Omit<Order, "prices"> & { prices: Stored[] }>(
+			`select ${header},${snapshotsSql},o.version,coalesce(f.phone,'') as phone,f.archived is not null as archived,
  json_agg(json_build_object(${brief},
  'occasion',i.occasion,'design',i.design,'fit',i.fit,'cloth',i.cloth,'instructions',i.instructions,'notes',i.notes,
  'minor',coalesce(p.minor,false),'revision',coalesce(p.version,0),
@@ -76,6 +87,7 @@ async function load({ tx, workspace }: Context, id: string) {
 			[workspace, id],
 		)
 	).rows[0];
+	return row && { ...row, prices: row.prices.map(snapshot) };
 }
 
 async function storePiece(
@@ -126,6 +138,7 @@ function digest(q: Write) {
 	return createHash("sha256").update(JSON.stringify(q)).digest("hex");
 }
 export async function orders(c: Context, q: RequestData): Promise<Result> {
+	if (q.op === "rates") return { status: "rates", rates: await rates(c) };
 	if (q.op === "list" || q.op === "open") return read(c, q);
 	const { workspace, actor, tx } = c;
 	const key = [workspace, actor, q.command];
@@ -133,7 +146,8 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 	// from its receipt before comparing versions, even after another edit.
 	const prior = (
 		await tx.query(
-			`select r.operation,r.fingerprint,r.resource,r.version,o.id from receipt r
+			`select r.operation,r.fingerprint,r.resource,r.version,case when r.operation='order:rate' then u.id else o.id end as id from receipt r
+ left join usual_rate u on (u.workspace,u.id)=(r.workspace,r.resource)
  left join work_order o on (o.workspace,o.id)=(r.workspace,r.resource)
  where r.workspace=$1 and r.actor=$2 and r.command=$3`,
 			key,
@@ -164,9 +178,10 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 		);
 		return { status: "abandoned" };
 	}
-	const old = q.id ? await load(c, q.id) : undefined;
-	if (q.id && !old) return { status: "missing" };
-	if ((old?.version ?? 0) !== q.version) return { status: "conflict" };
+	const old = q.op !== "rate" && q.id ? await load(c, q.id) : undefined;
+	if (q.op !== "rate" && q.id && !old) return { status: "missing" };
+	if (q.op !== "rate" && (old?.version ?? 0) !== q.version)
+		return { status: "conflict" };
 	const id = q.id ?? crypto.randomUUID(),
 		version = q.version + 1;
 	const event = async (
@@ -180,13 +195,22 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 			[workspace, item, version, action, quantity, reason],
 		);
 	};
-	if ("item" in q) {
+	if (q.op === "rate") {
+		if (!(await saveRate(c, q, id))) return { status: "conflict" };
+	} else if ("quote" in q || q.op === "discard") {
+		if (!old || !(await savePrice(c, old, q))) return { status: "blocked" };
+		await tx.query(
+			"update work_order set version=$3,saved=now() where workspace=$1 and id=$2",
+			[workspace, id, version],
+		);
+	} else if ("item" in q) {
 		const target = old?.items.find((i) => i.item === q.item);
 		if (!old || !target) return { status: "missing" };
 		if (q.op === "split") {
 			// Derive the partition exclusively from the locked record. No new
 			// commitment, duplicated photo, or implicit release of a hold.
-			if (target.quantity <= 1 || old.archived) return { status: "blocked" };
+			if (target.estimated || target.quantity <= 1 || old.archived)
+				return { status: "blocked" };
 			const remaining = target.quantity - 1;
 			const child = await storePiece(
 				c,
@@ -200,6 +224,7 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 				"update order_item set quantity=$3 where workspace=$1 and id=$2",
 				[workspace, q.item, remaining],
 			);
+			await splitPrices(c, old, target, child);
 			await event(q.item, "split", remaining);
 			await event(child, "split", 1);
 		} else {
@@ -229,6 +254,7 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 			)
 		)
 			return { status: "blocked" };
+		if (old && priceGuard(old, q.items)) return { status: "blocked" };
 		if (q.contact) {
 			const wearers = [
 				...new Set(q.items.map((i) => i.wearer).filter(Boolean)),

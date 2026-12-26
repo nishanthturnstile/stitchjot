@@ -57,6 +57,20 @@
 			"when": 1798245474744,
 			"tag": "0007_family_orders",
 			"breakpoints": true
+		},
+		{
+			"idx": 8,
+			"version": "7",
+			"when": 1798251019558,
+			"tag": "0008_pricing",
+			"breakpoints": true
+		},
+		{
+			"idx": 9,
+			"version": "7",
+			"when": 1798260071249,
+			"tag": "0009_pricing_integrity",
+			"breakpoints": true
 		}
 	]
 }

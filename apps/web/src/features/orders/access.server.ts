@@ -15,7 +15,10 @@ export async function access(input: unknown): Promise<Result> {
 		return await run(
 			pool,
 			user,
-			q.op !== "open" && q.op !== "list" && (q.op !== "check" || q.abandon),
+			q.op !== "rates" &&
+				q.op !== "open" &&
+				q.op !== "list" &&
+				(q.op !== "check" || q.abandon),
 			(c) => orders(c, q),
 		);
 	} catch {

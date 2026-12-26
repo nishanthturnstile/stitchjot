@@ -121,15 +121,14 @@ SQL
 # Compare the complete T006 rows, excluding only the columns added by 0007.
 legacy_orders() {
  sql -c "select md5(string_agg(o::text || (to_jsonb(i)-'position'-'quantity'-'set_no')::text ||
-   (to_jsonb(e)-'quantity')::text || coalesce(a::text,'') || coalesce(r::text,''), ';' order by i.id,e.version))
+   (to_jsonb(e)-'quantity')::text || coalesce(a::text,'') || coalesce(r::text,''), ';' order by i.id,e.version,r.command))
  from work_order o join order_item i on (i.workspace,i.order_id)=(o.workspace,o.id)
  join item_event e on (e.workspace,e.item)=(i.workspace,i.id)
  left join attachment a on (a.workspace,a.item)=(i.workspace,i.id)
  left join receipt r on (r.workspace,r.resource)=(o.workspace,o.id)"
 }
 legacy_before=$(legacy_orders)
-job migrate
-test "$(sql -c 'select version from foundation_version')" = 8
+migrate_to 8
 test "$legacy_before" = "$(legacy_orders)"
 test "$(sql -c 'select count(*) from order_item where position=1 and quantity=1 and set_no is null')" = 2
 test "$(sql -c 'select count(*) from item_event where quantity is null')" = 3
@@ -149,20 +148,68 @@ INSERT INTO item_event(workspace,item,version,action,quantity,reason)
 COMMIT;
 SQL
 family_snapshot() {
- sql -c "select md5(string_agg(o::text || i::text || e::text || coalesce(r::text,''), ';' order by i.id,e.version))
+ sql -c "select md5(string_agg(o::text || i::text || e::text || coalesce(r::text,''), ';' order by i.id,e.version,r.command))
  from work_order o join order_item i on (i.workspace,i.order_id)=(o.workspace,o.id)
  join item_event e on (e.workspace,e.item)=(i.workspace,i.id)
  left join receipt r on (r.workspace,r.resource)=(o.workspace,o.id)"
 }
+price_snapshot() {
+ for table in usual_rate price_quote price_line price_allocation; do
+  sql -c "select count(*)||':'||md5(string_agg(t::text,';' order by t::text)) from $table t"
+ done
+}
 pieces_before=$(family_snapshot)
+migrate_to 9
+test "$pieces_before" = "$(family_snapshot)"
+test "$(sql -c 'select count(*) from price_quote')" = 0
 test "$(sql -c "select count(*) from attachment where item is null and object='$legacy'")" = 1
 test "$before" = "$(sql -c "select md5(string_agg(id::text||coalesce(unit,'')||version::text,';' order by id)) from workspace")"
+# A studio already using 0008 can have an agreement and a pending addition
+# on a held garment. 0009 adds checks without changing the archive layout.
+sql <<'SQL'
+BEGIN;
+SELECT workspace,order_id,id AS item,wearer,gen_random_uuid() AS base,gen_random_uuid() AS extra
+FROM order_item WHERE job='Churidar' \gset
+INSERT INTO price_quote(workspace,order_id,id,version,state,added,discount,final,reason,total)
+ VALUES(:'workspace',:'order_id',:'base',3,'confirmed',false,5000,67500,'Festival price',67500);
+INSERT INTO price_quote(workspace,order_id,id,version,state,added,extra_for,reason,total)
+ VALUES(:'workspace',:'order_id',:'extra',4,'estimate',true,:'base','',11278);
+INSERT INTO price_line(workspace,order_id,quote,position,category,description,supplier,unit,thousandths,rate,amount)
+ VALUES(:'workspace',:'order_id',:'base',1,'Stitching','Churidar','','piece',1000,60000,60000),
+       (:'workspace',:'order_id',:'base',2,'Lining','Cotton','Tailor','piece',1000,15000,15000),
+       (:'workspace',:'order_id',:'extra',1,'Accessories and decoration','Piping','Tailor','metre',1125,10025,11278);
+INSERT INTO price_allocation(workspace,order_id,quote,id,item,wearer,version,quantity,amount)
+ VALUES(:'workspace',:'order_id',:'base',gen_random_uuid(),:'item',:'wearer',3,1,67500),
+       (:'workspace',:'order_id',:'extra',gen_random_uuid(),:'item',:'wearer',4,1,11278);
+UPDATE work_order SET version=4 WHERE id=:'order_id';
+COMMIT;
+SQL
+pieces_before=$(family_snapshot)
+prices_before=$(price_snapshot)
+job migrate
+test "$(sql -c 'select version from foundation_version')" = 9
+test "$pieces_before" = "$(family_snapshot)"
+test "$prices_before" = "$(price_snapshot)"
 job provision-ops
 job provision-ops checks-only
 docker compose up -d --no-deps app
 curl -fsS --retry 12 --retry-all-errors --retry-delay 1 "$APP_ORIGIN/health/ready" >/dev/null
 node "$browser_check" source "$root/$source_project"
 docker compose stop app
+pieces_before=$(family_snapshot)
+test "$(sql -c 'select count(*) from price_quote')" = 5
+test "$(sql -c 'select count(*) from price_allocation where parent is not null')" = 2
+# Independently exclude superseded or pending rows, without using the views.
+check_prices() {
+ test "$(sql -c "select array_agg(a.amount order by a.amount) from price_allocation a
+   join price_quote q on (q.workspace,q.order_id,q.id)=(a.workspace,a.order_id,a.quote)
+   where q.state='confirmed' and not exists (select from price_allocation n where
+   (n.workspace,n.order_id,n.quote,n.parent)=(a.workspace,a.order_id,a.quote,a.id))")" = '{35000,60000,60000,65000,67500}'
+ test "$(sql -c "select sum(amount) from current_share where state='confirmed'")" = 287500
+ test "$(sql -c "select sum(amount) from current_share where state='estimate'")" = 11278
+}
+check_prices
+prices_before=$(price_snapshot)
 expected=$(snapshot)
 sql <<'SQL'
 INSERT INTO session(id,user_id,token,expires_at,updated_at) SELECT gen_random_uuid(),actor,gen_random_uuid(),now()+interval '1 day',now() FROM owner;
@@ -180,6 +227,9 @@ refuse job backup
 sql -c 'create policy ops_read on receipt for select to stitch_backup,stitch_restore using(true); create policy fewer on receipt as restrictive for select to stitch_backup using(false)'
 refuse job backup
 sql -c 'drop policy fewer on receipt'
+sql -c 'drop policy ops_read on price_allocation'
+refuse job backup
+job provision-ops checks-only
 test -z "$(find .secrets/archives -mindepth 1 -print -quit)"
 sql -c "update attachment set bytes=bytes+1"
 refuse job backup
@@ -249,7 +299,7 @@ RESTORE_SET="$root/damaged" refuse job restore
 RESTORE_SET="$root/damaged" refuse job restore
 test "$(sql -c 'select count(*) from owner')" = 0
 cp -R "$RESTORE_SET" "$root/mismatch"
-printf '0,0,0,0,0,0,0,0,0,0,0\n' | docker run --rm -i --entrypoint age "$source_project-backup" -r "$(cat "$root/$source_project/.secrets/ops/recipient")" > "$root/mismatch/counts.age"
+printf '0,0,0,0,0,0,0,0,0,0,0,0,0,0,0\n' | docker run --rm -i --entrypoint age "$source_project-backup" -r "$(cat "$root/$source_project/.secrets/ops/recipient")" > "$root/mismatch/counts.age"
 (cd "$root/mismatch"; shasum -a 256 studio.age counts.age manifest.age objects/*.age > SHA256SUMS)
 RESTORE_SET="$root/mismatch" refuse job restore
 test "$(sql -c 'select count(*) from owner')" = 0
@@ -283,7 +333,9 @@ wait "$barrier"
 test "$wins" = 1
 refuse job restore
 test "$expected" = "$(snapshot)"
+test "$prices_before" = "$(price_snapshot)"
 test "$pieces_before" = "$(family_snapshot)"
+check_prices
 test "$(sql -c "select count(*) from attachment a join person p on p.id=a.subject join person f on f.id=p.contact join photo_consent c on c.id=a.id where p.name='Priya' and f.name='Meena' and c.capture and not c.sharing and a.object='$key'")" = 1
 test "$(sql -c "select count(*) from work_order w join order_item i on i.order_id=w.id join item_event e on e.item=i.id join attachment a on a.item=i.id and a.subject=i.wearer where w.booked is not null and i.job='Churidar' and i.notes='Private' and e.action='book'")" = 1
 test "$(sql -c "select count(*) from attachment where item is null and object='$legacy'")" = 1
@@ -294,7 +346,7 @@ const data=await download({object:process.env.OBJECT,bytes:Number(process.env.SI
 const m=await sharp(data).metadata();
 if(m.width!==1024||m.height!==2048||m.exif||m.xmp||m.iptc||m.orientation)throw Error("Restored metadata or geometry");
 console.log("Restored private WebP: checksum, dimensions and metadata passed")'
-test "$(sql -c 'select count(*) from receipt')" = 2
+test "$(sql -c 'select count(*) from receipt')" = 7
 test "$(sql -c 'select count(*) from account')" = 2
 test "$(sql -c 'select (select count(password) from account)+(select count(*) from session)+(select count(*) from recovery_code)+(select count(*) from verification)')" = 0
 test "$(sql <<'SQL'
@@ -302,7 +354,11 @@ BEGIN;
 SELECT set_config('app.workspace',workspace::text,true) IS NOT NULL AS scoped FROM owner WHERE actor='second' \gset
 SET LOCAL ROLE stitch_app;
 SET LOCAL app.actor='second';
-SELECT count(*)=1 AND bool_and(NOT onboarded AND unit IS NULL) FROM workspace;
+SELECT count(*)=1 AND bool_and(NOT onboarded AND unit IS NULL)
+ AND NOT EXISTS(SELECT FROM usual_rate) AND NOT EXISTS(SELECT FROM price_line)
+ AND NOT EXISTS(SELECT FROM price_quote) AND NOT EXISTS(SELECT FROM price_allocation)
+ AND NOT EXISTS(SELECT FROM current_quote) AND NOT EXISTS(SELECT FROM current_share)
+ FROM workspace;
 ROLLBACK;
 SQL
 )" = t

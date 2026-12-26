@@ -1,3 +1,4 @@
+import { pricingAccess } from "./pricing-access.ts";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -10,7 +11,7 @@ try {
 	if (
 		!(
 			await client.query(
-				"select version from foundation_version where version=8",
+				"select version from foundation_version where version=9",
 			)
 		).rowCount
 	)
@@ -18,6 +19,7 @@ try {
 	const { rows } = await client.query(
 		`select 1 from pg_roles where rolname='stitch_app' and not rolsuper and not rolbypassrls
  and has_table_privilege(oid,'workspace','SELECT')
+ and ${pricingAccess}
  and has_column_privilege(oid,'order_item','quantity','UPDATE')
  and has_column_privilege(oid,'order_item','set_no','UPDATE')`,
 	);

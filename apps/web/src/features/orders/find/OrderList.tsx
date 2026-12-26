@@ -1,3 +1,4 @@
+import { pricingLabel } from "../quote/pricing";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -161,6 +162,9 @@ function Entry({
 				</span>
 				<span className="job-state">
 					<Status row={row} />
+					<span className="ledger-price workshop-value">
+						{pricingLabel(order.items)}
+					</span>
 					{held.slice(0, 1).map((i) => (
 						<span className="job-hold" key={i.item}>
 							<PauseCircle aria-hidden />
@@ -195,9 +199,11 @@ function Entry({
 	);
 }
 export function OrderList({
+	rates,
 	wearer,
 	onPick,
 }: {
+	rates?: () => void;
 	wearer?: Person;
 	onPick?: (item?: string) => void;
 }) {
@@ -261,15 +267,20 @@ export function OrderList({
 							<h1 tabIndex={-1}>Orders</h1>
 							<p className="client-hint">Recently updated first</p>
 						</div>
-						<Link
-							className={buttonVariants()}
-							to="/orders"
-							search={{ create: true }}
-							preload={false}
-						>
-							<Plus aria-hidden data-icon="inline-start" />
-							New order
-						</Link>
+						<div className="client-actions">
+							<Button variant="outline" data-return="rates" onClick={rates}>
+								Usual rates
+							</Button>
+							<Link
+								className={buttonVariants()}
+								to="/orders"
+								search={{ create: true }}
+								preload={false}
+							>
+								<Plus aria-hidden data-icon="inline-start" />
+								New order
+							</Link>
+						</div>
 					</header>
 					<div className="client-tools job-tools">
 						<div className="client-search">

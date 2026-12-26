@@ -1,6 +1,6 @@
 # StitchJot · private workspace
 
-T003 implements email/password registration, sign-in, studio onboarding, a responsive dashboard and measurement units. T004 adds recovery codes, session controls, restricted operator assistance and encrypted database recovery. T005 adds Clients, private reference photos and paired database/photo recovery. T006 adds the single-job order book. [T007](docs/implementation-plans/T007-family-order.md) adds family orders, quantities and sets. Use synthetic data only. [T007 evidence](docs/implementation-plans/T007-verification.md) · [T006 plan](docs/implementation-plans/T006-single-job.md) · [T006 evidence](docs/implementation-plans/T006-verification.md) · [T005 evidence](docs/implementation-plans/T005-verification.md) · [T003 evidence](docs/implementation-plans/T003-verification.md) · [Plan](docs/implementation-plans/T003-workspace-foundation.md)
+T003 implements email/password registration, sign-in, studio onboarding, a responsive dashboard and measurement units. T004 adds recovery codes, session controls, restricted operator assistance and encrypted database recovery. T005 adds Clients, private reference photos and paired database/photo recovery. T006 adds the single-job order book. [T007](docs/implementation-plans/T007-family-order.md) adds family orders, quantities and sets. [T008](docs/implementation-plans/T008-confirm-quote.md) adds usual rates, estimates and confirmed agreements. Use synthetic data only. [T008 evidence](docs/implementation-plans/T008-verification.md) · [T007 evidence](docs/implementation-plans/T007-verification.md) · [T006 plan](docs/implementation-plans/T006-single-job.md) · [T006 evidence](docs/implementation-plans/T006-verification.md) · [T005 evidence](docs/implementation-plans/T005-verification.md) · [T003 evidence](docs/implementation-plans/T003-verification.md) · [Plan](docs/implementation-plans/T003-workspace-foundation.md)
 
 ## Start a disposable workspace
 
@@ -46,7 +46,21 @@ For a family, choose **Add item** or **Copy item** in the editor or on a saved i
 
 For identical pieces set **Quantity** before booking. Once saved, choose **Split off one**, check the counts, then choose **Confirm split** to manage a separate piece. A quantity of three becomes two and one. Repeat to separate all three. Until split, changes apply to the entire quantity. Both rows retain the existing promise and any hold. References remain on the original. Split before details diverge or cloth is cut.
 
-**Upgrading from T005 or T006:** drain old writers, rebuild and migrate to schema 8 with the same secrets and volumes. If operations roles are installed, refresh grants with `docker compose run --rm --no-deps provision-ops checks-only`, rebuild both archive jobs and rehearse a fresh paired backup. Restore older archives with their matching release. See [recovery operations](docs/implementation-plans/T004-operations.md).
+## Rates and quotes
+
+Choose **Orders → Usual rates** to save a named starting price per piece, metre or other unit. On a saved draft or booking, select a numbered garment or service with a wearer and choose **Quote item**. For one shared price choose **Quote Set 1** on a member of that set. Enter a share for each piece or choose **Divide equally**. The shares must add up to the final price.
+
+For a simple blouse, type the stitching price or choose a saved rate. Search by name if you have several. Adjusting this quote leaves the usual rate alone. Changing a usual rate leaves saved quotes alone.
+
+- Open **Charge details** to check the quantity and unit or set a fixed amount for the whole charge.
+- Use **Add charge** and choose a category for lining or other work. Choose who supplies each material. Customer supplies carry no charge. Add labour separately.
+- Open **Discount or final price** to negotiate. A final price requires a reason and replaces the discounted total.
+- **Save estimate** keeps unfinished work. Reopen with **Edit estimate**. Booking and price confirmation are separate.
+- After booking, choose **Review price** and check the wearer, charges and any set shares. Use **Edit** beside a charge to correct it. Choose **Confirm price** only when the customer agrees.
+
+Confirmed prices stay fixed. Use **Quote additional work** on the relevant item for an extra charge. A copy starts unpriced. Before splitting, finish or discard any pending estimate on that item. A split preserves the agreed total, including additional work. Order totals show agreed amounts and the wearer’s history shows only that wearer’s share. No payment is recorded.
+
+**Upgrading from T005 through T007 or an earlier T008 build** requires draining old writers and keeping the same secrets and volumes. Run the rebuilt migrator through [0009](apps/web/drizzle/0009_pricing_integrity.sql) even if the database reports schema 9. The archive format stays at 9 while 0009 adds checks for sealed prices. With the app stopped, use `docker compose build migrate app`, then `docker compose run --rm migrate`. If operations roles are installed, refresh grants with `docker compose run --rm --no-deps provision-ops checks-only`, rebuild both archive jobs and rehearse a fresh paired backup. Start the updated app and verify `/health/ready` before accepting new work. Restore older archives with their matching release. See [recovery operations](docs/implementation-plans/T004-operations.md).
 
 ## Account recovery and backups
 

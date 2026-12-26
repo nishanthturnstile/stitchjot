@@ -25,7 +25,7 @@ test("scoped transactions, lost reply, forged scope, rollback and concurrent sav
 					"select count(*)::int as n from drizzle.__drizzle_migrations",
 				)
 			).rows[0].n,
-		).toBe(8);
+		).toBe(10);
 		expect((await admin.query("select 1 from owner")).rowCount).toBe(0);
 		for (const id of [a, b]) {
 			await admin.query(
@@ -1049,3 +1049,908 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 		await Promise.all([pool.end(), admin.end()]);
 	}
 });
+
+import { pricingLabel, type Quote } from "../src/features/orders/quote/pricing";
+const pricingTest = test.extend("studio", async ({ onTestFinished }) => {
+	const admin = new pg.Client(connection("stitch_migrate"));
+	const pool = new pg.Pool({ ...connection(), max: 3 });
+	const uuid = () => crypto.randomUUID();
+	const a = { actor: uuid(), session: uuid() },
+		b = { actor: uuid(), session: uuid() };
+	const act = (q: unknown, user: Identity = a) =>
+		run(pool, user, true, (c) => orders(c, orderRequest.parse(q)));
+	onTestFinished(async () => {
+		await Promise.all([pool.end(), admin.end()]);
+	});
+	await admin.connect();
+	for (const { actor, session } of [a, b]) {
+		await admin.query(
+			"insert into \"user\"(id,name,email) values($1,'Test',$2)",
+			[actor, actor + "@example.test"],
+		);
+		await admin.query(
+			"insert into workspace(id,studio,tailor,onboarded,unit) values($1,'Test','Test',true,'cm')",
+			[actor],
+		);
+		await admin.query("insert into owner(actor,workspace) values($1,$2)", [
+			actor,
+			actor,
+		]);
+		await admin.query(
+			"insert into session(id,user_id,token,expires_at,updated_at) values($1,$2,$3,now()+interval '1 hour',now())",
+			[session, actor, uuid()],
+		);
+	}
+	async function person(name: string, contact: string | null = null) {
+		const result = await run(pool, a, true, (c) =>
+			clients(c, {
+				op: "save",
+				command: uuid(),
+				version: contact ? 1 : 0,
+				id: null,
+				contact,
+				details: { ...blank, name, phone: contact ? "" : "555 4321" },
+			}),
+		);
+		if (result.status !== "saved") throw Error("create");
+		return result.id;
+	}
+	const contact = await person("Meena"),
+		wearer = await person("Priya", contact);
+
+	const items = [
+		{ ...fresh(contact), job: "Saree blouse", quantity: 2 },
+		{ ...fresh(wearer), job: "Kurti", setNo: 1 },
+		{ ...fresh(wearer), job: "Straight pant", setNo: 1 },
+	].map((i) => ({ ...i, delivery: "2027-01-01" }));
+	const book = {
+		op: "book",
+		command: uuid(),
+		contact,
+		booking: "2026-12-26",
+		id: null,
+		version: 0,
+		items,
+	};
+	const create = async (data: unknown) => {
+		const result = await act(data);
+		if (result.status !== "saved") throw Error(result.status);
+		return result.id;
+	};
+	const id = await create({ ...book, op: "draft" });
+	async function open(key = id) {
+		const r = await act({ op: "open", id: key });
+		if (r.status !== "opened") throw Error(r.status);
+		return r.order;
+	}
+	const initial = await open();
+	expect(initial.prices).toEqual([]);
+	expect(initial.items.map((i) => i.agreed)).toEqual([null, null, null]);
+	const [pair, kurti, pant] = initial.items.map((i) => i.item) as [
+		string,
+		string,
+		string,
+	];
+	const rate = {
+		category: "Stitching" as const,
+		description: "Blouse",
+		rate: "600",
+		unit: "piece",
+	};
+	const usual = { op: "rate", rate, id: null, version: 0, command: uuid() };
+
+	const line = {
+		...rate,
+		supplier: "" as const,
+		quantity: "2",
+		override: "",
+	};
+	const price: Quote = {
+		extraFor: null,
+		replaces: null,
+		shares: [{ item: pair, amount: "" }],
+		lines: [line],
+		final: "",
+		discount: "",
+		reason: "",
+	};
+	return {
+		admin,
+		pool,
+		uuid,
+		a,
+		b,
+		act,
+		create,
+		open,
+		initial,
+		book,
+		items,
+		id,
+		contact,
+		wearer,
+		pair,
+		kurti,
+		pant,
+		usual,
+		line,
+		price,
+	};
+});
+
+pricingTest(
+	"Q03–09 pricing scope, replay, concurrency, split conservation and immutable history",
+	async ({ studio }) => {
+		const {
+			pool,
+			uuid,
+			a,
+			b,
+			act,
+			create,
+			open,
+			book,
+			items,
+			id,
+			wearer,
+			pair,
+			kurti,
+			pant,
+			usual,
+			line,
+			price,
+		} = studio;
+		const rate = usual.rate;
+		const rateId = await create(usual);
+		expect(await create(usual)).toBe(rateId);
+		expect(await act({ op: "rates" }, b)).toMatchObject({ rates: [] });
+		expect(
+			await act({ ...usual, id: rateId, version: 1, command: uuid() }, b),
+		).toMatchObject({ status: "conflict" });
+		const draft = {
+			op: "estimate",
+			command: uuid(),
+			id,
+			version: 1,
+			quote: { ...price, lines: [{ ...line, rate: "" }] },
+		};
+		expect(await act({ ...draft, op: "confirm", quote: price })).toMatchObject({
+			status: "blocked",
+		});
+		expect(await act(draft)).toMatchObject({ version: 2 });
+		const estimate = await open();
+		expect(estimate.prices[0]?.total).toBeNull();
+		expect(estimate.prices[0]?.quote.lines[0]?.rate).toBe("");
+		expect(
+			await act({
+				...book,
+				id,
+				command: uuid(),
+				version: 2,
+				...editable(estimate),
+			}),
+		).toMatchObject({ version: 3 });
+		const confirm = {
+			op: "confirm",
+			command: uuid(),
+			id,
+			version: 3,
+			quote: { ...price, replaces: estimate.prices[0]!.id },
+		};
+		expect(await act(confirm, b)).toMatchObject({ status: "missing" });
+		expect(await act(confirm, { ...a, session: b.session })).toMatchObject({
+			status: "denied",
+		});
+		expect(
+			await act({
+				...confirm,
+				quote: { ...confirm.quote, lines: [{ ...line, rate: "-1" }] },
+			}),
+		).toMatchObject({ status: "blocked" });
+		// A failed last insert must not consume a receipt or replace the estimate.
+		await expect(
+			run(pool, a, true, async (c) => {
+				const saved = await orders(c, orderRequest.parse(confirm));
+				expect(saved.status).toBe("saved");
+				throw Error("rollback agreement");
+			}),
+		).rejects.toThrow("rollback agreement");
+		expect((await open()).prices).toEqual(estimate.prices);
+		expect(
+			await act({ op: "check", command: confirm.command, abandon: false }),
+		).toMatchObject({ status: "missing" });
+		const win = await Promise.all([act(confirm), act(confirm)]);
+		expect(win[0]).toMatchObject({ version: 4 });
+		expect(win[0]).toEqual(win[1]);
+		expect(await act({ ...confirm, quote: price })).toMatchObject({
+			status: "conflict",
+		});
+		expect(
+			await act({ ...confirm, command: uuid(), version: 4, quote: price }),
+		).toMatchObject({ status: "blocked" });
+		const suit = {
+			...price,
+			lines: [{ ...line, quantity: "1", unit: "set", rate: "1000" }],
+			shares: [
+				{ item: kurti, amount: "650" },
+				{ item: pant, amount: "350" },
+			],
+		};
+		const agree = { ...confirm, version: 4, command: uuid(), quote: suit };
+		for (const shares of [
+			[{ item: kurti, amount: "649" }, suit.shares[1]],
+			[{ item: pair, amount: "650" }, suit.shares[1]],
+			[{ item: uuid(), amount: "650" }, suit.shares[1]],
+			[suit.shares[0], suit.shares[0]],
+		])
+			expect(await act({ ...agree, quote: { ...suit, shares } })).toMatchObject(
+				{ status: "blocked" },
+			);
+		const race = await Promise.all([
+			act(agree),
+			act({ ...agree, command: uuid() }),
+		]);
+		expect(race.map((r) => r.status).sort()).toEqual(["conflict", "saved"]);
+		const family = await open();
+		expect(family.items.map((i) => i.agreed)).toEqual([
+			"120000",
+			"65000",
+			"35000",
+		]);
+		expect(pricingLabel(family.items)).toBe("Agreed ₹2,200");
+		expect(
+			await act({
+				...agree,
+				command: uuid(),
+				version: 5,
+				quote: { ...price, shares: [{ item: pant, amount: "" }] },
+			}),
+		).toMatchObject({ status: "blocked" });
+		const list = { op: "list", filter: "All", page: 0, wearer };
+		const result = await act(list);
+		if (result.status !== "listed") throw Error();
+		expect(pricingLabel(result.rows[0]!.items)).toBe("Agreed ₹1,000");
+		const changeRate = {
+			...usual,
+			command: uuid(),
+			id: rateId,
+			version: 1,
+			rate: { ...rate, rate: "750" },
+		};
+		expect(await act(changeRate)).toMatchObject({ version: 2 });
+		expect(await act({ ...changeRate, command: uuid() })).toMatchObject({
+			status: "conflict",
+		});
+		expect(await act({ op: "rates" })).toMatchObject({
+			rates: [{ rate: "750" }],
+		});
+		expect((await open()).prices).toEqual(family.prices);
+		const update = {
+			op: "update",
+			id,
+			version: 5,
+			command: uuid(),
+			...editable(family),
+		};
+		expect(
+			await act({
+				...update,
+				items: update.items.map((i) => ({ ...i, setNo: null })),
+			}),
+		).toMatchObject({ status: "blocked" });
+		const copy = { ...update.items[0]!, quantity: 1, item: null };
+		expect(
+			await act({ ...update, items: [...update.items, copy] }),
+		).toMatchObject({ version: 6 });
+		expect((await open()).items[3]?.agreed).toBeNull();
+		const copied = (await open()).items[3]!.item;
+		const addition = {
+			...confirm,
+			version: 6,
+			command: uuid(),
+			quote: {
+				...price,
+				lines: [{ ...line, quantity: "1", rate: "750" }],
+				shares: [{ item: copied, amount: "" }],
+			},
+		};
+		expect(await act(addition)).toMatchObject({ version: 7 });
+		const extended = await open();
+		expect(extended.prices[2]).toMatchObject({ added: true, total: "75000" });
+		expect(pricingLabel(extended.items)).toBe("Agreed ₹2,950");
+		expect(extended.prices.slice(0, 2)).toEqual(family.prices);
+		await expect(
+			run(pool, a, true, (c) =>
+				c.tx.query(
+					"update order_item set set_no=null where workspace=$1 and order_id=$2",
+					[c.workspace, id],
+				),
+			),
+		).rejects.toMatchObject({ code: "23514" });
+		// Even a correctly scoped direct insert with the right price and references
+		// cannot charge the same item under another base agreement.
+		await expect(
+			run(pool, a, true, async (c) => {
+				const args = [c.workspace, id, uuid()];
+				await c.tx.query(
+					"insert into price_quote(workspace,order_id,id,version,state,added,reason,total) values($1,$2,$3,8,'confirmed',false,'',100)",
+					args,
+				);
+				await c.tx.query(
+					"insert into price_line(workspace,order_id,quote,position,category,description,supplier,unit,thousandths,rate,amount) values($1,$2,$3,1,'Stitching','','','piece',1000,100,100)",
+					args,
+				);
+				await c.tx.query(
+					"insert into price_allocation(workspace,order_id,quote,version,id,item,wearer,quantity,amount) values($1,$2,$3,8,gen_random_uuid(),$4,$5,1,100)",
+					[...args, pant, wearer],
+				);
+				await c.tx.query(
+					"update work_order set version=8 where workspace=$1 and id=$2",
+					[c.workspace, id],
+				);
+			}),
+		).rejects.toMatchObject({ code: "23514" });
+		expect(await open()).toEqual(extended);
+		const triple = await create({
+			...book,
+			command: uuid(),
+			items: [{ ...items[0], quantity: 3 }],
+		});
+		const item = (await open(triple)).items[0]!.item;
+		const three = {
+			...confirm,
+			id: triple,
+			version: 1,
+			command: uuid(),
+			quote: {
+				...price,
+				lines: [{ ...line, quantity: "3", override: "1000" }],
+				shares: [{ item, amount: "" }],
+			},
+		};
+		expect(await act(three)).toMatchObject({ version: 2 });
+		const original = (await open(triple)).prices[0]!;
+		const extra = {
+			...three,
+			version: 2,
+			command: uuid(),
+			quote: {
+				...three.quote,
+				extraFor: original.id,
+				lines: [
+					{ ...line, description: "Gold piping", quantity: "1", rate: "50" },
+				],
+			},
+		};
+		expect(
+			await act({
+				...extra,
+				quote: { ...extra.quote, extraFor: family.prices[0]!.id },
+			}),
+		).toMatchObject({ status: "blocked" });
+		expect(await act(extra)).toMatchObject({ version: 3 });
+		const withExtra = await open(triple);
+		expect(withExtra.prices[0]).toEqual(original);
+		expect(withExtra.prices[1]?.added).toBe(true);
+		expect(withExtra.items[0]?.agreed).toBe("105000");
+		const split = {
+			op: "split",
+			command: uuid(),
+			version: 3,
+			item,
+			id: triple,
+		};
+		await expect(
+			run(pool, a, true, async (c) => {
+				await orders(c, orderRequest.parse(split));
+				throw Error("rollback");
+			}),
+		).rejects.toThrow("rollback");
+		expect(await open(triple)).toEqual(withExtra);
+		const splits = await Promise.all([act(split), act(split)]);
+		expect(splits[0]).toEqual(splits[1]);
+		expect(await act({ ...split, command: uuid(), version: 4 })).toMatchObject({
+			version: 5,
+		});
+		expect(await act(split)).toEqual(splits[0]);
+		expect(await act(three)).toMatchObject({ version: 2 });
+		const done = await open(triple);
+		expect(done.items.map((i) => i.quantity)).toEqual([1, 1, 1]);
+		expect(pricingLabel(done.items)).toBe("Agreed ₹1,050");
+		const shares = done.prices[0]!.allocations;
+		expect(shares).toHaveLength(5);
+		expect(shares[0]).toEqual({ ...original.allocations[0], active: false });
+		expect(
+			shares
+				.filter((s) => s.active)
+				.map((s) => s.amount)
+				.sort(),
+		).toEqual(["33333", "33333", "33334"]);
+		// PostgreSQL numeric division can round at this scale before floor().
+		// Verify exact agreement with the bigint calculator through readback.
+		const boundary = await create({
+			...book,
+			command: uuid(),
+			items: [{ ...items[0], quantity: 1 }],
+		});
+		const boundaryItem = (await open(boundary)).items[0]!.item;
+		await create({
+			...three,
+			command: uuid(),
+			id: boundary,
+			quote: {
+				...price,
+				shares: [{ item: boundaryItem, amount: "" }],
+				lines: [
+					{ ...line, quantity: "1", rate: "92233720368547758.06" },
+					{ ...line, quantity: "0.005", rate: "1" },
+				],
+			},
+		});
+		const maximum = await open(boundary);
+		expect(maximum.items[0]?.agreed).toBe("9223372036854775807");
+		// Go through the runtime database role independently of the order API.
+		// None of these writes may change the work or reopen a sealed breakdown.
+		for (const statement of [
+			"update order_item set job='Kurti' where workspace=$1 and order_id=$2",
+			"update order_item set custom='Different work' where workspace=$1 and order_id=$2",
+			"update work_order set booked=null where workspace=$1 and id=$2",
+			"update work_order set version=1 where workspace=$1 and id=$2",
+		]) {
+			await expect
+				.soft(
+					run(pool, a, true, async ({ tx, workspace }) => {
+						await tx.query(statement, [workspace, boundary]);
+						if (statement.includes("version=1")) {
+							await tx.query(
+								`insert into price_line select workspace,order_id,quote,3,category,description,supplier,unit,thousandths,rate,override,amount
+							 from price_line where workspace=$1 and order_id=$2 and position=2`,
+								[workspace, boundary],
+							);
+							await tx.query(
+								"update work_order set version=2 where workspace=$1 and id=$2",
+								[workspace, boundary],
+							);
+						}
+						await tx.query("set constraints all immediate");
+						throw Error("Database accepted: " + statement);
+					}),
+				)
+				.rejects.toMatchObject({ code: "23514" });
+		}
+		expect(maximum.prices[0]?.quote.lines[0]?.rate).toBe(
+			"92233720368547758.06",
+		);
+		expect(maximum.prices[0]?.quote.lines[1]?.quantity).toBe("0.005");
+		for (const table of [
+			"price_line",
+			"price_allocation",
+			"price_quote",
+			"usual_rate",
+			"current_share",
+			"current_quote",
+		]) {
+			expect((await pool.query("select * from " + table)).rowCount).toBe(0);
+			expect(
+				await run(
+					pool,
+					b,
+					false,
+					async (c) => (await c.tx.query("select * from " + table)).rowCount,
+				),
+			).toBe(0);
+		}
+		await expect(
+			run(pool, a, true, (c) => c.tx.query("update price_quote set total=0")),
+		).rejects.toMatchObject({ code: "42501" });
+		await expect(
+			run(pool, a, true, (c) =>
+				c.tx.query(
+					"insert into price_line select workspace,order_id,quote,50,category,description,supplier,unit,thousandths,rate,override,amount from price_line limit 1",
+				),
+			),
+		).rejects.toMatchObject({ code: "23514" });
+	},
+	20000,
+);
+
+// Use literal paise from the worked examples. Read base tables independently
+// of the application snapshots, leaf views and UI formatting.
+pricingTest(
+	"Q01–03 raw prices, discount, supplies, line rounding and all categories",
+	async ({ studio }) => {
+		const { admin, uuid, act, create, open, book, items, price, line } = studio;
+		const id = await create({
+			...book,
+			command: uuid(),
+			items: [
+				{ ...items[0], quantity: 1 },
+				{ ...items[1], job: "Saree fall", setNo: null },
+				{ ...items[2], setNo: null },
+			],
+		});
+		const [first, second, third] = (await open(id)).items.map((i) => i.item);
+		const one = { ...line, quantity: "1" };
+		const charges = [
+			one,
+			{ ...one, category: "Lining", supplier: "Tailor", rate: "150" },
+		];
+		const negotiated = {
+			...price,
+			shares: [{ item: first, amount: "" }],
+			lines: charges,
+			discount: "50",
+		};
+		const common = { id, op: "confirm", version: 1, command: uuid() };
+		expect(
+			await act({ ...common, op: "estimate", quote: negotiated }),
+		).toMatchObject({ version: 2 });
+		const estimate = (await open(id)).prices[0]!;
+		await create({
+			...common,
+			version: 2,
+			command: uuid(),
+			quote: {
+				...negotiated,
+				replaces: estimate.id,
+				final: "675",
+				reason: "Festival",
+			},
+		});
+		const half = { ...one, quantity: "0.5", rate: "0.01" };
+		await create({
+			...common,
+			version: 3,
+			command: uuid(),
+			quote: {
+				...price,
+				shares: [{ item: second, amount: "" }],
+				lines: [half, half],
+			},
+		});
+		await create({
+			...common,
+			version: 4,
+			command: uuid(),
+			quote: {
+				...price,
+				shares: [{ item: third, amount: "" }],
+				lines: [
+					{ ...one, category: "Fabric", supplier: "Customer", rate: "" },
+					{ ...one, category: "Padding", supplier: "Tailor", rate: "35" },
+					{
+						...half,
+						category: "Accessories and decoration",
+						supplier: "Tailor",
+						quantity: "0.499",
+					},
+					{
+						...one,
+						category: "Customisation and alteration",
+						rate: "100.25",
+						quantity: "1.125",
+					},
+					{
+						...one,
+						category: "Other charges",
+						rate: "18.15",
+						quantity: "5",
+						override: "11.12",
+					},
+				],
+			},
+		});
+		const persisted = await admin.query(
+			`select q.state,q.discount,q.final,q.total,
+	array(select amount::text from price_line where quote=q.id order by position) as lines,
+	array(select amount::text from price_allocation where quote=q.id) as shares
+	from price_quote q where q.order_id=$1 order by q.version`,
+			[id],
+		);
+		expect(persisted.rows).toEqual([
+			{
+				state: "estimate",
+				discount: "5000",
+				final: null,
+				total: "70000",
+				lines: ["60000", "15000"],
+				shares: ["70000"],
+			},
+			{
+				state: "confirmed",
+				discount: "5000",
+				final: "67500",
+				total: "67500",
+				lines: ["60000", "15000"],
+				shares: ["67500"],
+			},
+			{
+				state: "confirmed",
+				discount: null,
+				final: null,
+				total: "2",
+				lines: ["1", "1"],
+				shares: ["2"],
+			},
+			{
+				state: "confirmed",
+				discount: null,
+				final: null,
+				total: "15890",
+				lines: ["0", "3500", "0", "11278", "1112"],
+				shares: ["15890"],
+			},
+		]);
+		expect((await open(id)).items.map((i) => i.agreed)).toEqual([
+			"67500",
+			"2",
+			"15890",
+		]);
+	},
+);
+
+pricingTest(
+	"Q06–08 split added work before price, conserve allocations on repeated splits and serialize competing changes",
+	async ({ studio }) => {
+		const { admin, uuid, act, create, open, book, items, price, line } = studio;
+		const id = await create({ ...book, command: uuid(), items: [items[0]] });
+		const single = await open(id);
+		const original = single.items[0]!.item;
+		const extra = { ...items[0], quantity: 2 };
+		await create({
+			op: "update",
+			id,
+			...editable(single),
+			items: [...editable(single).items, extra],
+			version: 1,
+			command: uuid(),
+		});
+		const added = (await open(id)).items[1]!.item;
+		await create({ op: "split", id, command: uuid(), item: added, version: 2 });
+		const child = (await open(id)).items[2]!.item;
+		const quote = {
+			...price,
+			shares: [{ item: child, amount: "" }],
+			lines: [{ ...line, quantity: "1" }],
+		};
+		await create({ op: "confirm", id, command: uuid(), version: 3, quote });
+		expect((await open(id)).prices[0]).toMatchObject({
+			added: true,
+			total: "60000",
+		});
+		for (const op of ["split", "update"]) {
+			const key = await create({
+				...book,
+				command: uuid(),
+				items: [{ ...items[0], quantity: 3 }],
+			});
+			const before = await open(key);
+			const item = before.items[0]!.item;
+			const other =
+				op === "split"
+					? { op, id: key, version: 1, item, command: uuid() }
+					: {
+							op,
+							id: key,
+							version: 1,
+							command: uuid(),
+							...editable(before),
+							items: [{ ...editable(before).items[0], design: "Long sleeves" }],
+						};
+			const confirm = {
+				op: "confirm",
+				id: key,
+				version: 1,
+				command: uuid(),
+				quote: {
+					...price,
+					lines: [{ ...line, quantity: "3", override: "1000" }],
+					shares: [{ item, amount: "" }],
+				},
+			};
+			const race = await Promise.all([act(confirm), act(other)]);
+			expect(race.map((r) => r.status).sort()).toEqual(["conflict", "saved"]);
+			const after = await open(key);
+			expect(after.version).toBe(2);
+			expect(after.prices.length).toBe(race[0]!.status === "saved" ? 1 : 0);
+			expect(after.items.map((i) => i.quantity)).toEqual(
+				race[1]!.status === "saved" && op === "split" ? [2, 1] : [3],
+			);
+			expect(after.items[0]!.design).toBe(
+				race[1]!.status === "saved" && op === "update" ? "Long sleeves" : "",
+			);
+		}
+		const triple = await create({
+			...book,
+			command: uuid(),
+			items: [{ ...items[0], quantity: 3 }],
+		});
+		const item = (await open(triple)).items[0]!.item;
+		const command = {
+			op: "confirm",
+			id: triple,
+			command: uuid(),
+			version: 1,
+			quote: {
+				...price,
+				lines: [{ ...line, quantity: "3", override: "1000" }],
+				shares: [{ item, amount: "" }],
+			},
+		};
+		expect(
+			await act({
+				...command,
+				quote: { ...command.quote, shares: [{ item: original, amount: "" }] },
+			}),
+		).toMatchObject({ status: "blocked" });
+		await create(command);
+		for (const version of [2, 3]) {
+			const split = { op: "split", command: uuid(), item, id: triple, version };
+			const result = await act(split);
+			expect(result).toMatchObject({ version: version + 1 });
+			expect(await act(split)).toEqual(result);
+		}
+		expect((await open(triple)).items.map((i) => i.agreed)).toEqual([
+			"33334",
+			"33333",
+			"33333",
+		]);
+		const history = await admin.query(
+			`select a.amount,a.quantity,i.position,a.version,
+	p.amount as previous from price_allocation a join order_item i on i.id=a.item
+	left join price_allocation p on p.id=a.parent where a.order_id=$1 order by a.version,i.position`,
+			[triple],
+		);
+		expect(history.rows).toEqual([
+			{
+				amount: "100000",
+				quantity: 3,
+				position: 1,
+				version: 2,
+				previous: null,
+			},
+			{
+				amount: "66667",
+				quantity: 2,
+				position: 1,
+				version: 3,
+				previous: "100000",
+			},
+			{
+				amount: "33333",
+				quantity: 1,
+				position: 2,
+				version: 3,
+				previous: "100000",
+			},
+			{
+				amount: "33334",
+				quantity: 1,
+				position: 1,
+				version: 4,
+				previous: "66667",
+			},
+			{
+				amount: "33333",
+				quantity: 1,
+				position: 3,
+				version: 4,
+				previous: "66667",
+			},
+		]);
+	},
+);
+
+pricingTest(
+	"Q09 invalid requests and forged breakdowns fail without allocating money",
+	async ({ studio }) => {
+		const {
+			uuid,
+			act,
+			create,
+			open,
+			book,
+			items,
+			price,
+			line,
+			pool,
+			a,
+			b,
+			contact,
+		} = studio;
+		const id = await create({ ...book, command: uuid(), items: [items[0]] });
+		const before = await open(id);
+		const item = before.items[0]!.item;
+		const quote = { ...price, shares: [{ item, amount: "" }] };
+		const attempt = { op: "confirm", command: uuid(), id, version: 1 };
+		const fabric = {
+			...line,
+			category: "Fabric",
+			supplier: "Customer",
+			rate: "",
+		};
+		const foreign = await act(
+			{ ...book, op: "draft", contact: "", command: uuid(), items: [fresh()] },
+			b,
+		);
+		if (foreign.status !== "saved") throw Error(foreign.status);
+		const wrong = await act({ op: "open", id: foreign.id }, b);
+		if (wrong.status !== "opened") throw Error(wrong.status);
+		for (const changes of [
+			{
+				lines: [fabric],
+				final: "5",
+				reason: "Customer is supplying the cloth",
+			},
+			{ lines: [{ ...fabric, override: "20" }] },
+			{ lines: [{ ...line, category: "Lining" }] },
+			{ discount: "1200.01" },
+			{ discount: "-1" },
+			{ final: "1100", reason: "\t  " },
+			{ shares: [{ item: wrong.order.items[0]!.item, amount: "" }] },
+			...[
+				{ quantity: "0" },
+				{ quantity: "-1" },
+				{ quantity: "1.0001" },
+				{ quantity: "2147483.648" },
+				{ rate: "NaN" },
+				{ rate: "Infinity" },
+				{ rate: "-1" },
+				{ rate: "10,25" },
+				{ rate: "1.111" },
+				{ rate: "92233720368547758.08" },
+				{ rate: "92233720368547758.07", override: "1" },
+			].map((invalid) => ({ lines: [{ ...line, ...invalid }] })),
+		]) {
+			expect(
+				await act({ ...attempt, quote: { ...quote, ...changes } }),
+			).toMatchObject({ status: "blocked" });
+		}
+		for (const changed of [
+			{ total: "1" },
+			{ lines: [{ ...line, amount: "1" }] },
+			{ lines: [{ ...line, rate: Infinity }] },
+		]) {
+			expect(
+				orderRequest.safeParse({ ...attempt, quote: { ...quote, ...changed } })
+					.success,
+			).toBe(false);
+		}
+		// Attempt the same classes of invalid records directly under RLS. The
+		// prices and allocation must also agree for an estimate with a stated total.
+		for (const [state, total, rate, override, amount, share] of [
+			["estimate", 101, 100, null, 100, 101],
+			["estimate", 100, 100, null, 100, 99],
+			["confirmed", 100, 100, null, 100, 99],
+			["confirmed", 100, 100, null, 99, 100],
+			["confirmed", 100, "9223372036854775807", 100, 100, 100],
+		] as const) {
+			await expect(
+				run(pool, a, true, async ({ workspace, tx }) => {
+					const args = [workspace, id, uuid()];
+					await tx.query(
+						"insert into price_quote(workspace,order_id,id,version,state,added,reason,total) values($1,$2,$3,2,$4,false,'',$5)",
+						[...args, state, total],
+					);
+					await tx.query(
+						"insert into price_line(workspace,order_id,quote,position,category,description,supplier,unit,thousandths,rate,override,amount) values($1,$2,$3,1,'Stitching','','','piece',$4,$5,$6,$7)",
+						[...args, override ? 2000 : 1000, rate, override, amount],
+					);
+					await tx.query(
+						"insert into price_allocation(workspace,order_id,quote,version,id,item,wearer,quantity,amount) values($1,$2,$3,2,gen_random_uuid(),$4,$5,2,$6)",
+						[...args, item, contact, share],
+					);
+					await tx.query(
+						"update work_order set version=2 where workspace=$1 and id=$2",
+						[workspace, id],
+					);
+				}),
+			).rejects.toMatchObject({ code: "23514" });
+		}
+		expect(await open(id)).toEqual(before);
+		expect(
+			await act({ op: "check", command: attempt.command, abandon: false }),
+		).toMatchObject({ status: "missing" });
+		expect(await act({ ...attempt, quote })).toMatchObject({ version: 2 });
+	},
+);

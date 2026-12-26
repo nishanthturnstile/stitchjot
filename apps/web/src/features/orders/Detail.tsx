@@ -1,3 +1,5 @@
+import { PricePanel, splitMessage, type Scope } from "./quote/Breakdown";
+import { pricingLabel, partition, rupees } from "./quote/pricing";
 import { useState, useRef } from "react";
 import { Notes, hasNotes } from "./Notes";
 import { Pieces } from "./Pieces";
@@ -146,7 +148,19 @@ export function Summary({
 		</div>
 	);
 }
-function SplitQuantity({ job, split }: { job: Job; split: () => void }) {
+function SplitQuantity({
+	job,
+	split,
+	order,
+}: {
+	job: Job;
+	split: () => void;
+	order: Order;
+}) {
+	const separated = order.prices
+		.flatMap((p) => p.allocations)
+		.filter((a) => a.active && a.item === job.item && a.amount !== null)
+		.reduce((n, a) => n + partition(BigInt(a.amount!), job.quantity)[1], 0n);
 	const [confirm, show] = useState(false);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const cancel = useRef<HTMLButtonElement>(null);
@@ -162,6 +176,7 @@ function SplitQuantity({ job, split }: { job: Job; split: () => void }) {
 			}}
 		>
 			<strong>{job.quantity} identical pieces</strong>
+			{splitMessage(job) && <p>{splitMessage(job)}</p>}
 			<p>
 				{confirm
 					? "Separate one " +
@@ -178,6 +193,13 @@ function SplitQuantity({ job, split }: { job: Job; split: () => void }) {
 					<p className="split-math">
 						{job.quantity - 1} remaining + 1 separate = {job.quantity} total
 					</p>
+					{job.agreed !== null && (
+						<p className="workshop-value">
+							The remaining {job.quantity - 1} keep{" "}
+							{rupees(BigInt(job.agreed) - separated)}. The separate piece gets{" "}
+							{rupees(separated)}. The total stays {rupees(job.agreed)}.
+						</p>
+					)}
 					<p>
 						Both keep the same details{job.hold ? " and hold" : ""}. Photos stay
 						with the original item.
@@ -190,7 +212,8 @@ function SplitQuantity({ job, split }: { job: Job; split: () => void }) {
 					</div>
 				</>
 			) : (
-				!job.archived && (
+				!job.archived &&
+				!job.estimated && (
 					<Button
 						ref={trigger}
 						variant="outline"
@@ -210,6 +233,7 @@ function SplitQuantity({ job, split }: { job: Job; split: () => void }) {
 export function Detail({
 	order,
 	selected,
+	price,
 	choose,
 	split,
 	zone,
@@ -218,6 +242,7 @@ export function Detail({
 }: {
 	order: Order;
 	selected: number;
+	price: (scope: Scope) => void;
 	choose: (n: number) => void;
 	split: () => void;
 	zone: string;
@@ -270,7 +295,11 @@ export function Detail({
 								)}
 							</div>
 						)}
+						<p className="workshop-value order-price">
+							Order · {pricingLabel(order.items)}
+						</p>
 						<Pieces
+							prices={order.items}
 							items={order.items}
 							selected={selected}
 							choose={choose}
@@ -302,8 +331,19 @@ export function Detail({
 					mode="detail"
 					{...o}
 				/>
+				<PricePanel
+					order={order}
+					selected={selected}
+					zone={zone}
+					begin={price}
+				/>
 				{o.quantity > 1 && (
-					<SplitQuantity key={order.version} job={o} split={split} />
+					<SplitQuantity
+						order={order}
+						key={order.version}
+						job={o}
+						split={split}
+					/>
 				)}
 				{o.setNo &&
 					!o.booked &&
@@ -333,7 +373,9 @@ export function Detail({
 					)}
 					<Button
 						variant={
-							o.hold || (ready && order.items.length === 1)
+							o.hold ||
+							(o.booked && o.agreed === null) ||
+							(ready && order.items.length === 1)
 								? "outline"
 								: "default"
 						}
@@ -385,6 +427,7 @@ export function Detail({
 					</div>
 				)}
 			</section>
+
 			{hasNotes(o) && (
 				<section>
 					<h2>

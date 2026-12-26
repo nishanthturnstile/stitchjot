@@ -33,14 +33,28 @@ probe() {
 }
 sleep 2
 test "$(probe)" = 200
-for column in quantity set_no; do
- sql "revoke update($column) on order_item from stitch_app"
+check_drift() {
+ sql "$1"
  test "$(probe)" = 503
  if docker compose run --rm migrate; then exit 1; fi
- sql "grant update($column) on order_item to stitch_app"
+ sql "$2"
  test "$(probe)" = 200
+}
+for column in quantity set_no; do
+ check_drift "revoke update($column) on order_item from stitch_app" "grant update($column) on order_item to stitch_app"
 done
-sql 'create or replace view foundation_version as select 9 as version'
+check_drift 'revoke insert on price_allocation from stitch_app' 'grant insert on price_allocation to stitch_app'
+check_drift 'grant truncate on price_line to stitch_app' 'revoke truncate on price_line from stitch_app'
+check_drift 'grant update(id) on usual_rate to stitch_app' 'revoke update(id) on usual_rate from stitch_app'
+# Views owned by stitch_migrate must use caller policies. Losing that setting
+# can expose quotations even if all four underlying tables still force RLS.
+for view in current_quote current_share; do
+ check_drift "alter view $view reset (security_invoker)" "alter view $view set (security_invoker=true)"
+done
+check_drift 'alter table work_order disable trigger guard_priced_revision' 'alter table work_order enable trigger guard_priced_revision'
+check_drift 'alter table order_item disable trigger guard_priced_identity' 'alter table order_item enable trigger guard_priced_identity'
+check_drift 'alter table price_allocation disable trigger conserved_share' 'alter table price_allocation enable trigger conserved_share'
+sql 'create or replace view foundation_version as select 10 as version'
 test "$(probe)" = 503
 if docker compose run --rm migrate; then exit 1; fi
 docker rm -f "$COMPOSE_PROJECT_NAME-api"

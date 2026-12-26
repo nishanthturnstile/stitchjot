@@ -679,8 +679,7 @@
 			margin-inline: 0;
 		}
 	}
-	@media (max-width: 43.99rem),
-		(max-height: 29.99rem) and (max-width: 63.99rem) {
+	@media (max-width: 43.99rem), (max-height: 29.99rem) and (max-width: 63.99rem) {
 		html:has(.studio-layout) {
 			scroll-padding-bottom: calc(var(--edge-bottom) + 5.25rem);
 		}
@@ -1517,7 +1516,7 @@
 	.job-pages {
 		justify-content: center;
 	}
-	@container book (width>=48rem) {
+	@container book (width >= 48rem) {
 		.job-due:not([data-proposed="true"]) .job-due-label {
 			position: absolute;
 			clip-path: inset(50%);
@@ -1558,7 +1557,7 @@
 		background: var(--accent);
 		box-shadow: inset 3px 0 var(--primary);
 	}
-	@container book (width<48rem) {
+	@container book (width < 48rem) {
 		.job-columns {
 			display: none;
 		}
@@ -1598,7 +1597,7 @@
 			gap: 0.625rem;
 		}
 	}
-	@container book (width<26rem) {
+	@container book (width < 26rem) {
 		.job-person .client-mark {
 			display: none;
 		}
@@ -1613,20 +1612,20 @@
 			display: none;
 		}
 		.job-state {
-			grid-column: 1/3;
+			grid-column: 1 / 3;
 			padding-right: 1.25rem;
 			grid-row: 2;
 		}
 		.job-next {
-			grid-area: 2/2;
+			grid-area: 2 / 2;
 		}
 	}
-	@container book (width<20rem) {
+	@container book (width < 20rem) {
 		.order-ledger a {
 			grid-template-columns: minmax(0, 1fr) 1.25rem;
 		}
 		.job-due {
-			grid-area: 2/1;
+			grid-area: 2 / 1;
 			text-align: left;
 			display: flex;
 			flex-wrap: wrap;
@@ -1636,11 +1635,11 @@
 			display: inline;
 		}
 		.job-state {
-			grid-area: 3/1;
+			grid-area: 3 / 1;
 			padding: 0;
 		}
 		.job-next {
-			grid-area: 1/2/4;
+			grid-area: 1 / 2 / 4;
 			align-self: center;
 		}
 	}
@@ -1829,7 +1828,7 @@
 		column-gap: 1rem;
 	}
 	.job-booking [data-slot="field-error"] {
-		grid-column: 1/-1;
+		grid-column: 1 / -1;
 	}
 	.job-more {
 		border-block: 1px solid var(--border);
@@ -1887,13 +1886,13 @@
 	.orders .client-picker:has(:disabled) {
 		opacity: 0.65;
 	}
-	@container clients (width<37rem) {
+	@container clients (width < 37rem) {
 		.job-calendar {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 			gap: 0.75rem;
 		}
 		.job-calendar > div:first-child {
-			grid-column: 1/-1;
+			grid-column: 1 / -1;
 			border-bottom: 1px solid var(--border);
 			padding-bottom: 0.75rem;
 		}
@@ -1914,7 +1913,7 @@
 			gap: 0.125rem;
 		}
 	}
-	@container clients (width<25rem) {
+	@container clients (width < 25rem) {
 		.job-dates {
 			gap: 0.625rem;
 		}
@@ -1931,7 +1930,7 @@
 			padding-inline: 0.375rem;
 		}
 	}
-	@container clients (width<22rem) {
+	@container clients (width < 22rem) {
 		.job-dates,
 		.job-booking [data-slot="field"],
 		.job-calendar {
@@ -2053,7 +2052,7 @@
 	height: auto;
 	min-height: 3.5rem;
 }
-@container clients (width<22rem) {
+@container clients (width < 22rem) {
 	.orders .job-form .job-who .client-bar > button {
 		width: 100%;
 	}
@@ -2256,7 +2255,7 @@
 	}
 	.pieces button > svg {
 		grid-column: 3;
-		grid-row: 1/3;
+		grid-row: 1 / 3;
 	}
 }
 .orders .back-items {
@@ -2358,7 +2357,7 @@ div.job-review {
 	align-items: end;
 }
 .set-choice p {
-	grid-column: 1/-1;
+	grid-column: 1 / -1;
 }
 .set-choice button {
 	grid-column: 2;
@@ -2393,7 +2392,7 @@ div.job-review {
 		align-items: center;
 	}
 	.work-quantity [data-slot="field-error"] {
-		grid-column: 1/-1;
+		grid-column: 1 / -1;
 	}
 	.set-choice {
 		grid-template-columns: minmax(0, 1fr);
@@ -2421,7 +2420,7 @@ div.job-review {
 		justify-items: center;
 	}
 	.count-step input {
-		grid-column: 1/-1;
+		grid-column: 1 / -1;
 		grid-row: 1;
 	}
 	.pieces li button {
@@ -2525,5 +2524,400 @@ div.job-review {
 	}
 	.orders .job-who .job-person + button {
 		padding-inline: 0.5rem;
+	}
+}
+
+/* Quoting follows the focused booking sheet. The amount stays legible
+   independently of how long the work or wearer's name becomes. */
+.orders .quote-stack,
+.orders .quote-history[open],
+.orders .quote-context,
+.orders .quote-panel,
+.orders .quote-totals,
+.orders .quote-footer {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 1rem;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.orders :is(.quote-editor, .quote-rates, .quote-panel) button {
+	white-space: normal;
+	height: auto;
+	max-width: 100%;
+	min-width: min(100%, var(--target));
+	padding-block: 0.5rem;
+	overflow-wrap: anywhere;
+	translate: none;
+}
+.orders :is(.quote-editor, .quote-rates, .quote-panel) button:active {
+	box-shadow: inset 0 0 0 2px currentColor;
+}
+.orders :is(.quote-editor, .quote-rates, .quote-panel) .client-hint,
+.orders .charge-tools small,
+.orders .rate-list small {
+	font-size: 0.9375rem;
+	line-height: 1.35;
+}
+.orders .quote-context {
+	gap: 0.375rem;
+	border-inline-start: 3px solid var(--primary);
+	padding-inline-start: 0.875rem;
+}
+.orders .quote-context strong {
+	font-size: 1.125rem;
+	font-weight: 650;
+}
+.orders .quote-fields,
+.orders .charge-menu {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.25rem), 1fr));
+	gap: 0.75rem;
+}
+.orders .quote-fields > *,
+.orders .quote-options > *,
+.orders .quote-amount > *,
+.orders .charge-row > *,
+.orders .rate-list span {
+	min-width: 0;
+}
+.orders .quote-amount {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 0.25rem 0.75rem;
+}
+.orders .workshop-value,
+.clients .ledger-price {
+	font-variant-numeric: tabular-nums lining-nums;
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+.orders .quote-amount .workshop-value,
+.orders .rate-list .workshop-value {
+	margin-inline-start: auto;
+	text-align: right;
+	font-weight: 650;
+}
+.orders .quote-amount[data-total="true"] {
+	font-size: 1.25rem;
+	font-weight: 650;
+	line-height: 1.3;
+}
+.orders .quote-amount[data-total="true"] .workshop-value {
+	font-size: 1.5rem;
+	font-weight: 700;
+	color: var(--primary);
+}
+.orders .quote-totals {
+	background: var(--muted);
+	border-radius: var(--radius);
+	padding: 1rem;
+	gap: 0.5rem;
+}
+.orders .quote-totals > * + [data-total="true"] {
+	border-top: 1px solid var(--border);
+	padding-top: 0.625rem;
+}
+.orders .quote-totals:empty {
+	display: none;
+}
+.orders .quote-editor .client-editor,
+.orders .charge-edit,
+.orders .quote-extras {
+	gap: 0.75rem;
+}
+/* WebKit can replace min-height with its native popup control height. */
+.orders :is(.quote-editor, .quote-rates) select {
+	height: var(--target);
+}
+.orders .charge-edit input[inputmode="decimal"],
+.orders .quote-editor input[inputmode="decimal"],
+.orders .quote-rates input[inputmode="decimal"] {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+.orders .charge-edit input[id$="-rate"] {
+	font-size: 1.5rem;
+	font-weight: 650;
+	height: 3.5rem;
+}
+/* Keep paise visible on small screens, including the largest bigint price. */
+.orders .quote-fields:has(input[data-long="true"]) {
+	grid-template-columns: minmax(0, 1fr);
+}
+@container clients (width < 26rem) {
+	.orders .charge-edit input[id$="-rate"][data-long="true"],
+	.orders .quote-amount[data-total="true"] .workshop-value[data-long="true"] {
+		font-size: 1rem;
+	}
+}
+@container pieces (width < 28rem) {
+	.pieces li button:has(.piece-price[data-long="true"]) {
+		grid-template-columns: 1.25rem minmax(0, 1fr) 1rem;
+	}
+	.pieces button:has(.piece-price[data-long="true"]) .piece-date {
+		grid-column: 2;
+		max-width: none;
+		text-align: left;
+	}
+	.pieces button:has(.piece-price[data-long="true"]) > svg {
+		grid-column: 3;
+		grid-row: 1 / 3;
+	}
+}
+.orders .charge-edit [data-slot="field"]:has(input[id$="-rate"]) label {
+	font-size: 1.125rem;
+	font-weight: 600;
+}
+.orders .charge-tools,
+.orders .charge-rates,
+.orders .quote-summary,
+.orders .rate-verb {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+.orders .charge-tools {
+	justify-content: space-between;
+}
+.orders .charge-tools button:first-child {
+	padding-inline: 0.25rem;
+}
+.orders .charge-tools small {
+	flex: 1 1 10rem;
+}
+.orders .charge-rates > :is(p, div) {
+	flex-basis: 100%;
+}
+.orders .charge-rates > button:first-child {
+	color: var(--primary);
+}
+.orders .quote-options {
+	gap: 0.75rem;
+}
+.orders .charge-menu {
+	gap: 0.5rem;
+}
+.orders .charge-menu button,
+.orders .quote-editor [role="alert"] button {
+	text-align: start;
+	justify-content: start;
+}
+.orders .charge-menu button {
+	background: var(--muted);
+}
+.orders .quote-extras,
+.orders .quote-set,
+.orders .charge-list > * + * {
+	border-top: 1px solid var(--border);
+	padding-block-start: 0.75rem;
+}
+.orders .charge-list:empty {
+	display: none;
+}
+.orders .quote-stack > button {
+	justify-self: start;
+}
+.orders .charge-row {
+	display: grid;
+	align-items: center;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 0.5rem;
+	padding-block: 0.75rem;
+}
+.orders .charge-row .quote-amount {
+	font-weight: 600;
+}
+.orders .charge-row + .charge-row,
+.orders .rate-list li + li {
+	border-block-start: 1px solid var(--border);
+}
+.orders .charge-row .client-hint {
+	margin-top: 0.25rem;
+}
+.orders .quote-footer {
+	gap: 0.5rem;
+	background: var(--card);
+}
+.orders .quote-footer .client-actions,
+.orders .quote-review-actions {
+	justify-content: flex-end;
+}
+.orders .quote-footer [role="status"] {
+	font-size: 0.875rem;
+	color: var(--muted-foreground);
+}
+.orders .quote-lock,
+.orders .quote-summary strong {
+	display: flex;
+	gap: 0.5rem;
+	align-items: baseline;
+}
+.orders .quote-summary svg,
+.orders .quote-lock svg {
+	width: 1.125rem;
+	height: 1.125rem;
+	align-self: flex-start;
+	flex: none;
+	margin-block-start: 0.1875rem;
+}
+.orders .quote-lock {
+	color: var(--muted-foreground);
+}
+.orders .share-check {
+	color: var(--warning-foreground);
+}
+.orders .share-check[data-complete="true"] {
+	color: var(--success-foreground);
+}
+.orders .quote-panel {
+	gap: 0.5rem;
+	border-block: 1px solid var(--border);
+	padding-block: 0.75rem;
+}
+.orders .quote-summary {
+	justify-content: space-between;
+}
+.orders .quote-summary strong,
+.orders .order-price {
+	font-weight: 650;
+	font-size: 1.125rem;
+	min-width: 0;
+}
+.orders .quote-summary strong svg {
+	color: var(--primary);
+}
+.orders .quote-history summary {
+	display: list-item;
+	padding-block: 0.75rem;
+	min-height: var(--target);
+	cursor: pointer;
+	font-weight: 600;
+	color: var(--primary);
+}
+.orders .quote-history summary:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 3px;
+}
+.orders .quote-history[open] {
+	gap: 0.625rem;
+	padding-block-end: 1rem;
+}
+.orders .quote-history .quote-totals [data-total="true"] .workshop-value {
+	color: var(--foreground);
+	font-size: 1.25rem;
+}
+.orders .set-label {
+	flex-wrap: wrap;
+}
+.orders .set-label .workshop-value {
+	margin-inline-start: auto;
+}
+.orders .pieces .piece-price,
+.clients .ledger-price {
+	font-weight: 600;
+	color: var(--foreground);
+}
+.orders .rate-list button {
+	width: 100%;
+	text-align: left;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 0.75rem;
+	padding-block: 0.875rem;
+}
+.orders .rate-list button > span:first-child {
+	flex: 1 1 6rem;
+	min-width: 0;
+}
+.orders .rate-list .workshop-value,
+.orders .rate-verb {
+	flex: none;
+	max-width: 100%;
+}
+.orders .rate-list small {
+	display: block;
+	color: var(--muted-foreground);
+	font-weight: 400;
+}
+.orders .rate-verb {
+	color: var(--primary);
+}
+.orders .quote-rates .client-footer {
+	position: static;
+}
+@media (hover: hover) and (pointer: fine) {
+	.orders .charge-menu button:hover,
+	.orders .rate-list button:hover {
+		background: var(--accent);
+	}
+}
+@container clients (width < 30rem) {
+	.orders .quote-review-actions > button {
+		flex-grow: 1;
+	}
+	.orders .quote-footer [role="status"] {
+		flex-basis: 100%;
+	}
+}
+@container clients (width < 22rem) {
+	.orders .rate-list button {
+		gap: 0.5rem;
+	}
+	.orders .rate-list button > span:first-child {
+		flex-basis: 100%;
+	}
+	.orders .rate-list .workshop-value {
+		text-align: left;
+		margin-inline-start: 0;
+	}
+
+	.orders .charge-row {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.orders .charge-row button {
+		justify-self: end;
+	}
+	.orders .quote-editor .quote-footer {
+		position: static;
+	}
+}
+@media (height < 40rem) {
+	.orders .quote-editor .quote-footer {
+		position: static;
+	}
+}
+html[style*="--keyboard-overlap"] .orders .quote-editor .quote-footer {
+	position: static;
+}
+@media (forced-colors: active) {
+	.orders .quote-editor button,
+	.orders .quote-totals,
+	.orders .quote-rates button {
+		border: 1px solid ButtonText;
+	}
+}
+
+.orders .quote-editor .charge-name {
+	font-size: 1.125rem;
+	font-weight: 650;
+}
+.orders .quote-stack button[aria-expanded="true"] > svg.lucide-chevron-down {
+	transform: rotate(180deg);
+}
+.orders .client-feedback > button {
+	justify-self: start;
+}
+@container clients (width >= 18rem) {
+	.orders .quote-footer .client-actions button {
+		flex: 1 1 auto;
+	}
+}
+@container clients (width >= 30rem) {
+	.orders .quote-footer .client-actions button {
+		flex: 0 1 auto;
 	}
 }

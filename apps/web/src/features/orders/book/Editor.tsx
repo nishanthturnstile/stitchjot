@@ -1,3 +1,4 @@
+import { priceGuard } from "../quote/pricing";
 import { Quantity, GarmentSet } from "./Quantity";
 import { hasNotes } from "../Notes";
 import { Pieces } from "../Pieces";
@@ -189,6 +190,7 @@ export function Editor({
 	// affect every row. A previously reported index may have been removed.
 	const [validation, report] = useState<Validation>();
 	const current = latest ?? original;
+	const guard = current ? priceGuard(current, items) : "";
 	function parse(intent: Validation) {
 		return change.safeParse({
 			...intent,
@@ -322,6 +324,10 @@ export function Editor({
 		} else heading.current?.focus({ preventScroll: true });
 	}, [picking, review]);
 	function validate(op: Validation["op"], confirm = false) {
+		if (guard) {
+			document.getElementById("price-guard")?.focus();
+			return;
+		}
 		const intent = { op, command: crypto.randomUUID() };
 		const parsed = parse(intent);
 		if (!parsed.success) {
@@ -417,7 +423,6 @@ export function Editor({
 						type={
 							["booking", "trial", "delivery"].includes(k) ? "date" : "text"
 						}
-
 						maxLength={k === "custom" ? 100 : k === "occasion" ? 120 : 160}
 						placeholder={
 							k === "cloth" ? "Who will supply the cloth?" : undefined
@@ -524,6 +529,17 @@ export function Editor({
 								? "Edit details"
 								: "Edit draft"}
 				</h1>
+				{guard ? (
+					<p id="price-guard" role="alert" tabIndex={-1}>
+						{guard}
+					</p>
+				) : (
+					<p className="client-hint">
+						{current?.prices.length
+							? "Saving details keeps existing prices. Quote extra work separately."
+							: "To quote before booking, choose a wearer and work, then save a draft."}
+					</p>
+				)}
 				{latest && (
 					<Compare latest={latest} canApply={canApply} cancel={cancel} />
 				)}

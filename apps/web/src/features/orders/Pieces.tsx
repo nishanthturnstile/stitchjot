@@ -1,3 +1,5 @@
+import { pricingLabel } from "./quote/pricing";
+import type { Item } from "./model";
 import { ChevronRight, Layers, PauseCircle, Pencil, Check } from "lucide-react";
 import { Notes, hasNotes } from "./Notes";
 import { Button } from "@/ui/button";
@@ -20,6 +22,7 @@ export function Pieces({
 	booked,
 	name,
 	hold,
+	prices,
 	review = false,
 	errors,
 }: {
@@ -29,6 +32,7 @@ export function Pieces({
 	booked: boolean;
 	name: (i: Piece, n: number) => string;
 	hold: (n: number) => string | null | undefined;
+	prices?: Item[];
 	review?: boolean;
 	errors?: Record<string, string>;
 }) {
@@ -65,6 +69,11 @@ export function Pieces({
 										{group.length === 1
 											? "Needs another piece"
 											: group.length + " pieces"}
+										{prices && group.length > 1 && (
+											<span className="workshop-value">
+												{pricingLabel(group.map((index) => prices[index]!))}
+											</span>
+										)}
 									</div>
 								)}
 								<Button
@@ -98,6 +107,17 @@ export function Pieces({
 										</span>
 										{i.setNo && (
 											<span className="piece-set">Set {i.setNo}</span>
+										)}
+										{prices && (
+											<small
+												className="piece-price workshop-value"
+												data-long={
+													(prices[n]!.agreed?.length ?? 0) >= 15 ||
+													(prices[n]!.estimated?.amount?.length ?? 0) >= 15
+												}
+											>
+												{pricingLabel([prices[n]!])}
+											</small>
 										)}
 										{i.design && (
 											<small className={review ? undefined : "truncate"}>

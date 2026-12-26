@@ -1,6 +1,7 @@
 export * from "./auth-schema";
 import {
 	pgTable,
+	bigint,
 	date,
 	text,
 	uuid,
@@ -300,6 +301,7 @@ export const orderItem = pgTable(
 			"hold_reason",
 			sql`${t.hold} is null or length(trim(${t.hold})) between 1 and 500`,
 		),
+		unique().on(t.workspace, t.orderId, t.id),
 		uniqueIndex("item_position").on(t.workspace, t.orderId, t.position),
 		check(
 			"item_count",
@@ -336,6 +338,154 @@ export const itemEvent = pgTable(
 		check(
 			"event_quantity",
 			sql`case when ${t.quantity} is null then ${t.action} not in ('split','add') else ${t.quantity}>0 end`,
+		),
+	],
+);
+
+const money = (key: string) => bigint(key, { mode: "bigint" });
+const category = sql.raw(
+	"category in ('Stitching','Fabric','Lining','Padding','Accessories and decoration','Customisation and alteration','Other charges')",
+);
+export const usualRate = pgTable(
+	"usual_rate",
+	{
+		...businessKey(),
+		version: integer().notNull(),
+		category: text().notNull(),
+		description: text().notNull(),
+		unit: text().notNull(),
+		rate: money("rate").notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.id] }),
+		check(
+			"valid_rate",
+			sql`${category} and version>0 and rate>=0 and length(trim(description)) between 1 and 120 and length(trim(unit)) between 1 and 24`,
+		),
+	],
+);
+
+export const priceQuote = pgTable(
+	"price_quote",
+	{
+		...businessKey(),
+		orderId: uuid("order_id").notNull(),
+		version: integer().notNull(),
+		state: text().notNull(),
+		replaces: uuid(),
+		extraFor: uuid("extra_for"),
+		added: boolean().notNull(),
+		setNo: integer("set_no"),
+		discount: money("discount"),
+		final: money("final"),
+		reason: text().notNull(),
+		total: money("total"),
+		at: timestamp({ withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.orderId, t.id] }),
+		unique().on(t.workspace, t.orderId, t.version),
+		unique().on(t.workspace, t.orderId, t.replaces),
+		foreignKey({
+			columns: [t.workspace, t.orderId],
+			foreignColumns: [workOrder.workspace, workOrder.id],
+		}),
+		foreignKey({
+			name: "estimate_source",
+			columns: [t.workspace, t.orderId, t.replaces],
+			foreignColumns: [t.workspace, t.orderId, t.id],
+		}),
+		foreignKey({
+			name: "extra_source",
+			columns: [t.workspace, t.orderId, t.extraFor],
+			foreignColumns: [t.workspace, t.orderId, t.id],
+		}),
+		check(
+			"quote_state",
+			sql`version>0 and state in ('estimate','confirmed','discarded') and (state<>'discarded' or replaces is not null)
+ and (extra_for is null or (added and set_no is null)) and set_no>0 is not false
+ and coalesce(discount,0)>=0 and coalesce(final,0)>=0 and coalesce(total,0)>=0 and length(reason)<=500
+ and (state<>'confirmed' or (total is not null and (final is not null)=(length(trim(reason))>0) and (extra_for is null or total>0)))`,
+		),
+	],
+);
+
+export const priceLine = pgTable(
+	"price_line",
+	{
+		workspace: uuid().notNull(),
+		orderId: uuid("order_id").notNull(),
+		quote: uuid().notNull(),
+		position: integer().notNull(),
+		category: text().notNull(),
+		description: text().notNull(),
+		supplier: text().notNull(),
+		unit: text().notNull(),
+		thousandths: integer(),
+		rate: money("rate"),
+		override: money("override"),
+		amount: money("amount"),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.orderId, t.quote, t.position] }),
+		foreignKey({
+			name: "line_quote",
+			columns: [t.workspace, t.orderId, t.quote],
+			foreignColumns: [priceQuote.workspace, priceQuote.orderId, priceQuote.id],
+		}),
+		check(
+			"valid_line",
+			sql`${category} and position>0 and length(description)<=120 and length(unit)<=24 and supplier in ('','Customer','Tailor')
+ and coalesce(thousandths,1)>0 and coalesce(rate,0)>=0 and coalesce(override,0)>=0
+ and (supplier<>'Customer' or (rate is null and override is null))
+ and amount is not distinct from (case when supplier='Customer' then 0 else coalesce(override,div(thousandths::numeric*rate+500,1000)) end)`,
+		),
+	],
+);
+
+export const priceAllocation = pgTable(
+	"price_allocation",
+	{
+		...businessKey(),
+		orderId: uuid("order_id").notNull(),
+		quote: uuid().notNull(),
+		parent: uuid(),
+		item: uuid().notNull(),
+		wearer: uuid().notNull(),
+		quantity: integer().notNull(),
+		amount: money("amount"),
+		version: integer().notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.orderId, t.quote, t.id] }),
+		uniqueIndex("root_share")
+			.on(t.workspace, t.orderId, t.quote, t.item)
+			.where(sql`parent is null`),
+		unique().on(t.workspace, t.orderId, t.quote, t.parent, t.item),
+		index().on(t.workspace, t.orderId, t.item),
+		foreignKey({
+			name: "allocation_quote",
+			columns: [t.workspace, t.orderId, t.quote],
+			foreignColumns: [priceQuote.workspace, priceQuote.orderId, priceQuote.id],
+		}),
+		foreignKey({
+			name: "allocation_item",
+			columns: [t.workspace, t.orderId, t.item],
+			foreignColumns: [orderItem.workspace, orderItem.orderId, orderItem.id],
+		}),
+		foreignKey({
+			name: "allocation_wearer",
+			columns: [t.workspace, t.wearer],
+			foreignColumns: [person.workspace, person.id],
+		}),
+		foreignKey({
+			name: "allocation_parent",
+			columns: [t.workspace, t.orderId, t.quote, t.parent],
+			foreignColumns: [t.workspace, t.orderId, t.quote, t.id],
+		}),
+		check(
+			"valid_share",
+			sql`version>0 and quantity>0 and coalesce(amount,0)>=0`,
 		),
 	],
 );
