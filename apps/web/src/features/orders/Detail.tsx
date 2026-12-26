@@ -1,3 +1,4 @@
+import { Measurements } from "../measurements/Measurements";
 import { Property, type Edit } from "./property/Property";
 import { Money, type Action } from "./payment/Money";
 import { PricePanel, splitMessage, type Scope } from "./quote/Breakdown";
@@ -445,6 +446,9 @@ export function Detail({
 							<Pause aria-hidden data-icon="inline-start" />
 							Put on hold
 						</Button>
+					)}
+					{o.wearer && o.job && (
+						<Measurements key={o.item} wearer={o.wearer} item={o.item} />
 					)}
 					{o.wearer && (
 						<Link

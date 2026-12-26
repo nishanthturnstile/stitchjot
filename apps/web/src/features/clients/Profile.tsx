@@ -1,3 +1,4 @@
+import { Measurements } from "../measurements/Measurements";
 import { Link } from "@tanstack/react-router";
 import { OrderList } from "../orders/find/OrderList";
 import type { Ref } from "react";
@@ -178,6 +179,7 @@ export function Profile({
 					)}
 				</section>
 				<section>
+					<Measurements key={person.id} wearer={person.id} />
 					<h2>Order history</h2>
 					<OrderList key={person.id} wearer={person} />
 				</section>

@@ -1,3 +1,4 @@
+import { body } from "../src/features/measurements/store.server";
 import { slipRequest } from "../src/features/orders/slip/request";
 import { sourceAllowed } from "../src/server/throttle";
 import { boundAuth } from "../src/server/transaction";
@@ -27,7 +28,7 @@ test("scoped transactions, lost reply, forged scope, rollback and concurrent sav
 					"select count(*)::int as n from drizzle.__drizzle_migrations",
 				)
 			).rows[0].n,
-		).toBe(12);
+		).toBe(14);
 		expect((await admin.query("select 1 from owner")).rowCount).toBe(0);
 		for (const id of [a, b]) {
 			await admin.query(
@@ -1036,6 +1037,108 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 			).rejects.toMatchObject({ code: "23514", constraint });
 		}
 		expect(await act(split)).toEqual(results[0]);
+		// T012 keeps measurements independent of property and order versions.
+		const measure = (q: unknown, user: Identity = a) =>
+			run(pool, user, true, (c) => body(c, q));
+		const reading = {
+			key: "bust_full/both/front",
+			status: "Measured",
+			support: "Usual",
+			level: "",
+			note: "",
+			tick: "1/8 in",
+			confirmed: false,
+			changed: "",
+			reads: [{ raw: "34½″", unit: "in" }],
+		};
+		const sitting = {
+			op: "save",
+			id: uuid(),
+			command: uuid(),
+			version: 0,
+			wearer,
+			item: first.items[1]!.item,
+			action: "new",
+			day: "2026-01-01",
+			garment: "Kurti",
+			style: "A-line kurti",
+			target: null,
+			changes: [reading],
+		};
+		expect(await measure({ ...sitting, wearer: contact })).toMatchObject({
+			status: "denied",
+		});
+		expect(await measure(sitting, b)).toMatchObject({ status: "denied" });
+		expect(await measure(sitting, { ...a, session: b.session })).toMatchObject({
+			status: "denied",
+		});
+		expect(
+			await measure({ ...sitting, changes: [{ ...reading, result: 123 }] }),
+		).toMatchObject({ status: "invalid" });
+		const abandoned = uuid();
+		expect(
+			await measure({ op: "check", command: abandoned, abandon: true }),
+		).toEqual({ status: "abandoned" });
+		expect(await measure({ ...sitting, command: abandoned })).toEqual({
+			status: "abandoned",
+		});
+		const [original, duplicate] = await Promise.all([
+			measure(sitting),
+			measure(sitting),
+		]);
+		expect(original).toMatchObject({
+			status: "saved",
+			row: {
+				version: 1,
+				observations: [{ values: [8763000000], result: null }],
+			},
+		});
+		expect(original).toEqual(duplicate);
+		const fix = {
+			...sitting,
+			version: 1,
+			action: "correct",
+			command: uuid(),
+			target: reading.key,
+			changes: [{ ...reading, reads: [{ raw: "35", unit: "in" }] }],
+		};
+		const corrected = await measure(fix);
+		expect(corrected).toMatchObject({ status: "saved", row: { version: 2 } });
+		// The insert policy independently requires a predecessor with the same wearer and linkage.
+		await expect(
+			run(pool, a, true, ({ tx }) =>
+				tx.query(
+					`insert into sitting(workspace,id,version,wearer,item,actor,command,day,garment,style,protocol,action,target,observations)
+					 select workspace,id,version+1,$2,item,actor,gen_random_uuid(),day,garment,style,protocol,action,target,observations
+					 from sitting where id=$1 and version=2`,
+					[sitting.id, contact],
+				),
+			),
+		).rejects.toMatchObject({ code: "42501" });
+		expect(await measure({ ...fix, command: uuid() })).toMatchObject({
+			status: "stale",
+		});
+		expect(await measure({ ...fix, day: "2026-02-02" })).toMatchObject({
+			status: "mismatch",
+		});
+		expect(
+			await measure({
+				...sitting,
+				command: uuid(),
+				id: uuid(),
+				item: null,
+				garment: sitting.style,
+				day: "2026-02-02",
+			}),
+		).toMatchObject({ status: "saved" });
+		expect(await measure(sitting)).toEqual(original);
+		expect(await measure({ op: "check", command: fix.command })).toEqual(
+			corrected,
+		);
+		expect(await measure({ op: "check", command: fix.command }, b)).toEqual({
+			status: "missing",
+		});
+		expect((await pool.query("select * from sitting")).rowCount).toBe(0);
 		const intake = {
 			op: "property",
 			id: familyId,
@@ -2683,7 +2786,17 @@ Stitching · ₹1,000`,
 pricingTest(
 	"B,C,I · fresh correction, exact and excessive races, winning replay and equal receipts",
 	async ({ studio }) => {
-		const { book, open, create, act, uuid, price, line, pool, a: identity } = studio;
+		const {
+			book,
+			open,
+			create,
+			act,
+			uuid,
+			price,
+			line,
+			pool,
+			a: identity,
+		} = studio;
 		const newAgreement = async () => {
 			const id = await create({
 				...book,
@@ -2903,7 +3016,9 @@ pricingTest(
 		await create(paymentFor(first, "700"));
 		const before = await load();
 		expect(await preparedCopy(studio, before)).toContain("Received ₹700");
-		expect(await preparedCopy(studio, before)).toContain("Total not agreed yet");
+		expect(await preparedCopy(studio, before)).toContain(
+			"Total not agreed yet",
+		);
 		await expectLedger(studio, before, null, true, [["receipt", 70000n]]);
 		expect(readBalances(before)).toMatchObject({ cash: 70000n, balance: null });
 		const quote = {
@@ -2913,15 +3028,21 @@ pricingTest(
 		};
 		await create({ op: "confirm", command: uuid(), version: 2, id, quote });
 		const agreed = await load();
-		expect(await preparedCopy(studio, agreed)).toContain("₹25 owed back to customer");
-		expect(await preparedCopy(studio, agreed)).not.toMatch(/Refunded|Price reduction ₹25/);
+		expect(await preparedCopy(studio, agreed)).toContain(
+			"₹25 owed back to customer",
+		);
+		expect(await preparedCopy(studio, agreed)).not.toMatch(
+			/Refunded|Price reduction ₹25/,
+		);
 		expect(readBalances(agreed).balance).toBe(-2500n);
 		expect((await act(paymentFor(agreed, "700.01", refund))).status).toBe(
 			"blocked",
 		);
 		await create(paymentFor(agreed, "25", refund));
 		const even = await load();
-		expect(await preparedCopy(studio, even)).toContain("2 Mar 2026 · Refunded ₹25 · Cash");
+		expect(await preparedCopy(studio, even)).toContain(
+			"2 Mar 2026 · Refunded ₹25 · Cash",
+		);
 		expect(await preparedCopy(studio, even)).toContain("₹0 due");
 		await expectLedger(studio, even, 67500n, false, [
 			["receipt", 70000n],

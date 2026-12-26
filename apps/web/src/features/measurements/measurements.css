@@ -1,0 +1,341 @@
+.body-book {
+	margin: auto;
+	inset: var(--shift, 0px) 0 auto;
+	top: calc(var(--shift, 0px) + var(--safe-top) + 0.5rem);
+	width: min(56rem, calc(100% - var(--safe-left) - var(--safe-right) - 1rem));
+	max-width: none;
+	max-height: calc(
+		var(--available, 100dvh) -
+		var(--safe-top) -
+		var(--safe-bottom) -
+		1rem
+	);
+	padding: clamp(1rem, 3vw, 1.75rem);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-xl);
+	background: var(--card);
+	color: var(--foreground);
+	overflow-wrap: anywhere;
+	overscroll-behavior: contain;
+	scroll-padding-block: 1rem;
+	font-variant-numeric: tabular-nums;
+}
+.body-book::backdrop {
+	background: color-mix(in srgb, var(--foreground) 48%, transparent);
+}
+.body-book > :not(.sr-only) + * {
+	margin-top: 1rem;
+}
+.body-book fieldset,
+.body-book label,
+.body-book details {
+	min-width: 0;
+}
+.body-book label {
+	display: block;
+	font-weight: 600;
+}
+.body-book :is(input, select) {
+	font-weight: 400;
+	margin-top: 0.25rem;
+}
+.body-book :is(button, select, summary) {
+	white-space: normal;
+	max-width: 100%;
+	height: auto;
+	min-width: var(--target);
+	min-height: var(--target);
+}
+.body-book select {
+	display: block;
+	width: 100%;
+	padding: 0.5rem;
+	border: 1px solid var(--input);
+	border-radius: var(--radius-lg);
+	background: var(--card);
+	font-size: 1rem;
+}
+.body-book summary {
+	cursor: pointer;
+	color: var(--primary);
+	font-weight: 600;
+	padding-block: 0.75rem;
+}
+.body-book :focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+.body-book :is(.body-actions, .body-title) {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+.body-title {
+	justify-content: space-between;
+	border-bottom: 1px solid var(--border);
+	padding-bottom: 1rem;
+}
+.body-title h2 {
+	flex: 1 1 10rem;
+}
+.body-heading,
+.body-context h3 {
+	font-size: 1.5rem;
+	line-height: 1.16;
+	font-weight: 650;
+}
+.body-context {
+	border-inline-start: 0.25rem solid var(--primary);
+	padding-left: 0.75rem;
+	font-weight: 600;
+}
+.body-context span,
+.body-row small {
+	color: var(--muted-foreground);
+	font-size: 0.9375rem;
+	font-weight: 400;
+}
+.body-context h3 {
+	margin-top: 0.375rem;
+}
+.body-context h3::first-letter,
+.body-tape strong::first-letter,
+.body-result strong::first-letter {
+	text-transform: uppercase;
+}
+.body-work {
+	display: grid;
+	gap: 1rem;
+	grid-template-columns: minmax(0, 1fr);
+}
+.body-tape {
+	display: grid;
+	grid-template-columns: minmax(4.5rem, 30%) 1fr;
+	align-items: start;
+	gap: 0.75rem;
+	padding: 0.75rem;
+	background: var(--secondary);
+	border-radius: var(--radius-lg);
+	line-height: 1.3;
+}
+.body-diagram {
+	width: 100%;
+	height: auto;
+	max-height: 13rem;
+	align-self: center;
+}
+.body-tape strong {
+	display: block;
+}
+.body-tape strong + p {
+	font-size: 0.9375rem;
+	color: var(--muted-foreground);
+}
+.body-tape details {
+	grid-column: 1 / -1;
+}
+.body-input,
+.body-fractions {
+	display: grid;
+	gap: 0.5rem;
+	align-items: end;
+	grid-template-columns: minmax(0, 1fr) 5rem;
+}
+.body-input input {
+	font-size: 1.5rem;
+	font-weight: 600;
+	padding: 0.5rem 0.75rem;
+}
+.body-input select,
+.body-input input {
+	min-height: 3.5rem;
+}
+.body-fractions {
+	grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.body-fractions button {
+	font-size: 1.25rem;
+}
+.body-setup {
+	border-block: 1px solid var(--border);
+}
+.body-setup label {
+	margin-bottom: 0.75rem;
+}
+.body-book .body-confirm {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	cursor: pointer;
+}
+.body-confirm input {
+	width: 1.5rem;
+	height: 1.5rem;
+	accent-color: var(--primary);
+	flex: none;
+}
+.body-actions button {
+	flex: 1 1 auto;
+}
+.body-save {
+	padding-block-start: 0.75rem;
+	border-top: 1px solid var(--border);
+}
+.body-result {
+	display: grid;
+	gap: 0.375rem;
+}
+.body-result strong {
+	font-size: 1.125rem;
+}
+.body-result p span {
+	color: var(--muted-foreground);
+	margin-right: 0.375rem;
+}
+.body-resolution,
+.body-warning,
+.body-book [role="alert"],
+.body-original,
+.body-review {
+	padding: 0.75rem;
+	border-radius: var(--radius-lg);
+}
+.body-resolution {
+	color: var(--success-foreground);
+	background: var(--success);
+	font-size: 1.25rem;
+	font-weight: 650;
+}
+.body-resolution small {
+	display: block;
+	font-size: 1rem;
+	font-weight: 400;
+}
+.body-warning {
+	background: var(--warning);
+	color: var(--warning-foreground);
+}
+.body-book [role="alert"] {
+	color: var(--danger-foreground);
+	background: var(--danger);
+}
+.body-original {
+	background: var(--secondary);
+}
+.body-review {
+	background: var(--accent);
+}
+.body-history-entry {
+	display: grid;
+	gap: 0.75rem;
+	border-top: 1px solid var(--border);
+	padding-top: 1rem;
+}
+.body-book .body-row {
+	display: flex;
+	width: 100%;
+	text-align: left;
+	justify-content: space-between;
+	padding: 0.75rem 1rem;
+	gap: 0.5rem;
+	background: var(--card);
+}
+.body-row span,
+.body-row strong {
+	display: block;
+}
+.body-row strong {
+	font-size: 1.1875rem;
+}
+@media (min-width: 46rem) {
+	.body-book {
+		top: var(--shift, 0px);
+		bottom: 0;
+	}
+	.body-work {
+		grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+		gap: 1.75rem;
+		align-items: start;
+	}
+	.body-tape {
+		display: block;
+		padding: 1rem;
+	}
+	.body-diagram {
+		height: 13rem;
+		margin-bottom: 0.75rem;
+	}
+	.body-history-entry {
+		grid-template-columns: 1fr auto;
+		align-items: start;
+	}
+	.body-history-entry > p,
+	.body-history-entry > strong {
+		grid-column: 1 / -1;
+	}
+}
+@media (max-width: 23rem) {
+	.body-tape {
+		display: block;
+	}
+	.body-diagram {
+		height: 7rem;
+	}
+	.body-fractions {
+		grid-template-columns: 1fr 1fr;
+	}
+	.body-fractions label {
+		grid-column: 1 / -1;
+	}
+}
+@media (forced-colors: active) {
+	.body-diagram path:last-of-type {
+		stroke: Highlight;
+		stroke-dasharray: 4 1;
+	}
+	.body-book button {
+		border-color: ButtonText;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.body-book * {
+		transition: none;
+	}
+}
+.body-context.pinned {
+	position: sticky;
+	top: 0;
+	background: var(--card);
+	z-index: 2;
+	box-shadow:
+		0 -2rem var(--card),
+		0 0.5rem var(--card);
+}
+.body-book {
+	scroll-padding-top: calc(1rem + var(--context-height, 0px));
+}
+.body-work button:not(.body-actions button, .body-fractions button) {
+	width: 100%;
+}
+.body-work :is(button, input, select, summary) {
+	scroll-margin-block: 0.5rem;
+}
+.body-book label:has(input[type="checkbox"]) {
+	min-height: 3rem;
+}
+.body-work .body-actions {
+	margin-top: 1rem;
+}
+.body-book .body-actions button {
+	white-space: normal;
+}
+.body-book .body-review strong {
+	display: block;
+}
+.body-tape:has(details[open]) {
+	align-items: start;
+}
+.body-tape:has(details[open]) svg {
+	align-self: start;
+}

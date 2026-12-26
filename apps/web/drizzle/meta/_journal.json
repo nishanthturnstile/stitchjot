@@ -85,6 +85,20 @@
 			"when": 1798278098130,
 			"tag": "0011_property",
 			"breakpoints": true
+		},
+		{
+			"idx": 12,
+			"version": "7",
+			"when": 1798288700658,
+			"tag": "0012_sitting",
+			"breakpoints": true
+		},
+		{
+			"idx": 13,
+			"version": "7",
+			"when": 1798290000000,
+			"tag": "0013_sitting_history",
+			"breakpoints": true
 		}
 	]
 }

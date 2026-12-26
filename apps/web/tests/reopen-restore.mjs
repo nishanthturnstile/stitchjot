@@ -16,6 +16,57 @@ try {
 		page.getByRole("button", { name, exact: true }).click();
 	async function property(source) {
 		await page.locator(".pieces [data-piece='2']").click();
+		await button("Body measurements");
+		const book = page.getByRole("dialog");
+		await expect(book).toContainText("Straight pant · for Priya");
+		if (source) {
+			await button("New sitting");
+			await book.getByLabel("Body reading").selectOption("hip_full/both/front");
+			await book
+				.getByRole("combobox", { name: "Unit", exact: true })
+				.selectOption("in");
+			await book.getByLabel("Reading 1").fill("34½″");
+			await button("Keep and choose another");
+			for (const [mark, raw] of [
+				["Tie mark A", "31"],
+				["Tie mark B", "32"],
+			]) {
+				await book
+					.getByLabel("Body reading")
+					.selectOption("bottom_tie_round/both/front");
+				await book.getByLabel(/Marked level or position/).fill(mark);
+				await book.getByLabel("Reading 1").fill(raw);
+				await button("Keep and choose another");
+			}
+			await button("Save sitting");
+			await book
+				.locator(".body-history-entry")
+				.filter({ hasText: "34½″" })
+				.getByRole("button", { name: "Correct reading" })
+				.click();
+			await book
+				.getByRole("combobox", { name: "Unit", exact: true })
+				.selectOption("in");
+			await book.getByLabel("Reading 1").fill("35 1/8");
+			await button("Save correction");
+		} else {
+			await book
+				.getByRole("button", { name: /Correction · revision 2/ })
+				.click();
+		}
+		await expect(book).toContainText("35 1/8");
+		await expect(
+			book.locator(".body-history-entry").filter({ hasText: "Tie mark A" }),
+		).toContainText("31 in");
+		await expect(
+			book.locator(".body-history-entry").filter({ hasText: "Tie mark B" }),
+		).toContainText("32 in");
+		await button("All sittings");
+		await book.getByRole("button", { name: /Sitting · revision 1/ }).click();
+		await expect(book).toContainText("34½″");
+		await book.getByLabel("Display unit").selectOption("cm");
+		await expect(book).toContainText("87.63 cm");
+		await button("Close");
 		const panel = page.locator(".property");
 		const tag = (name) =>
 			panel.getByRole("article", { name, exact: true, includeHidden: true });

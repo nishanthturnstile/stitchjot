@@ -216,11 +216,28 @@ test "$(sql -c 'select count(*) from drizzle.__drizzle_migrations')" = 10
 test "$pieces_before" = "$(family_snapshot)"
 test "$prices_before" = "$(price_snapshot)"
 migrate_to 11 10
+migrate_to 12 11
+migrate_to 13 12
+# Preserve a partial sitting already saved by the first T012 release.
+sql <<'SQL'
+BEGIN;
+SELECT o.actor,p.workspace,p.id AS wearer,gen_random_uuid() AS sitting_id,gen_random_uuid() AS command
+FROM person p JOIN owner o USING(workspace) WHERE p.name='Priya' \gset
+INSERT INTO sitting(workspace,id,version,wearer,actor,command,day,garment,style,protocol,action,observations)
+VALUES(:'workspace',:'sitting_id',1,:'wearer',:'actor',:'command','2026-12-25','Straight pant','Straight pant','measurements-v1','new','[]');
+INSERT INTO receipt(workspace,actor,command,operation,fingerprint,version,resource)
+VALUES(:'workspace',:'actor',:'command','body:save','synthetic prior release',1,:'sitting_id');
+COMMIT;
+SQL
+sitting_before=$(sql -c 'select s::text from sitting s')
 job migrate
 job migrate
 check_migration_hash 1798278098130 0011_property
 check_migration_hash 1798264016273 0010_payments
-test "$(sql -c 'select version from foundation_version')" = 11
+test "$(sql -c 'select version from foundation_version')" = 13
+check_migration_hash 1798288700658 0012_sitting
+check_migration_hash 1798290000000 0013_sitting_history
+test "$sitting_before" = "$(sql -c 'select s::text from sitting s')"
 test "$(sql -c 'select count(*) from payment')" = 0
 test "$pieces_before" = "$(family_snapshot)"
 test "$prices_before" = "$(price_snapshot)"
@@ -366,7 +383,7 @@ RESTORE_SET="$root/damaged" refuse job restore
 RESTORE_SET="$root/damaged" refuse job restore
 test "$(sql -c 'select count(*) from owner')" = 0
 cp -R "$RESTORE_SET" "$root/mismatch"
-printf '0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0\n' | docker run --rm -i --entrypoint age "$source_project-backup" -r "$(cat "$root/$source_project/.secrets/ops/recipient")" > "$root/mismatch/counts.age"
+printf '0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0\n' | docker run --rm -i --entrypoint age "$source_project-backup" -r "$(cat "$root/$source_project/.secrets/ops/recipient")" > "$root/mismatch/counts.age"
 (cd "$root/mismatch"; shasum -a 256 studio.age counts.age manifest.age objects/*.age > SHA256SUMS)
 RESTORE_SET="$root/mismatch" refuse job restore
 test "$(sql -c 'select count(*) from owner')" = 0
@@ -415,7 +432,8 @@ const data=await download({object:process.env.OBJECT,bytes:Number(process.env.SI
 const m=await sharp(data).metadata();
 if(m.width!==1024||m.height!==2048||m.exif||m.xmp||m.iptc||m.orientation)throw Error("Restored metadata or geometry");
 console.log("Restored private WebP: checksum, dimensions and metadata passed")'
-test "$(sql -c 'select count(*) from receipt')" = 21
+test "$(sql -c 'select count(*) from receipt')" = 24
+test "$sitting_before" = "$(sql -c "select s::text from sitting s where action='new' and observations='[]'::jsonb")"
 test "$(sql -c 'select count(*) from account')" = 2
 test "$(sql -c 'select (select count(password) from account)+(select count(*) from session)+(select count(*) from recovery_code)+(select count(*) from verification)')" = 0
 test "$(sql <<'SQL'
@@ -424,7 +442,7 @@ SELECT set_config('app.workspace',workspace::text,true) IS NOT NULL AS scoped FR
 SET LOCAL ROLE stitch_app;
 SET LOCAL app.actor='second';
 SELECT count(*)=1 AND bool_and(NOT onboarded AND unit IS NULL)
- AND NOT EXISTS(SELECT FROM customer_property) AND NOT EXISTS(SELECT FROM item_supply) AND NOT EXISTS(SELECT FROM payment) AND NOT EXISTS(SELECT FROM order_money)
+ AND NOT EXISTS(SELECT FROM sitting) AND NOT EXISTS(SELECT FROM customer_property) AND NOT EXISTS(SELECT FROM item_supply) AND NOT EXISTS(SELECT FROM payment) AND NOT EXISTS(SELECT FROM order_money)
  AND NOT EXISTS(SELECT FROM usual_rate) AND NOT EXISTS(SELECT FROM price_line)
  AND NOT EXISTS(SELECT FROM price_quote) AND NOT EXISTS(SELECT FROM price_allocation)
  AND NOT EXISTS(SELECT FROM current_quote) AND NOT EXISTS(SELECT FROM current_share)

@@ -640,3 +640,42 @@ export const supply = pgTable(
 		),
 	],
 );
+
+// Each revision freezes the qualified BODY observations and their resolutions.
+export const sitting = pgTable(
+	"sitting",
+	{
+		workspace: uuid().notNull(),
+		id: uuid().notNull(),
+		version: integer().notNull(),
+		wearer: uuid().notNull(),
+		item: uuid(),
+		actor: text().notNull(),
+		command: uuid().notNull(),
+		day: date().notNull(),
+		garment: text().notNull(),
+		style: text().notNull(),
+		protocol: text().notNull(),
+		action: text().notNull(),
+		target: text(),
+		observations: jsonb().notNull(),
+		saved: timestamp({ withTimezone: true }).defaultNow().notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.id, t.version] }),
+		unique().on(t.workspace, t.actor, t.command),
+		foreignKey({
+			columns: [t.workspace, t.wearer],
+			foreignColumns: [person.workspace, person.id],
+		}),
+		foreignKey({
+			columns: [t.workspace, t.item],
+			foreignColumns: [orderItem.workspace, orderItem.id],
+		}),
+		index().on(t.workspace, t.wearer, t.day),
+		check(
+			"sitting_revision",
+			sql`${t.version}>0 and (${t.version}=1)=(${t.action}='new') and ${t.action} in ('new','continue','correct') and (${t.target} is not null)=(${t.action}='correct') and jsonb_typeof(${t.observations})='array'`,
+		),
+	],
+);

@@ -78,7 +78,13 @@ Choose **Share via…** when available and select the app and recipient on your 
 
 T010 uses the T009 schema unchanged. Rebuild the app after verifying the journal on an existing T009 installation.
 
-### Local upgrade through T011
+### Capture a sitting
+
+Open **Body measurements** on a wearer profile or the selected order piece. Choose **New sitting**, check the date and garment, then select a tape path. Take each repeat with the tape repositioned. Save partial work at any stage. **Continue sitting** adds observations or finishes a repeat. **Correct reading** supersedes the selected observation and keeps the earlier revision. A later visit starts a new sitting. See [T012 verification](docs/implementation-plans/T012-verification.md).
+
+<a id="local-upgrade-through-t011"></a>
+
+### Local upgrade through T012
 
 Choose the existing Compose project, preserve its secrets and volumes, stop old writers and retain a verified paired backup made with the old release. With PostgreSQL and media available, run the following from the repository root.
 
@@ -92,13 +98,13 @@ docker compose up -d --no-deps app
 curl -fsS "$APP_ORIGIN/health/ready"
 ```
 
-Export APP_ORIGIN to the configured local origin before the health check. For a first installation of the operations roles follow [provisioning](docs/implementation-plans/T004-operations.md#provision-once-per-cluster). Take a fresh encrypted pair and rehearse isolated recovery. A previous archive needs its matching release.
+Export APP_ORIGIN to the configured local origin before the health check. For a first installation of the operations roles follow [provisioning](docs/implementation-plans/T004-operations.md#provision-once-per-cluster). Take a fresh encrypted pair and rehearse isolated recovery. Archives through schema 11 need their matching release.
 
-The migrator checks all twelve journal entries against SQL timestamps and hashes. T011 applies [0011](apps/web/drizzle/0011_property.sql) over [0010](apps/web/drizzle/0010_payments.sql) and moves the archive schema to 11. The new encrypted manifest uses `stitch-v11`. The count check now includes customer property and item supplies alongside attachments and payment rows. Investigate any mismatch before resuming writes. Never edit a deployed journal to force an upgrade.
+The migrator checks all fourteen journal entries against SQL timestamps and hashes. T012 applies [0012](apps/web/drizzle/0012_sitting.sql) over [0011](apps/web/drizzle/0011_property.sql). [0013](apps/web/drizzle/0013_sitting_history.sql) updates the sitting revision policy and moves the database to schema 13. The archive layout and `stitch-v12` manifest stay compatible with schema 12 backups. The nineteen counts include every sitting revision, with attachments still last. Investigate any mismatch before resuming writes. Never edit a deployed journal to force an upgrade.
 
 #### Local upgrade through T009
 
-For a historical T009 or T010 checkout, use that release's migration and recovery tools. Both pricing migrations, [0008](apps/web/drizzle/0008_pricing.sql) and [0009](apps/web/drizzle/0009_pricing_integrity.sql), report archive schema 9. T009 requires both and moves the archive to schema 10. For this checkout use the [T011 upgrade](#local-upgrade-through-t011).
+For a historical T009 or T010 checkout, use that release's migration and recovery tools. Both pricing migrations, [0008](apps/web/drizzle/0008_pricing.sql) and [0009](apps/web/drizzle/0009_pricing_integrity.sql), report archive schema 9. T009 requires both and moves the archive to schema 10. For this checkout use the [T012 upgrade](#local-upgrade-through-t012).
 
 ## Account recovery and backups
 
