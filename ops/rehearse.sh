@@ -47,7 +47,7 @@ const client=new pg.Client(connection("stitch_migrate"));
 await client.connect();
 try{await migrate(drizzle(client),{migrationsFolder:"drizzle"})}finally{await client.end()}
 JS
-test "$(sql -c 'select version from foundation_version')" = "$1"
+test "$(sql -c 'select version from foundation_version')" = "${2:-$1}"
 }
 migrate_to 2
 job owner
@@ -186,8 +186,40 @@ COMMIT;
 SQL
 pieces_before=$(family_snapshot)
 prices_before=$(price_snapshot)
-job migrate
+migrate_to 10 9
+check_migration_hash() {
+ local expected
+ expected=$(shasum -a 256 "apps/web/drizzle/$2.sql")
+ test "$(sql -c "select hash from drizzle.__drizzle_migrations where created_at=$1")" = "${expected%% *}"
+}
+check_migration_hash 1798251019558 0008_pricing
+check_migration_hash 1798260071249 0009_pricing_integrity
 test "$(sql -c 'select version from foundation_version')" = 9
+test "$pieces_before" = "$(family_snapshot)"
+test "$prices_before" = "$(price_snapshot)"
+# Pause the disposable migration after its DDL, then interrupt the connection.
+# The version, journal and populated pricing history must still be at T008.
+interrupted_log="$root/interrupted-migration.log"
+job migrate sh -c 'printf "%s\n" "--> statement-breakpoint" "SELECT pg_sleep(15);" >>drizzle/0010_payments.sql; node src/server/migrate.ts' >"$interrupted_log" 2>&1 &
+interrupted=$!
+for attempt in {1..200}; do
+ stopped=$(sql -c "select pg_terminate_backend(pid) from pg_stat_activity where usename='stitch_migrate' and wait_event='PgSleep'")
+ test "$stopped" != t || break
+ sleep 0.05
+done
+if wait "$interrupted"; then exit 1; fi
+test "$stopped" = t
+grep -Fq 'Migration connection lost.' "$interrupted_log"
+test "$(sql -c 'select version from foundation_version')" = 9
+test "$(sql -c "select to_regclass('payment') is null")" = t
+test "$(sql -c 'select count(*) from drizzle.__drizzle_migrations')" = 10
+test "$pieces_before" = "$(family_snapshot)"
+test "$prices_before" = "$(price_snapshot)"
+job migrate
+job migrate
+check_migration_hash 1798264016273 0010_payments
+test "$(sql -c 'select version from foundation_version')" = 10
+test "$(sql -c 'select count(*) from payment')" = 0
 test "$pieces_before" = "$(family_snapshot)"
 test "$prices_before" = "$(price_snapshot)"
 job provision-ops
@@ -210,6 +242,33 @@ check_prices() {
 }
 check_prices
 prices_before=$(price_snapshot)
+payment_snapshot() {
+ sql -c "select md5(string_agg(p::text||r::text,';' order by p.version)) from payment p join receipt r using(workspace,actor,command)"
+}
+check_payments() {
+ local expected_money='220000,45000,5000,170000'
+ test "$(sql -c 'select array_agg(amount order by version) from payment')" = '{50000,-5000,10000,-5000}'
+ test "$(sql -c "select count(*) from payment p
+  join payment r on (p.workspace,p.order_id,p.original)=(r.workspace,r.order_id,r.id)
+  where p.kind='credit' and r.kind='credit' and r.original is null
+    and p.version>r.version and p.day=r.day and p.method=r.method and r.amount=10000")" = 1
+ # Count only confirmed leaves. Aggregate payment facts separately.
+ test "$(sql -c "with movements as (
+    select workspace,order_id,sum(amount) filter(where kind in ('receipt','refund')) as cash,
+      sum(amount) filter(where kind='credit') as credits from payment group by workspace,order_id
+  ), prices as (
+    select a.workspace,a.order_id,sum(a.amount) as charges
+    from price_allocation a join price_quote q on (q.workspace,q.order_id,q.id)=(a.workspace,a.order_id,a.quote)
+    where q.state='confirmed' and not exists(select from price_allocation n where
+      (n.workspace,n.order_id,n.quote,n.parent)=(a.workspace,a.order_id,a.quote,a.id))
+    group by a.workspace,a.order_id
+  )
+  select concat_ws(',',charges,cash,credits,charges-cash-credits) from prices join movements using(workspace,order_id)")" = "$expected_money"
+ test "$(sql -c "select concat_ws(',',charges,received-returned,credits,charges-received+returned-credits)
+    from order_money where entries=4")" = "$expected_money"
+}
+check_payments
+payments_before=$(payment_snapshot)
 expected=$(snapshot)
 sql <<'SQL'
 INSERT INTO session(id,user_id,token,expires_at,updated_at) SELECT gen_random_uuid(),actor,gen_random_uuid(),now()+interval '1 day',now() FROM owner;
@@ -227,6 +286,9 @@ refuse job backup
 sql -c 'create policy ops_read on receipt for select to stitch_backup,stitch_restore using(true); create policy fewer on receipt as restrictive for select to stitch_backup using(false)'
 refuse job backup
 sql -c 'drop policy fewer on receipt'
+sql -c 'drop policy ops_read on payment'
+refuse job backup
+job provision-ops checks-only
 sql -c 'drop policy ops_read on price_allocation'
 refuse job backup
 job provision-ops checks-only
@@ -299,7 +361,7 @@ RESTORE_SET="$root/damaged" refuse job restore
 RESTORE_SET="$root/damaged" refuse job restore
 test "$(sql -c 'select count(*) from owner')" = 0
 cp -R "$RESTORE_SET" "$root/mismatch"
-printf '0,0,0,0,0,0,0,0,0,0,0,0,0,0,0\n' | docker run --rm -i --entrypoint age "$source_project-backup" -r "$(cat "$root/$source_project/.secrets/ops/recipient")" > "$root/mismatch/counts.age"
+printf '0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0\n' | docker run --rm -i --entrypoint age "$source_project-backup" -r "$(cat "$root/$source_project/.secrets/ops/recipient")" > "$root/mismatch/counts.age"
 (cd "$root/mismatch"; shasum -a 256 studio.age counts.age manifest.age objects/*.age > SHA256SUMS)
 RESTORE_SET="$root/mismatch" refuse job restore
 test "$(sql -c 'select count(*) from owner')" = 0
@@ -333,6 +395,8 @@ wait "$barrier"
 test "$wins" = 1
 refuse job restore
 test "$expected" = "$(snapshot)"
+check_payments
+test "$payments_before" = "$(payment_snapshot)"
 test "$prices_before" = "$(price_snapshot)"
 test "$pieces_before" = "$(family_snapshot)"
 check_prices
@@ -346,7 +410,7 @@ const data=await download({object:process.env.OBJECT,bytes:Number(process.env.SI
 const m=await sharp(data).metadata();
 if(m.width!==1024||m.height!==2048||m.exif||m.xmp||m.iptc||m.orientation)throw Error("Restored metadata or geometry");
 console.log("Restored private WebP: checksum, dimensions and metadata passed")'
-test "$(sql -c 'select count(*) from receipt')" = 7
+test "$(sql -c 'select count(*) from receipt')" = 11
 test "$(sql -c 'select count(*) from account')" = 2
 test "$(sql -c 'select (select count(password) from account)+(select count(*) from session)+(select count(*) from recovery_code)+(select count(*) from verification)')" = 0
 test "$(sql <<'SQL'
@@ -355,6 +419,7 @@ SELECT set_config('app.workspace',workspace::text,true) IS NOT NULL AS scoped FR
 SET LOCAL ROLE stitch_app;
 SET LOCAL app.actor='second';
 SELECT count(*)=1 AND bool_and(NOT onboarded AND unit IS NULL)
+ AND NOT EXISTS(SELECT FROM payment) AND NOT EXISTS(SELECT FROM order_money)
  AND NOT EXISTS(SELECT FROM usual_rate) AND NOT EXISTS(SELECT FROM price_line)
  AND NOT EXISTS(SELECT FROM price_quote) AND NOT EXISTS(SELECT FROM price_allocation)
  AND NOT EXISTS(SELECT FROM current_quote) AND NOT EXISTS(SELECT FROM current_share)

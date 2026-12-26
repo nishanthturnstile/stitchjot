@@ -1,14 +1,21 @@
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import sharp from "sharp";
+import { waitForMedia } from "./media";
 const click = (page: Page, name: string) =>
 	page.getByRole("button", { name, exact: true }).click();
 const link = (page: Page, name: string) =>
 	page.getByRole("link", { name, exact: true }).click();
-async function studio(page: Page) {
+async function studio(
+	page: Page,
+	credentials: { email: string; password: string } = {
+		email: crypto.randomUUID() + "@example.test",
+		password: crypto.randomUUID(),
+	},
+) {
 	await page.goto("/sign-up");
-	await page.getByLabel("Email").fill(crypto.randomUUID() + "@example.test");
-	await page.getByLabel("Password").fill(crypto.randomUUID());
+	await page.getByLabel("Email").fill(credentials.email);
+	await page.getByLabel("Password").fill(credentials.password);
 	await click(page, "Create account");
 	await page.getByLabel("Your name").fill("Test tailor");
 	await page.getByLabel("Studio or shop name").fill("Test studio");
@@ -19,8 +26,11 @@ async function studio(page: Page) {
 		page.getByRole("link", { name: "Clients", exact: true }),
 	).toBeVisible();
 }
-async function family(page: Page) {
-	await studio(page);
+async function family(
+	page: Page,
+	credentials?: { email: string; password: string },
+) {
+	await studio(page, credentials);
 	await addFamily(page, "555 4321");
 }
 async function addFamily(page: Page, phone: string) {
@@ -253,8 +263,11 @@ test("B06: private order photo, no automatic transfer and denied order link", as
 	await click(page, "Save photo");
 	await click(page, "Check and retry");
 	const img = page.getByAltText("Private reference for Priya");
+	// The payment summary can put the lazy image below the viewport.
+	await page.locator(".job-sheet .client-photos").scrollIntoViewIfNeeded();
 	await expect(img).toBeVisible();
 	await page.reload();
+	await page.locator(".job-sheet .client-photos").scrollIntoViewIfNeeded();
 	await expect(img).toHaveCount(1);
 	const other = await browser.newPage();
 	await other.goto(page.url());
@@ -330,38 +343,14 @@ test("B05–06: media down, retry the same interrupted request before commit", a
 			0,
 		);
 		execFileSync("docker", ["compose", "start", "media"]);
-		// The listener can accept requests before the private bucket can write.
-		const probe = (...args: string[]) =>
-			execFileSync(
-				"docker",
-				[
-					"compose",
-					"exec",
-					"-T",
-					"app",
-					"bun",
-					"src/server/media/check.ts",
-					...args,
-				],
-				{ encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-			).trim();
-		await expect
-			.poll(
-				() => {
-					try {
-						return probe(probe()) === "Verified and deleted";
-					} catch {
-						return false;
-					}
-				},
-				{ timeout: 20000 },
-			)
-			.toBe(true);
+		await waitForMedia();
 		await click(page, "Check and retry");
+		await page.locator(".job-sheet .client-photos").scrollIntoViewIfNeeded();
 		await expect(
 			page.getByAltText("Private reference for Priya"),
 		).toBeVisible();
 		await page.reload();
+		await page.locator(".job-sheet .client-photos").scrollIntoViewIfNeeded();
 		await expect(page.getByAltText("Private reference for Priya")).toHaveCount(
 			1,
 		);
@@ -1437,6 +1426,22 @@ test.describe("Family orders", () => {
 		await expect(page.locator(".order-price")).toContainText(
 			"Partly agreed ₹1,225",
 		);
+		await click(page, "Quote additional work");
+		await page.locator("#line-0-description").fill("Additional beads");
+		await page.locator("#line-0-rate").fill("125");
+		await click(page, "Save estimate");
+		await reviewMoney(page, "Record payment", "500", "Family advance");
+		await click(page, "I received ₹500");
+		await expect(page.locator(".money-balance")).toHaveText(
+			"₹725 due on agreed work only",
+		);
+		await click(page, "Record payment");
+		await expect(page.getByText(/Use balance/)).toHaveCount(0);
+		await expect(page.locator(".money-work li")).toHaveCount(10);
+		await expect(page.locator(".money-work")).not.toHaveAttribute("open");
+		await page.locator(".money-work summary").click();
+		await expect(page.locator(".money-work")).toContainText("Hand embroidery");
+		await click(page, "Cancel");
 		await page.reload();
 		await expect(pieceButton(page, 10)).toContainText("10 Jan 2027");
 		await expect(pieceButton(page, 2)).toContainText("12 Jan 2027");
@@ -1591,7 +1596,7 @@ test.describe("Family orders", () => {
 		await expect(page.locator("#line-0-rate")).toHaveValue("750");
 	});
 
-	test("Q04,Q07: festival set shares, profile totals, separate extra work", async ({
+	test("Q04,Q07,A,B: festival set shares, profile totals, separate extra work", async ({
 		page,
 	}) => {
 		await click(page, "Meena");
@@ -1642,13 +1647,75 @@ test.describe("Family orders", () => {
 		await expect(page.getByRole("button", { name: "Quote item" })).toHaveCount(
 			0,
 		);
+		await click(page, "Record payment");
+		await page.getByLabel("Amount (₹)").fill("500");
+		await click(page, "UPI");
+		await page.getByLabel("Note (optional)").fill("Festival advance");
+		await layout(page);
+		await click(page, "Review entry");
+		await expect(page.locator(".money-balance")).toHaveText("₹1,700 due");
+		await layout(page);
+		let sends = 0;
+		await page.route("**/_serverFn/**", async (route) => {
+			if (route.request().postData()?.includes("Festival advance")) {
+				sends++;
+				await route.fetch();
+				await route.abort();
+			} else await route.continue();
+		});
+		await click(page, "I received ₹500");
+		await expect(page.getByText(/Save not confirmed/)).toBeVisible();
+		const pending = await page.evaluate(() => {
+			const key = Object.keys(sessionStorage).find((key) =>
+				key.startsWith("pending-payment:"),
+			);
+			return key ? sessionStorage.getItem(key) : null;
+		});
+		expect(pending).toMatch(/^payment:[a-f0-9-]+:[a-f0-9-]+:[a-f0-9-]+$/);
+		await click(page, "Check and retry");
+		await expect(page.getByText(/Save confirmed/)).toBeVisible();
+		expect(sends).toBe(1);
+		await page.unroute("**/_serverFn/**");
 		await page.reload();
 		await expect(page.getByText("Order · Agreed ₹2,200")).toBeVisible();
+		await expect(page.locator(".order-money")).toContainText("₹1,700 due");
+		await expect(page.locator(".order-money")).toContainText(
+			"Received after refunds₹500",
+		);
+		await expect(page.locator(".order-money")).toContainText(
+			"Price reductions₹0",
+		);
+		await page.locator(".order-money summary").click();
+		await expect(page.locator(".order-money li")).toHaveCount(1);
+		await expect(page.locator(".order-money li")).toContainText(
+			"Received ₹500 · UPI",
+		);
+		await layout(page);
 		await page.goto(profile);
 		await expect(page.locator("[data-order]")).toContainText("Agreed ₹1,200");
+		await expect(page.locator("[data-order]")).toContainText(
+			"Whole order · ₹1,700 due",
+		);
 		await click(page, "Priya");
 		await expect(page.locator("[data-order]")).toContainText("Agreed ₹1,000");
+		await expect(page.locator("[data-order]")).toContainText(
+			"Whole order · ₹1,700 due",
+		);
 		await page.locator("[data-order]").click();
+		for (const [method, amount, confirm] of [
+			["Cash", "700", "₹700"],
+			["UPI", "1000", "₹1,000"],
+		] as const) {
+			await click(page, "Record payment");
+			await page.getByLabel("Amount (₹)").fill(amount);
+			await click(page, method);
+			await click(page, "Review entry");
+			await click(page, "I received " + confirm);
+		}
+		await expect(page.locator(".order-money")).toContainText(
+			"Received after refunds₹2,200",
+		);
+		await expect(page.locator(".money-balance")).toHaveText("₹0 due");
 		await click(page, "Quote additional work");
 		await page.locator("#line-0-description").fill("Extra embroidery");
 		await page.locator("#line-0-rate").fill("125");
@@ -1659,6 +1726,7 @@ test.describe("Family orders", () => {
 		await expect(page.locator(".quote-history").last()).toContainText(
 			"Added after booking",
 		);
+		await expect(page.locator(".money-balance")).toHaveText("₹125 due");
 		await click(page, "Orders");
 		await expect(page.getByRole("link", { name: /Agreed ₹2,325/ })).toHaveCount(
 			1,
@@ -2223,4 +2291,676 @@ test("Q19: rate changes preserve a held garment and its copy starts unpriced", a
 	await expect(pieceButton(page, 1)).toContainText("Agreed ₹600");
 	await expect(pieceButton(page, 2)).toContainText("Agreed ₹750");
 	await expect(pieceButton(page, 2)).not.toContainText("On hold");
+});
+
+async function simpleBooking(
+	page: Page,
+	price?: string,
+	credentials?: { email: string; password: string },
+) {
+	await family(page, credentials);
+	await link(page, "New order");
+	await dates(page, "Saree blouse");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	if (price) {
+		await click(page, "Quote item");
+		await page.locator("#line-0-rate").fill(price);
+		await click(page, "Review price");
+		await click(page, "Confirm price");
+	}
+	await expect(page.locator(".order-money")).toBeVisible();
+}
+async function reviewMoney(
+	page: Page,
+	button: string,
+	amount: string,
+	note: string,
+) {
+	await click(page, button);
+	await page.locator("#pay-amount").fill(amount);
+	if (button !== "Give credit") await click(page, "Cash");
+	await page.locator("#pay-note").fill(note);
+	await click(page, "Review entry");
+}
+async function correctLast(page: Page, amount: string) {
+	await page.locator(".money-history summary").click();
+	await page.locator(".money-history li").first().getByRole("button").click();
+	await click(page, "Undo all " + amount);
+	await page.locator("#pay-note").fill("Typing mistake");
+	await click(page, "Review entry");
+	await click(page, "Correct by " + amount);
+	await expect(page.locator(".client-feedback")).toContainText(
+		"Money entry saved",
+	);
+}
+test("M11: shop date uses the server and a failed refresh locks money actions", async ({
+	page,
+}) => {
+	await simpleBooking(page, "675");
+	const shopToday = new Intl.DateTimeFormat("sv-SE", {
+		timeZone: "Asia/Kolkata",
+	}).format(new Date());
+	await page.clock.setFixedTime(new Date(Date.now() + 2 * 86400000));
+	await click(page, "Record payment");
+	await expect(page.getByLabel("Shop date")).toHaveValue(shopToday);
+	await expect(page.getByLabel("Shop date")).toHaveAttribute("max", shopToday);
+	await page.locator("#pay-amount").fill("500");
+	await click(page, "UPI");
+	await page.locator("#pay-note").fill("Committed entry");
+	await click(page, "Review entry");
+	let failRead = false;
+	await page.route("**/_serverFn/**", async (route) => {
+		const data = route.request().postData();
+		if (data?.includes("Committed entry")) failRead = true;
+		if (failRead && data?.includes('"open"')) return route.abort();
+		await route.continue();
+	});
+	await click(page, "I received ₹500");
+	await expect(page.locator(".client-feedback")).toContainText(
+		"Money entry saved. Couldn’t load the new balance",
+	);
+	await expect(
+		page.getByRole("button", { name: "Record payment" }),
+	).toBeDisabled();
+	await expect(
+		page.getByRole("button", { name: "Give credit" }),
+	).toBeDisabled();
+	failRead = false;
+	await click(page, "Retry");
+	await expect(page.locator(".money-balance")).toHaveText("₹175 due");
+	await expect(
+		page.getByRole("button", { name: "Record payment" }),
+	).toBeEnabled();
+	await expect(page.locator(".money-history li")).toHaveCount(1);
+});
+test("M12: recover an unacknowledged committed entry after signing in again", async ({
+	page,
+}) => {
+	const credentials = {
+		email: crypto.randomUUID() + "@example.test",
+		password: crypto.randomUUID(),
+	};
+	await simpleBooking(page, "675", credentials);
+	const originalOrder = page.url();
+	await reviewMoney(page, "Record payment", "500", "Before sign-out");
+	let writes = 0;
+	await page.route("**/_serverFn/**", async (route) => {
+		if (route.request().postData()?.includes("Before sign-out")) {
+			writes++;
+			const committed = await route.fetch();
+			expect(committed.ok()).toBe(true);
+			expect(await committed.text()).toContain('"saved"');
+			return route.abort();
+		}
+		await route.continue();
+	});
+	await click(page, "I received ₹500");
+	await expect(page.getByText(/Save not confirmed/)).toBeVisible();
+	await click(page, "Sign out");
+	await expect(page).toHaveURL(/\/sign-in$/);
+	await expect(page.getByText("Meena", { exact: true })).toHaveCount(0);
+	await studio(page);
+	await page.goto(originalOrder);
+	await expect(page.getByText("Couldn’t open this order.")).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: "Check previous save" }),
+	).toHaveCount(0);
+	await click(page, "Sign out");
+	await expect(page).toHaveURL(/\/sign-in$/);
+	await page.getByLabel("Email").fill(credentials.email);
+	await page.getByLabel("Password").fill(credentials.password);
+	await click(page, "Sign in");
+	await link(page, "Orders");
+	await expect(
+		page.getByText(/Don’t collect or enter money again/),
+	).toBeVisible();
+	await click(page, "Check previous save");
+	await expect(page.locator(".client-feedback")).toContainText(
+		"Save confirmed",
+	);
+	await expect(page.locator(".money-balance")).toHaveText("₹175 due");
+	await expect(page.locator(".money-history li")).toHaveCount(1);
+	expect(writes).toBe(1);
+});
+test("M13: refund, credit and correction each recover from both write interruptions", async ({
+	page,
+}) => {
+	await simpleBooking(page, "675");
+	await reviewMoney(page, "Record payment", "700", "Cash received");
+	await click(page, "I received ₹700");
+	for (const entry of [
+		{
+			button: "Record refund",
+			amount: "25",
+			confirm: "I returned ₹25",
+			due: "₹0 due",
+		},
+		{
+			button: "Give credit",
+			amount: "100",
+			confirm: "Give credit of ₹100",
+			due: "₹100 owed back to customer",
+		},
+		{
+			button: null,
+			amount: "40",
+			confirm: "Correct by ₹40",
+			due: "₹60 owed back to customer",
+		},
+	]) {
+		const note = `${entry.confirm} interrupted`;
+		if (entry.button) await reviewMoney(page, entry.button, entry.amount, note);
+		else {
+			await page.locator(".money-history summary").click();
+			await page
+				.locator(".money-history li")
+				.first()
+				.getByRole("button")
+				.click();
+			await page.locator("#pay-amount").fill(entry.amount);
+			await page.locator("#pay-note").fill(note);
+			await click(page, "Review entry");
+		}
+		const writes: string[] = [];
+		const poll = "**/_serverFn/**";
+		await page.route(poll, async (route) => {
+			const data = route.request().postData();
+			if (!data?.includes(note)) return route.continue();
+			writes.push(data);
+			if (writes.length === 2) await route.fetch();
+			return route.abort();
+		});
+		await click(page, entry.confirm);
+		await expect(page.getByText(/Save not confirmed/)).toBeVisible();
+		await click(page, "Check and retry");
+		await expect.poll(() => writes.length).toBe(2);
+		await expect(page.getByText(/Save not confirmed/)).toBeVisible();
+		await click(page, "Check and retry");
+		await expect(page.getByText(/Save confirmed/)).toBeVisible();
+		await expect(page.locator(".money-balance")).toHaveText(entry.due);
+		expect(writes).toHaveLength(2);
+		expect(writes[0]).toBe(writes[1]);
+		await page.unroute(poll);
+	}
+	await expect(page.locator(".money-history li")).toHaveCount(4);
+	await expect(page.locator(".order-money")).toContainText(
+		"Received after refunds₹675",
+	);
+});
+test("M01: refund, corrections and non-cash credit keep the ₹675 agreement", async ({
+	page,
+}) => {
+	await simpleBooking(page, "675");
+	await reviewMoney(page, "Record payment", "700", "Advance");
+	await click(page, "I received ₹700");
+	const balance = page.locator(".money-balance");
+	await expect(balance).toHaveText("₹25 owed back to customer");
+	await reviewMoney(page, "Record refund", "25", "Change");
+	await click(page, "I returned ₹25");
+	await expect(balance).toHaveText("₹0 due");
+	await correctLast(page, "₹25");
+	await expect(balance).toHaveText("₹25 owed back to customer");
+	await reviewMoney(page, "Record refund", "200", "Returned today");
+	await click(page, "I returned ₹200");
+	await reviewMoney(page, "Give credit", "100", "Agreed reduction");
+	await expect(page.locator("#pay-method")).toHaveCount(0);
+	await click(page, "Give credit of ₹100");
+	await expect(balance).toHaveText("₹75 due");
+	await correctLast(page, "₹100");
+	await page.reload();
+	await expect(balance).toHaveText("₹175 due");
+	await expect(page.locator(".order-money")).toContainText(
+		"Received after refunds₹500",
+	);
+	await expect(page.locator(".quote-panel")).toContainText("Agreed ₹675");
+	await page.locator(".money-history summary").click();
+	await expect(page.locator(".money-history li")).toHaveCount(6);
+	await expect(page.locator(".money-history")).toContainText("Fully corrected");
+	await layout(page);
+});
+test("M02: before pricing, precommit retry, stale receipt and reload after commit", async ({
+	page,
+	context,
+}) => {
+	await simpleBooking(page);
+	const other = await context.newPage();
+	await other.goto(page.url());
+	await reviewMoney(other, "Record payment", "500", "Second entry");
+	await reviewMoney(page, "Record payment", "500", "First entry");
+	const writes: string[] = [];
+	await page.route("**/_serverFn/**", async (route) => {
+		const data = route.request().postData();
+		if (data?.includes("First entry")) {
+			writes.push(data);
+			if (writes.length === 1) return route.abort();
+		}
+		await route.continue();
+	});
+	await click(page, "I received ₹500");
+	await click(page, "Check and retry");
+	await expect(page.locator(".order-money")).toContainText(
+		"Received after refunds₹500",
+	);
+	expect(writes).toHaveLength(2);
+	expect(writes[0]).toEqual(writes[1]);
+	await expect(page.locator(".money-balance")).toHaveText(
+		"Total not agreed yet",
+	);
+	await expect(other.getByText(/Saved order changed/)).toBeVisible();
+	await expect(
+		other.getByRole("button", { name: "I received ₹500" }),
+	).toBeDisabled();
+	await click(other, "Review with saved details");
+	await expect(other.locator("#pay-note")).toHaveValue("Second entry");
+	await click(other, "Review entry");
+	await expect(other.getByText(/same amount, date and method/)).toBeVisible();
+	let sent = 0;
+	await other.route("**/_serverFn/**", async (route) => {
+		if (route.request().postData()?.includes("Second entry")) {
+			sent++;
+			await route.fetch();
+			return route.abort();
+		}
+		await route.continue();
+	});
+	await other.getByRole("button", { name: "I received ₹500" }).dblclick();
+	await expect(other.getByText(/Save not confirmed/)).toBeVisible();
+	await other.reload();
+	await click(other, "Check previous save");
+	await expect(other.getByText(/Save confirmed/)).toBeVisible();
+	expect(sent).toBe(1);
+	await expect(other.locator(".order-money")).toContainText(
+		"Received after refunds₹1,000",
+	);
+	await correctLast(other, "₹500");
+	await reviewMoney(other, "Record payment", "450", "Corrected amount");
+	await click(other, "I received ₹450");
+	await expect(other.locator(".order-money")).toContainText(
+		"Received after refunds₹950",
+	);
+	await other.close();
+});
+test("M03: paise, keyboard errors, large money, date and contact-only history", async ({
+	page,
+}) => {
+	await simpleBooking(page, "112.78");
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await page.setViewportSize({ width: 320, height: 680 });
+	await click(page, "Record payment");
+	await expect(page.locator("#pay-amount")).toHaveAttribute(
+		"inputmode",
+		"decimal",
+	);
+	await page.locator("#pay-amount").fill("100.001");
+	await click(page, "Review entry");
+	await expect(
+		page.getByRole("alert").filter({ hasText: "Check the entry" }),
+	).toBeFocused();
+	await page
+		.getByRole("alert")
+		.filter({ hasText: "Check the entry" })
+		.getByRole("button")
+		.first()
+		.click();
+	await expect(page.locator("#pay-amount")).toBeFocused();
+	await page.locator("#pay-amount").fill("92233720368547758.07");
+	await click(page, "UPI");
+	await page.locator("#pay-day").fill("2026-01-31");
+	await click(page, "Review entry");
+	await expect(page.locator(".money-review")).toContainText(
+		"₹92,23,37,20,36,85,47,758.07",
+	);
+	await page.addStyleTag({ content: "html{font-size:200%}" });
+	await layout(page);
+	await page.keyboard.press("Escape");
+	await expect(page.locator("#pay-day")).toHaveValue("2026-01-31");
+	await layout(page);
+	await page.locator("#pay-amount").fill("100.01");
+	await click(page, "Review entry");
+	await click(page, "I received ₹100.01");
+	await reviewMoney(page, "Give credit", "0.77", "Rounding");
+	await click(page, "Give credit of ₹0.77");
+	await expect(page.locator(".money-balance")).toHaveText("₹12 due");
+	await page.locator(".money-history summary").click();
+	await expect(page.locator(".money-history")).toContainText("31 Jan 2026");
+	await link(page, "Wearer profile");
+	await click(page, "Meena");
+	await expect(page.locator("[data-order]")).toContainText("Contact only");
+	await expect(page.locator("[data-order]")).toContainText(
+		"Whole order · ₹12 due",
+	);
+	await expect(page.locator("[data-order]")).not.toContainText("blouse");
+});
+
+test("M04: held work, long wearer, denied visitor and fencing an uncommitted payment after reload", async ({
+	page,
+	browser,
+}) => {
+	await family(page);
+	await click(page, "Edit wearer");
+	await page.getByLabel("Name (required)").fill("Priya".repeat(19));
+	await click(page, "Save wearer");
+	await link(page, "New order");
+	await dates(page, "Saree blouse");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await click(page, "Put on hold");
+	await page.getByLabel("Reason for hold").fill("Waiting for cloth");
+	await click(page, "Confirm hold");
+	await click(page, "Record payment");
+	await page.setViewportSize({ width: 320, height: 720 });
+	await page.locator("#pay-amount").fill("123456.78");
+	await click(page, "UPI");
+	await page.locator("#pay-note").fill("Fence test");
+	await expect(
+		page
+			.locator(".money-editor :is(button,input,select)")
+			.evaluateAll((controls) =>
+				controls.every((el) => {
+					const box = el.getBoundingClientRect();
+					return box.width >= 48 && box.height >= 48;
+				}),
+			),
+	).resolves.toBe(true);
+	await page.addStyleTag({ content: "html{font-size:200%}" });
+	await layout(page);
+	await click(page, "Review entry");
+	await layout(page);
+	const visitor = await browser.newContext();
+	let refused = false;
+	await page.route("**/_serverFn/**", async (route) => {
+		const request = route.request();
+		if (!request.postData()?.includes("Fence test")) return route.continue();
+		const response = await visitor.request.post(request.url(), {
+			headers: {
+				"Content-Type": "application/json",
+				origin: new URL(page.url()).origin,
+				"x-tsr-serverfn": "true",
+			},
+			data: request.postData()!,
+		});
+		refused =
+			[401, 403].includes(response.status()) ||
+			(await response.text()).includes("denied");
+		await route.abort();
+	});
+	await click(page, "I received ₹1,23,456.78");
+	await expect(page.getByText(/Save not confirmed/)).toBeVisible();
+	await visitor.close();
+	expect(refused).toBe(true);
+	await page.reload();
+	await click(page, "Check previous save");
+	await expect(page.getByText(/No confirmed save yet/)).toBeVisible();
+	await expect(
+		page.locator(".client-profile[inert] [data-return=payment]"),
+	).toHaveCount(1);
+	await click(page, "Stop attempt");
+	await expect(page.getByText(/Attempt stopped/)).toBeVisible();
+	await reviewMoney(page, "Record payment", "0.01", "Token");
+	await click(page, "I received ₹0.01");
+	await expect(page.locator(".order-money")).toContainText(
+		"Received after refunds₹0.01",
+	);
+	await expect(page.getByRole("button", { name: "Resume work" })).toBeVisible();
+	await click(page, "Orders");
+	await page.getByLabel("Search orders by name, phone or work").fill("555");
+	await expect(page.locator("[data-order]")).toContainText(
+		"Received after refunds ₹0.01",
+	);
+});
+
+test("M05: deliberate confirmation, exact remainder, short keyboard viewport and held work", async ({
+	page,
+}) => {
+	await simpleBooking(page, "675");
+	await page.setViewportSize({ width: 320, height: 400 });
+	await click(page, "Record payment");
+	const amount = page.locator("#pay-amount");
+	await expect(amount).toHaveValue("");
+	await expect(page.locator(".money-method [aria-pressed=true]")).toHaveCount(
+		0,
+	);
+	await amount.fill("200");
+	await page.evaluate(() => {
+		const vv = window.visualViewport!;
+		Object.defineProperty(vv, "height", { configurable: true, value: 195 });
+		vv.dispatchEvent(new Event("resize"));
+	});
+	await expect
+		.poll(async () => {
+			const r = (await amount.boundingBox())!;
+			return r.y >= 0 && r.y + r.height <= 195;
+		})
+		.toBe(true);
+	await page.evaluate(() => {
+		Reflect.deleteProperty(window.visualViewport!, "height");
+		window.visualViewport!.dispatchEvent(new Event("resize"));
+	});
+	await click(page, "Cash");
+	await expect(page.locator(".money-preview")).toContainText("₹475 due");
+	await amount.press("Enter");
+	await expect(page.locator(".money-editor h1")).toBeFocused();
+	await page.keyboard.press("Enter");
+	await expect(page.locator(".money-review")).toContainText("₹200");
+	await page.keyboard.press("Escape");
+	await expect(amount).toHaveValue("200");
+	await page.getByRole("button", { name: "Review entry" }).dblclick();
+	await click(page, "I received ₹200");
+	await expect(page.locator(".client-feedback")).toContainText("₹475 due");
+	await click(page, "Put on hold");
+	await page.getByLabel("Reason for hold").fill("Waiting for cloth");
+	await click(page, "Confirm hold");
+	await click(page, "Record payment");
+	await click(page, "Use balance ₹475");
+	await expect(amount).toHaveValue("475");
+	await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+	await page.getByRole("button", { name: "UPI" }).press("Space");
+	await expect(
+		page.getByRole("button", { name: "UPI", pressed: true }),
+	).toBeFocused();
+	await expect(page.locator(".money-preview")).toContainText("₹0 due");
+	await click(page, "Review entry");
+	await click(page, "I received ₹475");
+	await expect(page.locator(".money-balance")).toHaveText("₹0 due");
+	await expect(page.locator(".order-money")).toContainText("held work");
+	await expect(
+		page.locator(".job-sheet").getByText("3 Jan 2027", { exact: true }).first(),
+	).toBeVisible();
+	await click(page, "Record payment");
+	await expect(page.getByText(/Use balance/)).toHaveCount(0);
+});
+
+test("M06: cancel to original entry, partial corrections and navigating back from a correction", async ({
+	page,
+}) => {
+	await simpleBooking(page, "2200");
+	await reviewMoney(page, "Record payment", "500", "Misread amount");
+	await click(page, "I received ₹500");
+	await page.locator(".money-history summary").click();
+	const correct = page.getByRole("button", { name: /Correct entry/ });
+	await correct.click();
+	await expect(page.locator("#pay-amount")).toHaveValue("");
+	await page.keyboard.press("Escape");
+	await expect(correct).toBeFocused();
+	await correct.click();
+	await expect(page.locator(".money-editor")).toContainText("Misread amount");
+	await page.locator("#pay-amount").fill("50");
+	await page.locator("#pay-note").fill("Extra zero");
+	await expect(page.locator(".money-preview")).toContainText(
+		"₹450 will remain",
+	);
+	await click(page, "Review entry");
+	await click(page, "Correct by ₹50");
+	await expect(page.locator(".client-feedback")).toContainText("₹1,750 due");
+	await expect(page.locator(".client-feedback")).toContainText(
+		"₹450 remains on entry",
+	);
+	await page.locator(".money-history summary").click();
+	await page.getByRole("button", { name: /Correction to/ }).click();
+	await expect(page.locator(".money-history li").last()).toBeFocused();
+	await correct.click();
+	await expect(page.locator(".money-editor")).toContainText(
+		"Already corrected",
+	);
+	await expect(
+		page.getByRole("button", { name: "Undo all ₹450" }),
+	).toBeVisible();
+	await page.locator("#pay-amount").fill("500");
+	await page.locator("#pay-note").fill("Too much");
+	await click(page, "Review entry");
+	await expect(page.locator(".money-editor")).toContainText("only ₹450");
+});
+
+test("M07: a single advance survives two splits and extra work", async ({
+	page,
+}) => {
+	await family(page);
+	await link(page, "New order");
+	await dates(page, "Saree blouse");
+	await page.getByLabel("Quantity", { exact: true }).fill("3");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await click(page, "Quote item");
+	await page.locator("#line-0-rate").fill("350");
+	await click(page, "Charge details");
+	await page.locator("#line-0-override").fill("1000");
+	await click(page, "Review price");
+	await click(page, "Confirm price");
+	await reviewMoney(page, "Record payment", "500", "Advance");
+	await click(page, "I received ₹500");
+	for (const n of [2, 3]) {
+		await click(page, "Split off one");
+		await click(page, "Confirm split");
+		await expect(page.locator(".pieces li")).toHaveCount(n);
+		await expect(page.locator(".money-balance")).toHaveText("₹500 due");
+		await pieceButton(page, 1).click();
+	}
+	await click(page, "Quote additional work");
+	await page.locator("#line-0-description").fill("Extra embroidery");
+	await page.locator("#line-0-rate").fill("125");
+	await click(page, "Review price");
+	await click(page, "Confirm price");
+	await expect(page.locator(".money-balance")).toHaveText("₹625 due");
+	await expect(page.locator(".money-history li")).toHaveCount(1);
+});
+
+test("M08: repeated payments, dated history and two tabs correcting the same receipt", async ({
+	page,
+	context,
+}) => {
+	await simpleBooking(page, "2200");
+	for (let i = 0; i < 6; i++) {
+		await click(page, "Record payment");
+		await page.locator("#pay-amount").fill("500");
+		await click(page, "UPI");
+		await page.locator("#pay-day").fill(i < 3 ? "2026-01-31" : "2026-02-01");
+		await click(page, "Review entry");
+		if (i % 3 !== 0)
+			await expect(
+				page.getByText(/same amount, date and method/),
+			).toBeVisible();
+		await click(page, "I received ₹500");
+		await expect(page.locator(".money-history li")).toHaveCount(i + 1);
+	}
+	const other = await context.newPage();
+	await other.goto(page.url());
+	for (const tab of [page, other]) {
+		await tab.locator(".money-history summary").click();
+		await tab.locator(".money-history li").first().getByRole("button").click();
+		await click(tab, "Undo all ₹500");
+		await tab.locator("#pay-note").fill("Misread amount");
+		await click(tab, "Review entry");
+	}
+	await click(page, "Correct by ₹500");
+	await expect(page.locator(".money-balance")).toHaveText(
+		"₹300 owed back to customer",
+	);
+	await expect(
+		other.getByRole("button", { name: "Correct by ₹500" }),
+	).toBeDisabled();
+	await click(other, "Review with saved details");
+	await expect(other.getByText(/Already fully corrected/)).toBeVisible();
+	await expect(
+		other.getByRole("button", { name: "Review entry" }),
+	).toBeDisabled();
+	await other.close();
+	await reviewMoney(page, "Record refund", "300", "Change given");
+	await click(page, "I returned ₹300");
+	await reviewMoney(page, "Give credit", "25", "Concession");
+	await click(page, "Give credit of ₹25");
+	await page.locator(".money-history summary").click();
+	await page.locator(".money-history li").first().getByRole("button").click();
+	await page.locator("#pay-amount").fill("10");
+	await page.locator("#pay-note").fill("Credit too high");
+	await click(page, "Review entry");
+	await click(page, "Correct by ₹10");
+	await expect(page.locator(".money-balance")).toHaveText(
+		"₹15 owed back to customer",
+	);
+	await page.locator(".money-history summary").click();
+	await expect(page.locator(".money-history li")).toHaveCount(10);
+	await expect(page.locator(".money-history")).toContainText("31 Jan 2026");
+	await expect(page.locator(".money-history")).toContainText("1 Feb 2026");
+	await layout(page);
+});
+
+test("M09: maximum amount stays readable in entry, review and reopened history", async ({
+	page,
+}) => {
+	await simpleBooking(page);
+	await page.setViewportSize({ width: 320, height: 568 });
+	await click(page, "Record payment");
+	await expect(page.getByText(/Use balance/)).toHaveCount(0);
+	const amount = page.locator("#pay-amount");
+	await amount.fill("92233720368547758.07");
+	expect(await amount.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+		true,
+	);
+	await click(page, "UPI");
+	await click(page, "Review entry");
+	const maximum = "₹92,23,37,20,36,85,47,758.07";
+	await expect(page.locator(".money-review")).toContainText(maximum);
+	await click(page, "I received " + maximum);
+	await expect(page.locator(".client-feedback")).toContainText(maximum);
+	await page.reload();
+	await page.locator(".money-history summary").click();
+	await expect(page.locator(".money-history li")).toContainText(maximum);
+	await page.addStyleTag({ content: "html{font-size:200%}" });
+	await layout(page);
+});
+
+test("M10: estimate, agreement, full undo and explicit replacement", async ({
+	page,
+}) => {
+	await simpleBooking(page);
+	await click(page, "Quote item");
+	await page.locator("#line-0-rate").fill("600");
+	await click(page, "Save estimate");
+	await expect(page.locator(".money-balance")).toHaveText(
+		"Total not agreed yet",
+	);
+	await click(page, "Edit estimate");
+	await click(page, "Review price");
+	await click(page, "Confirm price");
+	await expect(page.locator(".money-balance")).toHaveText("₹600 due");
+	await expect(page.locator(".order-money")).toContainText(
+		"No payments recorded",
+	);
+	await reviewMoney(page, "Record payment", "500", "Wrong amount");
+	await click(page, "I received ₹500");
+	await correctLast(page, "₹500");
+	await expect(page.locator(".client-feedback")).toContainText(
+		"fully corrected",
+	);
+	await reviewMoney(page, "Record payment", "450", "Correct amount");
+	await click(page, "I received ₹450");
+	await expect(page.locator(".money-balance")).toHaveText("₹150 due");
+	await page.locator(".money-history summary").click();
+	await expect(page.locator(".money-history li").last()).toContainText(
+		"Fully corrected",
+	);
+	await expect(
+		page.locator(".money-history li").last().getByRole("button"),
+	).toHaveCount(0);
 });

@@ -2530,7 +2530,7 @@ div.job-review {
 /* Quoting follows the focused booking sheet. The amount stays legible
    independently of how long the work or wearer's name becomes. */
 .orders .quote-stack,
-.orders .quote-history[open],
+.orders :is(.quote-history, .money-history)[open],
 .orders .quote-context,
 .orders .quote-panel,
 .orders .quote-totals,
@@ -2790,7 +2790,7 @@ div.job-review {
 .orders .quote-summary strong svg {
 	color: var(--primary);
 }
-.orders .quote-history summary {
+.orders :is(.quote-history, .money-history) summary {
 	display: list-item;
 	padding-block: 0.75rem;
 	min-height: var(--target);
@@ -2798,11 +2798,11 @@ div.job-review {
 	font-weight: 600;
 	color: var(--primary);
 }
-.orders .quote-history summary:focus-visible {
+.orders :is(.quote-history, .money-history) summary:focus-visible {
 	outline: 2px solid var(--ring);
 	outline-offset: 3px;
 }
-.orders .quote-history[open] {
+.orders :is(.quote-history, .money-history)[open] {
 	gap: 0.625rem;
 	padding-block-end: 1rem;
 }
@@ -2920,4 +2920,185 @@ html[style*="--keyboard-overlap"] .orders .quote-editor .quote-footer {
 	.orders .quote-footer .client-actions button {
 		flex: 0 1 auto;
 	}
+}
+
+.orders .order-money {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0.625rem;
+	overflow-wrap: anywhere;
+	border-top: 1px solid var(--border);
+	padding-top: 1rem;
+}
+.orders .order-money .client-actions:empty {
+	display: none;
+}
+.orders .order-money li {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0.25rem;
+	padding: 0.75rem 0;
+	border-top: 1px solid var(--border);
+}
+.orders .money-balance {
+	border-top: 1px solid var(--border);
+	padding-top: 0.5rem;
+	color: var(--primary);
+	font-size: 1.25rem;
+	text-align: right;
+}
+.orders .money-balance:first-child {
+	border-top: none;
+	border-bottom: 1px solid var(--border);
+	padding-block: 0 0.5rem;
+}
+.orders .money-editor {
+	overflow-wrap: anywhere;
+	max-width: 40rem;
+	width: 100%;
+	justify-self: center;
+}
+.orders .money-review {
+	font-size: 1.25rem;
+	font-variant-numeric: tabular-nums;
+}
+.orders .money-editor .client-actions {
+	justify-content: space-between;
+}
+.orders .money-editor #pay-amount:not([data-long="true"]) {
+	font-size: 1.375rem;
+	font-weight: 600;
+}
+.orders .money-editor input[type="date"] {
+	width: 100%;
+	min-width: 0;
+}
+.orders .order-money button {
+	white-space: normal;
+	height: auto;
+	padding-block: 0.5rem;
+	max-width: 100%;
+}
+.orders .money-editor [role="alert"] button {
+	display: block;
+	text-align: start;
+}
+
+.orders .money-lead,
+.orders .money-input,
+.orders .money-method > div {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	justify-content: space-between;
+}
+.orders .money-input {
+	align-items: end;
+}
+.orders .money-editor .money-input > :first-child {
+	flex: 1 1 7rem;
+	min-width: 0;
+}
+.orders .money-lead > div {
+	min-width: 0;
+	flex: 1 1 10rem;
+}
+.orders .money-lead h2 {
+	font-size: 0.9375rem;
+	color: var(--muted-foreground);
+}
+.orders .money-lead .money-balance {
+	display: block;
+	text-align: start;
+	border: 0;
+	padding: 0;
+	font-size: 1.5rem;
+	line-height: 1.2;
+}
+.ledger-balance,
+.orders .money-preview {
+	color: var(--primary);
+	font-weight: 650;
+}
+.orders .money-method {
+	min-width: 0;
+	gap: 0.375rem;
+}
+.orders .money-method button {
+	flex: 1 1 4rem;
+	padding-inline: 0.375rem;
+	gap: 0.25rem;
+}
+.orders .money-method button[aria-pressed="true"] {
+	outline: 2px solid currentColor;
+	outline-offset: -5px;
+}
+.orders .money-editor .money-method button:focus-visible {
+	outline: 3px solid var(--ring);
+	outline-offset: 2px;
+}
+.orders .money-preview {
+	min-height: 1.5rem;
+	font-variant-numeric: tabular-nums;
+	text-align: end;
+}
+.orders .money-work summary {
+	min-height: var(--target);
+	cursor: pointer;
+	padding-block: 0.75rem;
+	font-weight: 600;
+	color: var(--primary);
+}
+.orders .money-work summary:focus-visible,
+.orders .money-history li:focus {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+.orders .money-editor .quote-context {
+	gap: 0.125rem;
+}
+.orders .money-editor,
+.orders .money-editor .quote-stack {
+	gap: 0.75rem;
+}
+.orders .money-editor .money-review {
+	font-weight: 600;
+}
+.orders .money-editor .money-review p {
+	font-size: 1rem;
+	font-weight: 400;
+}
+.orders .money-history li {
+	scroll-margin-block: 6rem;
+}
+.orders .money-history li strong {
+	font-variant-numeric: tabular-nums;
+}
+.orders .money-history li .client-actions {
+	justify-content: space-between;
+}
+.orders .money-editor .client-actions {
+	position: static;
+}
+
+.orders .money-editor .money-method legend {
+	font-size: 0.9375rem;
+	font-weight: 600;
+}
+.orders .money-editor .client-actions button {
+	flex: 0 1 auto;
+	width: auto;
+}
+.orders .money-editor .money-input > button {
+	padding-inline: 0.5rem;
+}
+.orders .money-editor .money-input:has([data-long="true"]) > :first-child {
+	flex-basis: 100%;
+}
+.orders .money-editor input {
+	scroll-margin-block: 5rem;
+}
+.orders .money-editor .money-method button {
+	min-height: var(--target);
 }

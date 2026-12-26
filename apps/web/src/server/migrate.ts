@@ -1,17 +1,47 @@
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { pricingAccess } from "./pricing-access.ts";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { connection } from "./config.ts";
 const client = new pg.Client(connection("stitch_migrate"));
+client.on("error", () => {
+	console.error("Migration connection lost.");
+	process.exitCode = 1;
+});
 try {
 	await client.connect();
 	await client.query("select pg_advisory_lock(3001)");
-	await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
+	const config = { migrationsFolder: "./drizzle" };
+	const journal = readMigrationFiles(config);
+	async function verifyJournal(complete: boolean) {
+		const { rows } = await client.query(
+			"select created_at,hash from drizzle.__drizzle_migrations order by created_at",
+		);
+		if (
+			(complete && rows.length !== journal.length) ||
+			rows.some(
+				(r, n) =>
+					journal[n]?.folderMillis !== Number(r.created_at) ||
+					journal[n]?.hash !== r.hash,
+			)
+		)
+			throw Error("Unexpected migration history");
+	}
+	if (
+		(
+			await client.query(
+				"select to_regclass('drizzle.__drizzle_migrations') as migrations",
+			)
+		).rows[0].migrations
+	)
+		await verifyJournal(false);
+	await migrate(drizzle(client), config);
+	await verifyJournal(true);
 	if (
 		!(
 			await client.query(
-				"select version from foundation_version where version=9",
+				"select version from foundation_version where version=10",
 			)
 		).rowCount
 	)

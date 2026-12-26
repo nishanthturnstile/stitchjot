@@ -242,7 +242,9 @@ export function pricingLabel(items: Pick<Brief, "agreed" | "estimated">[]) {
 		(pending.length ? " · " + estimates : "")
 	);
 }
-export function priceGuard(order: Order, items: Piece[]) {
+export function priceGuard(order: Order, items: Piece[], contact: string) {
+	if (order.payments.length && contact !== order.contact)
+		return "This order has a payment history. Keep the original contact.";
 	for (const q of order.prices) {
 		const set = q.setNo;
 		if (

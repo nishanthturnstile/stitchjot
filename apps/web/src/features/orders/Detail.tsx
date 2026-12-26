@@ -1,3 +1,4 @@
+import { Money, type Action } from "./payment/Money";
 import { PricePanel, splitMessage, type Scope } from "./quote/Breakdown";
 import { pricingLabel, partition, rupees } from "./quote/pricing";
 import { useState, useRef } from "react";
@@ -231,8 +232,10 @@ function SplitQuantity({
 	);
 }
 export function Detail({
+	pay,
 	order,
 	selected,
+	paymentsUnavailable,
 	price,
 	choose,
 	split,
@@ -242,6 +245,8 @@ export function Detail({
 }: {
 	order: Order;
 	selected: number;
+	paymentsUnavailable: boolean;
+	pay: (action: Action) => void;
 	price: (scope: Scope) => void;
 	choose: (n: number) => void;
 	split: () => void;
@@ -253,6 +258,14 @@ export function Detail({
 	resume: () => void;
 }) {
 	const o = jobFor(order, order.items[selected]!);
+	const money = o.booked && (
+		<Money
+			order={order}
+			zone={zone}
+			begin={pay}
+			disabled={paymentsUnavailable}
+		/>
+	);
 	const ready =
 		!o.booked &&
 		!o.archived &&
@@ -298,6 +311,7 @@ export function Detail({
 						<p className="workshop-value order-price">
 							Order · {pricingLabel(order.items)}
 						</p>
+						{money}
 						<Pieces
 							prices={order.items}
 							items={order.items}
@@ -331,6 +345,15 @@ export function Detail({
 					mode="detail"
 					{...o}
 				/>
+				{o.booked &&
+					(order.items.length === 1 ? (
+						money
+					) : (
+						<p className="client-hint">
+							Payments cover the whole order. The item price below is this
+							piece’s share.
+						</p>
+					))}
 				<PricePanel
 					order={order}
 					selected={selected}

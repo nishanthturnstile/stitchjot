@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import sharp from "sharp";
 import { createHash } from "node:crypto";
+import { waitForMedia } from "./media";
 test.use({ trace: "off", screenshot: "off", video: "off" });
 process.env.PLAYWRIGHT_NO_COPY_PROMPT = "1";
 async function register(page: Page) {
@@ -259,6 +260,7 @@ test("C17: media failure does not prevent a wearer save", async ({
 		await expect(page.getByText("Saved: Centimetres")).toBeVisible();
 	} finally {
 		execFileSync("docker", ["compose", "start", "media"]);
+		await waitForMedia();
 	}
 });
 

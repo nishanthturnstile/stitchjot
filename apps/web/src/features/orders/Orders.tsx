@@ -1,3 +1,5 @@
+import { PaymentEditor } from "./payment/Editor";
+import { savedEntryText, type Action } from "./payment/Money";
 import { QuoteEditor } from "./quote/Editor";
 import { Rates } from "./quote/Rates";
 import type { Scope } from "./quote/Breakdown";
@@ -36,13 +38,23 @@ type Attempt = {
 	index?: number | undefined;
 };
 type Task = {
-	action: "edit" | "review" | "photo" | "hold" | "price";
+	action: "edit" | "review" | "photo" | "hold" | "price" | "payment";
+	payment?: Action;
 	scope?: Scope;
 	original: Order;
 	addition?: "add" | "copy" | undefined;
 	index: number;
 };
 const key = "pending-order";
+const savedLabels: Record<string, string> = {
+	photo: "Photo saved",
+	payment: "Money entry saved",
+	confirm: "Price confirmed",
+	estimate: "Estimate saved",
+	rate: "Usual rate saved",
+	book: "Order booked",
+	discard: "Estimate discarded",
+};
 
 // Native focus scrolling cannot see sticky siblings. Recheck after the first
 // edit, when the unsaved indicator may add another line to the action bar.
@@ -88,7 +100,18 @@ export function Orders({
 	const [busy, wait] = useState(false);
 	const [message, say] = useState("");
 	const [saved, ack] = useState(false);
-	const [pending, hold] = useState(() => sessionStorage.getItem(key));
+	const [paymentAck, acknowledgePayment] = useState<{
+		id: string;
+		version: number;
+		recovered: boolean;
+	}>();
+	// Keep an unresolved payment reference across reauthentication in this tab.
+	// It contains opaque IDs only and is read by the originating workspace.
+	const paymentKey = "pending-payment:" + workspace;
+	const [pending, hold] = useState(
+		() => sessionStorage.getItem(paymentKey) ?? sessionStorage.getItem(key),
+	);
+	const paymentPending = pending?.startsWith("payment:");
 	const attempt = useRef<Attempt | null>(null);
 	const dirty = useRef(false);
 	const working = useRef(false);
@@ -114,6 +137,17 @@ export function Orders({
 		},
 	});
 	const record = query.data;
+	const savedEntry =
+		record && !query.isError && paymentAck?.id === record.id
+			? record.payments.find((entry) => entry.version === paymentAck.version)
+			: undefined;
+	const feedbackMessage = paymentAck
+		? savedEntry
+			? (paymentAck.recovered ? "Save confirmed" : "Money entry saved") +
+				" · " +
+				savedEntryText(savedEntry, record!)
+			: "Money entry saved. Couldn’t load the new balance. Refresh before recording more."
+		: message;
 	const [choice, choose] = useState<string>();
 	// A profile's “Review hold” link refers to the first held item for that
 	// wearer. Keep its identity selected when the hold is later released.
@@ -167,6 +201,7 @@ export function Orders({
 		dirty.current = false;
 		compare(undefined);
 		setTask(undefined);
+		acknowledgePayment(undefined);
 		ack(false);
 		say("");
 	}
@@ -186,7 +221,7 @@ export function Orders({
 			feedback.current?.focus();
 			return;
 		}
-		if (pending || message) {
+		if (pending || feedbackMessage) {
 			window.scrollTo(0, 0);
 			feedback.current?.focus();
 			return;
@@ -215,7 +250,7 @@ export function Orders({
 		manage,
 		order?.id,
 		busy,
-		message,
+		feedbackMessage,
 		pending,
 		query.isError,
 	]);
@@ -225,17 +260,29 @@ export function Orders({
 			return;
 		}
 		if (dirty.current && !confirm("Discard unsaved changes?")) return;
-		const back = manage
-			? "rates"
-			: active?.scope === "set"
-				? "set"
-				: (active?.addition ?? active?.action);
+		const pay = active?.payment;
+		const back = pay
+			? pay.source
+				? "correct-" + pay.source.version
+				: pay.kind === "receipt"
+					? "payment"
+					: pay.kind
+			: manage
+				? "rates"
+				: active?.scope === "set"
+					? "set"
+					: (active?.addition ?? active?.action);
 		clear();
-		requestAnimationFrame(() =>
-			document
-				.querySelector<HTMLElement>('[data-return="' + back + '"]')
-				?.focus(),
-		);
+		requestAnimationFrame(() => {
+			if (pay?.source)
+				document
+					.querySelector<HTMLDetailsElement>(".money-history")
+					?.setAttribute("open", "");
+			const target =
+				document.querySelector<HTMLElement>('[data-return="' + back + '"]') ??
+				(pay && document.querySelector<HTMLElement>('[data-return="payment"]'));
+			target?.focus();
+		});
 		if (id) void query.refetch();
 	}
 	function begin(action: Task["action"], addition?: Task["addition"]) {
@@ -246,10 +293,12 @@ export function Orders({
 		if (action === "photo") void query.refetch();
 	}
 	async function submit(next?: Attempt, abandon = false) {
-		if (working.current) return;
+		if (working.current || (pending && next)) return;
 		const command = next?.command ?? pending?.split(":")[1];
 		if (!command) return;
 		const photo = next?.photo ?? pending?.startsWith("photo:");
+		const payment = next ? next.write?.op === "payment" : paymentPending;
+		const pendingKey = payment ? paymentKey : key;
 		if (next) {
 			attempt.current = next;
 			const item =
@@ -258,18 +307,26 @@ export function Orders({
 					: next.write && "items" in next.write && next.index !== undefined
 						? next.write.items[next.index]?.item
 						: next.write &&
-								("quote" in next.write || next.write.op === "discard")
+							  ("quote" in next.write ||
+									next.write.op === "discard" ||
+									next.write.op === "payment")
 							? focused?.item
 							: photo
 								? order?.item
 								: undefined;
-			const token = [photo ? "photo" : "order", command, id, item].join(":");
-			sessionStorage.setItem(key, token);
+			const token = [
+				photo ? "photo" : payment ? "payment" : "order",
+				command,
+				id,
+				item,
+			].join(":");
+			sessionStorage.setItem(pendingKey, token);
 			hold(token);
 		}
 		working.current = true;
 		wait(true);
 		say("");
+		acknowledgePayment(undefined);
 		ack(false);
 		try {
 			const check = { op: "check" as const, command, abandon };
@@ -302,7 +359,14 @@ export function Orders({
 				say("Photo still processing. Check again shortly.");
 				return;
 			}
-			sessionStorage.removeItem(key);
+			if (
+				!intent &&
+				payment &&
+				r.status === "saved" &&
+				(r.op !== "payment" || r.id !== pending?.split(":")[2])
+			)
+				throw Error("Unexpected payment acknowledgement");
+			sessionStorage.removeItem(pendingKey);
 			hold(null);
 			attempt.current = null;
 			if (r.status === "saved") {
@@ -315,7 +379,7 @@ export function Orders({
 				void cache.invalidateQueries({
 					queryKey: [workspace, "orders", "list"],
 				});
-				if (photo)
+				if (photo || r.op === "payment")
 					void cache.invalidateQueries({ queryKey: [workspace, "clients"] });
 				working.current = false;
 				if (r.op === "rate" && !id && !create) {
@@ -333,7 +397,18 @@ export function Orders({
 							: r.id;
 				// Keep the old form inert until the destination has actually loaded.
 				if (target && target !== id) await open(target);
-				else if (id && r.op !== "rate") {
+				if (r.op === "payment") {
+					if (r.id === id) await query.refetch();
+					ack(true);
+					if (!intent && pending?.split(":")[3]) choose(pending.split(":")[3]);
+					acknowledgePayment({
+						id: r.id,
+						version: r.version,
+						recovered: !next,
+					});
+					return;
+				}
+				if (id && target === id && r.op !== "rate") {
 					const result = await query.refetch();
 					if (intent?.index !== undefined && !result.isError)
 						choose(result.data?.items[intent.index]?.item);
@@ -358,19 +433,7 @@ export function Orders({
 				say(
 					!next
 						? "Save confirmed. Showing the latest record."
-						: (photo
-								? "Photo saved"
-								: r.op === "confirm"
-									? "Price confirmed"
-									: r.op === "estimate"
-										? "Estimate saved"
-										: r.op === "rate"
-											? "Usual rate saved"
-											: r.op === "book"
-												? "Order booked"
-												: r.op === "discard"
-													? "Estimate discarded"
-													: "Saved") +
+						: (savedLabels[r.op] ?? "Saved") +
 								" at " +
 								new Date().toLocaleTimeString("en-IN", {
 									timeZone: zone,
@@ -381,6 +444,9 @@ export function Orders({
 			} else if (r.status === "abandoned") {
 				say("Attempt stopped. No change was saved.");
 			} else if (r.status === "conflict") {
+				void cache.invalidateQueries({
+					queryKey: [workspace, "orders", "list"],
+				});
 				if (manage) {
 					void cache.invalidateQueries({
 						queryKey: [workspace, "orders", "rates"],
@@ -396,7 +462,8 @@ export function Orders({
 					!result.isError &&
 					(active?.action === "edit" ||
 						active?.action === "review" ||
-						active?.action === "price")
+						active?.action === "price" ||
+						active?.action === "payment")
 				)
 					compare(result.data);
 				if (active?.action === "photo") {
@@ -458,7 +525,7 @@ export function Orders({
 			<div
 				className="client-feedback"
 				data-saved={saved}
-				data-error={!!message && !saved && !busy}
+				data-error={!!feedbackMessage && !saved && !busy}
 				ref={feedback}
 				tabIndex={-1}
 				aria-live="polite"
@@ -468,15 +535,15 @@ export function Orders({
 						<Spinner />
 						{!attempt.current && pending ? "Checking save…" : "Saving…"}
 					</p>
-				) : message ? (
+				) : feedbackMessage ? (
 					<p>
 						{saved ? <CircleCheck aria-hidden /> : <Info aria-hidden />}
-						{message}
+						{feedbackMessage}
 					</p>
 				) : null}
 				{priceSaved &&
 					saved &&
-					message &&
+					feedbackMessage &&
 					!locked &&
 					record &&
 					record.items.length > 1 &&
@@ -493,10 +560,17 @@ export function Orders({
 							View item {order.position}
 						</Button>
 					)}
-				{pending && !busy && !message && (
+				{pending && !busy && !feedbackMessage && (
 					<p>
 						There’s an unconfirmed save in this tab. Check it before starting
 						another.
+					</p>
+				)}
+				{pending && !busy && (
+					<p>
+						{(paymentPending || active?.action === "payment") &&
+							"Don’t collect or enter money again. "}
+						Stop attempt checks what saved and blocks a late save.
 					</p>
 				)}
 				{pending && !busy && (
@@ -554,6 +628,16 @@ export function Orders({
 								dirty.current = false;
 								say("");
 							}}
+							{...{ save, mark, cancel }}
+						/>
+					) : active?.action === "payment" ? (
+						<PaymentEditor
+							order={active.original}
+							action={active.payment!}
+							latest={record}
+							refreshFailed={query.isError}
+							refreshing={query.isFetching}
+							refresh={() => void query.refetch()}
 							{...{ save, mark, cancel }}
 						/>
 					) : active?.action === "price" ? (
@@ -686,6 +770,9 @@ export function Orders({
 							key={order.item}
 							order={record}
 							selected={selected}
+							paymentsUnavailable={
+								query.isError || (!!paymentAck && !savedEntry)
+							}
 							choose={(n) => {
 								choose(record.items[n]!.item);
 								say("");
@@ -708,6 +795,16 @@ export function Orders({
 									record.items.length,
 								)
 							}
+							pay={(payment) => {
+								clear();
+								setTask({
+									action: "payment",
+									original: record,
+									index: selected,
+									payment,
+								});
+								void query.refetch();
+							}}
 							price={(scope) => {
 								clear();
 								setTask({

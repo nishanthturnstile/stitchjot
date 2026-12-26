@@ -54,6 +54,27 @@ try {
 		await button("Confirm split");
 		await expect(page.locator(".pieces li")).toHaveCount(4);
 		await expect(page.getByText("Order · Agreed ₹2,200")).toBeVisible();
+		async function record(buttonText, amount, confirm) {
+			await button(buttonText);
+			await page.locator("#pay-amount").fill(amount);
+			if (buttonText !== "Give credit") await button("UPI");
+			await page.locator("#pay-note").fill("Rehearsal");
+			await button("Review entry");
+			await button(confirm);
+			await expect(page.locator(".client-feedback")).toContainText(
+				"Money entry saved",
+			);
+		}
+		await record("Record payment", "500", "I received ₹500");
+		await record("Record refund", "50", "I returned ₹50");
+		await record("Give credit", "100", "Give credit of ₹100");
+		await page.locator(".money-history summary").click();
+		await page.locator(".money-history li").first().getByRole("button").click();
+		await page.locator("#pay-amount").fill("50");
+		await page.locator("#pay-note").fill("Credit typo");
+		await button("Review entry");
+		await button("Correct by ₹50");
+		await expect(page.locator(".money-balance")).toHaveText("₹1,700 due");
 		const cookies = await page.context().cookies();
 		if (!cookies.length) throw Error();
 		writeFileSync(
@@ -106,7 +127,9 @@ try {
 		await agreement.locator("summary").click();
 		for (const amount of ["₹750", "₹50", "₹700", "₹675"])
 			await expect(agreement).toContainText(amount);
-		const addition = page.locator(".quote-history").filter({ hasText: "Piping" });
+		const addition = page
+			.locator(".quote-history")
+			.filter({ hasText: "Piping" });
 		await addition.locator("summary").click();
 		await expect(addition).toContainText("1.125 metre × ₹100.25");
 		await expect(addition).toContainText("₹112.78");
@@ -132,6 +155,15 @@ try {
 		await expect(page.locator(".quote-history")).toContainText("Replaced");
 		await expect(page.locator(".quote-history")).toContainText("₹600");
 		await expect(page.getByText("Order · Agreed ₹2,200")).toBeVisible();
+		await expect(page.locator(".money-balance")).toHaveText("₹1,700 due");
+		await page.locator(".money-history summary").click();
+		await expect(page.locator(".money-history li")).toHaveCount(4);
+		await expect(page.locator(".money-history li").first()).toContainText(
+			"Credit typo",
+		);
+		await expect(page.locator(".money-history li").first()).toContainText(
+			"Correction to",
+		);
 		await expect(page.getByRole("heading", { name: /4 pieces/ })).toBeVisible();
 		await page.getByRole("button", { name: /Straight pant.*Set 1/ }).click();
 		await expect(

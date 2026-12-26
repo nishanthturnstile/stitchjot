@@ -7,7 +7,7 @@ DO $$
 BEGIN
  IF EXISTS(SELECT FROM "user") OR EXISTS(SELECT FROM workspace)
  OR EXISTS(SELECT FROM pg_stat_activity WHERE usename='stitch_app')
- OR NOT EXISTS(SELECT FROM foundation_version WHERE version=9)
+ OR NOT EXISTS(SELECT FROM foundation_version WHERE version=10)
  THEN RAISE EXCEPTION 'Not an isolated empty schema'; END IF;
 END $$;
 ALTER ROLE stitch_app NOLOGIN;

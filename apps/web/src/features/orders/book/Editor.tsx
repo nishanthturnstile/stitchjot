@@ -190,7 +190,7 @@ export function Editor({
 	// affect every row. A previously reported index may have been removed.
 	const [validation, report] = useState<Validation>();
 	const current = latest ?? original;
-	const guard = current ? priceGuard(current, items) : "";
+	const guard = current ? priceGuard(current, items, contact) : "";
 	function parse(intent: Validation) {
 		return change.safeParse({
 			...intent,

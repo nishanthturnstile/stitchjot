@@ -1,4 +1,5 @@
-import { pricingLabel } from "../quote/pricing";
+import { balanceLabel, totals } from "../payment/ledger";
+import { rupees, pricingLabel } from "../quote/pricing";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -67,6 +68,41 @@ function Entry({
 	term: string;
 	wearer: string | undefined;
 }) {
+	const summary = totals(order.money);
+	const money = order.booked && (
+		<span className="ledger-price workshop-value">
+			{wearer && (
+				<span className="block">
+					Order charges{" "}
+					{summary.charges === null ? "pending" : rupees(summary.charges)}
+					{summary.incomplete && summary.charges !== null ? " so far" : ""}
+				</span>
+			)}
+			<strong className="ledger-balance">
+				Whole order · {balanceLabel(summary)}
+			</strong>
+			<span className="block client-hint">
+				Received after refunds {rupees(summary.cash)} · Reductions{" "}
+				{rupees(summary.credits)}
+			</span>
+		</span>
+	);
+	if (!order.items.length)
+		return (
+			<li>
+				<Link
+					to="/orders"
+					search={{ id: order.id, wearer }}
+					preload={false}
+					data-order={order.id}
+				>
+					<strong>Contact only · {order.family}</strong>
+					<span>Booked {formatDay(order.booking)}</span>
+					{money}
+					<span>View order</span>
+				</Link>
+			</li>
+		);
 	const multi = order.items.length > 1;
 	const row = { ...order, ...order.items[0]! };
 	const held = order.items.filter((i) => i.hold);
@@ -165,6 +201,7 @@ function Entry({
 					<span className="ledger-price workshop-value">
 						{pricingLabel(order.items)}
 					</span>
+					{money}
 					{held.slice(0, 1).map((i) => (
 						<span className="job-hold" key={i.item}>
 							<PauseCircle aria-hidden />

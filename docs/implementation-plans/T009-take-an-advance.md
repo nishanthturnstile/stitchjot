@@ -1,0 +1,71 @@
+# T009 · Take an advance
+
+[REQ-006 and its prerequisites](../core/02-requirements.md#req-006--record-money-received-credited-or-returned) · [Shared rules](../core/02-requirements.md#4-shared-rules-and-edge-cases) · [Architecture](../core/03-architecture-and-tech-stack.md#53-booking-progress-and-payments) · [Roadmap](../core/04-implementation-roadmap.md#2-booking-and-money)
+
+## Analysis before implementation
+
+At the counter Meena may pay before Priya chooses the lining. The tailor might hear a UPI notification while changing a sleeve, then see the same amount again from a different person. She must verify actual receipt herself, recognise the booking and see earlier entries before recording another. A quoted ₹600, a promised transfer and a collected ₹600 have different meanings. A customer can pay in two parts on the same day, change her mind about extra work, or return next month. A wet phone screen or slow network must never turn one tap into two receipts.
+
+The clean starting commit is a6d5943. Checked the two journal timestamps and SQL hashes in sjfoundation against 0008 and 0009. The older T006 preview lacked both. Neither was migrated. [T006](T006-verification.md#independent-review-and-fixes) introduced bounded acknowledgement checks and cross-tab profile refresh. [T007](T007-verification.md#independent-review) made the selected garment recoverable from a command and tightened event and grant checks. [T008](T008-verification.md#independent-review-against-the-t007-baseline) added invoker view checks, immutable work identity, monotonic revisions, checks on hidden overflow, customer supplies and completed estimates, comparison of saved changes and long-amount layouts. Schema 9 covers two releases.
+
+The Orders POST already resolves the owner, takes a workspace lock for writes, rechecks the live session and scopes a single transaction. Its receipt lookup precedes order revision comparison. Extend this path. The price store reads active shares per item, appends quote revisions and partitions both base and extra shares. Never sum quote headers or reapply rates, discounts, overrides or material charges. The list restricts rows by wearer *before* grouping. Calculating a family balance from those rows would ask Priya for the wrong amount. A second risk is changing an unpriced booking's contact after money arrives. Tie the payer to the order for all subsequent history. A third is treating an old on-screen balance as current after a lost acknowledgement.
+
+## Counter flows
+
+1. Find the contact, wearer or work in Orders. From Clients retain each wearer's own items and prices. Include payer orders even where the contact wears nothing, without attributing another person's work to her. Show the **whole order** balance separately. Open the booking, check phone, date, identifiable order, wearer and work. Keep one money section per booking. It applies even when a different item is selected.
+2. Choose **Record payment**. Enter 500, choose UPI and check the shop date. A receipt covers advances, instalments and final payments with the same arithmetic. No need to classify the instalment or calculate the remainder. Review the amount, direction, contact, work, method, date and new balance. Explicitly confirm what already happened. No UPI verification, transfer or notification. Reopen history before entering the next instalment.
+3. When a customer really receives money back choose **Record refund**. If the tailor instead agrees to reduce a confirmed charge choose **Give credit**. Explain that no money moves on a credit. Require the reason. A reduction after full payment may itself leave a refund due.
+4. When ₹500 was actually ₹450, choose **Correct** beside the wrong entry, check its number, original amount, date, method and unreversed portion. Default to cancelling the remaining amount, permit a smaller correction and require why. Record the correct receipt separately after acknowledgement. A correction of a refund adds cash back to the record. No transfer took place. Show both entries and the link permanently. A new receipt has its own review and ID.
+5. Follow [Selvedge](../design/01-design-system.md) and the [quote review](T008-quote-design.md). Use one focused task and review with safe Back, visible field errors, preserved values, grouped tabular amounts, wrapping, 48 px targets, keyboard focus and normal flow at small heights. Success requires server acknowledgement. An open review is a projection only.
+
+## Decision table
+
+REQ-003 through 006 require explicit booking, independent progress, preserved agreements, dated settlements with method, linked offsets, signed balances and no duplicate saves. They do not specify every gate below. These are T009 product choices where the rules leave latitude.
+
+| State or event | Allowed action and explanation |
+| --- | --- |
+| Draft, including an estimate | Book first. A draft lacks a committed payer or work. Do not attach money to a disposable proposal. |
+| Booked, nothing confirmed | Receive money immediately, even before pricing. Show net received and unknown total. No final due, paid or refund claim. Permit actual returns within cash received. |
+| Some garments agreed or an extra estimate open | Include confirmed shares once. Label the difference against agreed work only, even at zero or below. Exclude estimates. Do not invite collection against an estimate. |
+| All prices confirmed including explicit ₹0 | Show exact due, nothing due or amount owed back. Allow receipts above the total and against free work. Keep the surplus visible, never issue an automatic credit. |
+| Held, archived or missing supplies | Existing booking can still receive, return, reduce or correct money. No new work for an archived contact. Keep the original contact after the first entry, even if reversed. Hold, dates, wearers within the family and property remain independent subject to existing pricing rules. |
+| Refund | Positive actual amount through Cash, UPI or Other, limited by net cash already recorded on this order, independent of price or surplus. Resolve a missing receipt first. No negative cash account. |
+| Non-cash reduction | Up to confirmed charges less credits, independent of cash collected. Never credit an estimate, unknown charge or free work. This prevents inventing a payable by granting excess credit. |
+| Corrections | Original receipts, refunds and credits only. One or many partial offsets up to remaining magnitude. Preserve method, category and business date. No reversal chains. If an offset was erroneous, record the missing original amount again with a note. If a receipt correction would uncover an unmatched return, record missing money or correct an erroneous refund first. |
+| Backdated entry | Allow a real shop date through today, including before the booking date for late notebook entry. Never promise future cash. No chronological insertion requirement. Record a separate instant for audit. |
+| Changed booking, price, cash or contact details during review | Compare and require fresh review. A retry of the exact committed ID still succeeds. Matching amount or method alone never proves duplication. |
+
+No conflict with the worked examples was found. REQ-006 depends on the pricing capability. It does not require every item to be priced before accepting an advance. A negative provisional difference means money ahead of known charges, whereas a negative final balance is owed back.
+
+## Persistence and arithmetic
+
+- Forward Drizzle 0010, archive layout 10. Verify the journal including both pricing entries. Add an empty payment table. Leave every prior identity, auth session, attachment, event, agreement, share and receipt in place. No invented opening balances.
+- Workspace → work order → many payments. Each has UUID, payer relationship, actor, order revision, command reference, kind (receipt, refund or credit), signed bigint paise, method where money moved, business date, database instant, note and optional composite self-reference within the same workspace and order. A command receipt remains a separate idempotency record. One settlement per revision and per command. Use forced scoped RLS and minimal grants, self and order keys, immutable inserts and database checks including remaining amount, sign and valid source. Ensure restore can load linked facts in any dump order with constraints checked at commit.
+- A positive decimal string has at most 17 whole digits and two fractional digits. Parse once in integer paise with T008 bounds. No floats, exponents, negatives, zero or implicit rounding. Format in en-IN, including leading paise zeros. Use bounded decimal strings in browser data. Reject overflow of components and intermediate results even where a subtraction could hide it. PostgreSQL numeric sums and TypeScript bigint avoid wrapping.
+- For one order independently sum current confirmed allocation leaves, including additions. Distinguish no leaves from zero and check coverage of all current items and pending estimates. Separately total signed payment categories. Net cash = corrected receipts − corrected refunds including UPI. Credits = corrected non-cash reductions. Difference = charges − cash − credits. Use absolute display with direction. A positive receipt reduces due, a real refund increases it, a credit reduces it without affecting cash, and an offset undoes only the linked amount. No stored paid flag, wearer allocation or progress write.
+- Shop date is ISO calendar date interpreted in workspace.zone (default Asia/Kolkata), independent of device location, server UTC, booking and promise. Validate on the server. Offset on the original date so a typo does not create a fictitious movement next month. Keep server timestamptz and actor separately. Future reporting can group signed cash by half-open shop date ranges.
+
+## Atomicity, permissions and recovery
+
+Validate a strict Zod command. Accept only positive magnitudes, real methods, a date, note, type and optional source, identifiers and expected revisions. No client totals, sign or scope. Authenticate, set transaction-local actor and workspace, lock workspace, recheck membership, setup and session. Check the receipt by actor, workspace and command, compare canonical operation and payload, then verify visibility. A match returns the saved reference. A different intent conflicts. Only on a miss check order revision, current payer, booking, date, original and prior corrections, confirmed shares and limits. Append the fact, advance the order version and write its receipt together. A constraint or connection failure rolls back the entire transaction. Concurrent pricing, splitting, correction or payment has one winner at that version. Never advance item events.
+
+Editing → review → saving → acknowledged → refresh detail, list and profile history. Pull the shop date from the current order response. A fresh read from another tab can invalidate review before submission. Retain the entry beside refreshed data and reconfirm it on that basis. On interruption keep the confirmed request in memory, disable replacements and retain opaque payment references in the originating workspace’s tab storage. Explicit check and retry looks up the original command before resending the identical intent. After reload or signing in again in that workspace and tab, check or stop the attempt. A missing result alone is inconclusive. Stop fences a late request with a locked abandoned receipt if the original has not committed. A failed refresh keeps new money actions disabled until the latest order has loaded. No offline queue or automatic cash replay.
+
+Extend [paired recovery](T004-operations.md#encrypted-backup) with payment policies, table counts, archive version, digest comparison, receipt and correction checks. Preserve attachment count as the last field. Drain old writers, migrate, refresh operations grants and rebuild both jobs. Use matching releases for historical archives. Test a separate empty restore with disabled access and independent photo storage. Keep all data synthetic. For erasure include actor links, notes, payment history and restored copies under future privileged policy. Archive is reversible.
+
+## Acceptance matrix
+
+| Case | Evidence to obtain |
+| --- | --- |
+| A | ₹600 × 2 and ₹650 + ₹350. Lose ₹500 UPI acknowledgement. Retry, reopen, see one receipt, ₹500 cash, ₹0 credit, ₹1,700 due in order and profile contexts. |
+| B | Add ₹700 cash and ₹1,000 UPI on same date. ₹2,200 received, zero due. Equal independent receipts count twice. |
+| C | Fresh ₹2,200. ₹500, full offset, ₹450 leave ₹1,750. Reject further offset, correction of correction, wrong source and competing excessive partial offsets. |
+| D | ₹675 receives ₹700. ₹25 owed back, then returned. Reversing refund restores ₹700, original price unchanged. |
+| E | ₹675 less ₹500 cash and ₹100 credit leaves ₹75. Reverse credit to ₹175. Reject excess credit and refund. |
+| F | Pure fixture ₹1,600 active less ₹500 and ₹1,100, plus ₹100 returned less ₹100 credit = ₹0. Net cash ₹1,500. |
+| G | ₹1,000 split ₹333.34 + ₹333.33 + ₹333.33 still has one ₹500 receipt. Extra ₹125 brings due to ₹625. Hold, dates, usual rates and copies preserve history. |
+| H | ₹112.78 − ₹100.01 − ₹0.77 = ₹12. Test ₹0.01, large grouping, invalid precision, intermediate overflow, Kolkata midnight, month after booking and backdating. |
+| I | Draft, unknown, partial, pending extra, confirmed free, wrong order, actor and workspace, sign injection, direct invalid SQL, concurrency, rollback, stale review, timeout, reload check, fencing and retry. Compare raw facts with projections. |
+| J | Fresh, populated and repeated migration, journal and readiness drift, encrypted paired restore, correction links and private photos, old session refusal. Regress T003–008, 320/390/768/1440 layouts, large text, keyboard, error focus and reduced motion. |
+
+T010 must allowlist customer fields and exclude reasons, internal references, photos and private context. Later cancellation removes only cancelled leaves and adds separately agreed fees once. A cancellation, delivery or copy never implies settlement. Retain refunds even after full cancellation. None of those workflows, reporting or payment processing is part of this step.

@@ -1,3 +1,4 @@
+import { paymentInput, type Money, type Payment } from "./payment/ledger";
 import {
 	quoteSchema,
 	rateSchema,
@@ -147,6 +148,7 @@ export const writeReply = z.discriminatedUnion("status", [
 		version: z.int().positive(),
 		op: z.enum([
 			...operations,
+			"payment",
 			"photo",
 			"estimate",
 			"confirm",
@@ -283,6 +285,16 @@ export const requestSchema = z.discriminatedUnion("op", [
 	change,
 	z.strictObject({ op: z.literal("rates") }),
 	z.strictObject({
+		op: z.literal("payment"),
+		command: id,
+		id,
+		version,
+		contact: id,
+		contactVersion: version,
+		wearers: z.array(z.strictObject({ item: id, revision: version })).min(1),
+		payment: paymentInput,
+	}),
+	z.strictObject({
 		op: z.literal("rate"),
 		command: id,
 		id: id.nullable(),
@@ -315,6 +327,7 @@ export type Write = Exclude<
 export type Header = {
 	id: string;
 	family: string;
+	money: Money;
 	contact: string;
 	booking: string;
 	booked: boolean;
@@ -348,6 +361,9 @@ export type Order = Header & {
 	version: number;
 	phone: string;
 	prices: Snapshot[];
+	payments: Payment[];
+	today: string;
+	contactVersion: number;
 	archived: boolean;
 	items: Item[];
 };
@@ -371,10 +387,5 @@ export type Result =
 	| { status: "unavailable"; requestId: string }
 	| {
 			status:
-				| "denied"
-				| "invalid"
-				| "conflict"
-				| "missing"
-				| "blocked"
-				| "abandoned";
+				"denied" | "invalid" | "conflict" | "missing" | "blocked" | "abandoned";
 	  };

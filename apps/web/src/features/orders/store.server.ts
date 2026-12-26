@@ -1,3 +1,4 @@
+import { moneySql, historySql, recordPayment } from "./payment/store.server";
 import {
 	rates,
 	saveRate,
@@ -8,7 +9,7 @@ import {
 	splitPrices,
 	type Stored,
 } from "./quote/store.server";
-import { priceGuard } from "./quote/pricing";
+import { paise, priceGuard } from "./quote/pricing";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { digits } from "../clients/model";
@@ -23,7 +24,7 @@ import {
 	type Piece,
 } from "./model";
 
-const header = `o.id,o.booked is not null as booked,coalesce(o.contact::text,'') as contact,
+const header = `${moneySql},o.id,o.booked is not null as booked,coalesce(o.contact::text,'') as contact,
  coalesce(f.name,'') as family,coalesce(o.booking::text,'') as booking`;
 const brief = `${summarySql},'item',i.id,'position',i.position,'wearer',coalesce(i.wearer::text,''),'name',coalesce(p.name,''),
  'trial',coalesce(i.trial::text,''),'delivery',coalesce(i.delivery::text,''),
@@ -47,8 +48,12 @@ async function read(
 	// the visible pieces without truncating siblings or paging by item.
 	const { rows } = await c.tx.query<Row>(
 		`select ${header},
- json_agg(json_build_object(${brief}) order by i.position) as items
- ${joins} and ($2::uuid is null or i.wearer=$2)
+ coalesce(json_agg(json_build_object(${brief}) order by i.position)
+ filter(where $2::uuid is null or i.wearer=$2),'[]'::json) as items
+ ${joins} and ($2::uuid is null or i.wearer=$2 or
+ (o.contact=$2 and exists(select from order_money m where (m.workspace,m.order_id)=(o.workspace,o.id)
+ and (m.entries>0 or m.charges is not null)) and not exists(select from order_item j
+ where (j.workspace,j.order_id,j.wearer)=(o.workspace,o.id,$2))))
  group by o.workspace,o.id,f.workspace,f.id
  having ($3='All' or ($3='Drafts' and o.booked is null) or ($3='Booked' and o.booked is not null)
  or ($3='On hold' and bool_or(i.hold is not null)))
@@ -75,7 +80,8 @@ async function read(
 async function load({ tx, workspace }: Context, id: string) {
 	const row = (
 		await tx.query<Omit<Order, "prices"> & { prices: Stored[] }>(
-			`select ${header},${snapshotsSql},o.version,coalesce(f.phone,'') as phone,f.archived is not null as archived,
+			`select ${header},${snapshotsSql},${historySql},coalesce(f.version,0) as "contactVersion",
+ (select (clock_timestamp() at time zone zone)::date::text from workspace where id=o.workspace) as today,o.version,coalesce(f.phone,'') as phone,f.archived is not null as archived,
  json_agg(json_build_object(${brief},
  'occasion',i.occasion,'design',i.design,'fit',i.fit,'cloth',i.cloth,'instructions',i.instructions,'notes',i.notes,
  'minor',coalesce(p.minor,false),'revision',coalesce(p.version,0),
@@ -134,8 +140,23 @@ async function storePiece(
 	}
 	return item;
 }
-function digest(q: Write) {
-	return createHash("sha256").update(JSON.stringify(q)).digest("hex");
+function digest(q: Write, legacy = false) {
+	let intent: object = q;
+	if (q.op === "payment" && !legacy) {
+		const { amount, ...entry } = q.payment;
+		intent = {
+			...q,
+			payment: { ...entry, amountPaise: String(paise(amount)) },
+		};
+	}
+	return createHash("sha256").update(JSON.stringify(intent)).digest("hex");
+}
+function matchesIntent(q: Write, fingerprint: string) {
+	// Preserve exact retries for entries made before amount normalization.
+	return (
+		fingerprint === digest(q) ||
+		(q.op === "payment" && fingerprint === digest(q, true))
+	);
 }
 export async function orders(c: Context, q: RequestData): Promise<Result> {
 	if (q.op === "rates") return { status: "rates", rates: await rates(c) };
@@ -159,7 +180,7 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 			!prior.operation.startsWith("order:") ||
 			(q.op !== "check" &&
 				(prior.operation !== "order:" + q.op ||
-					prior.fingerprint !== digest(q)))
+					!matchesIntent(q, prior.fingerprint)))
 		)
 			return { status: "conflict" };
 		if (!prior.id) return { status: "missing" };
@@ -197,8 +218,12 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 	};
 	if (q.op === "rate") {
 		if (!(await saveRate(c, q, id))) return { status: "conflict" };
-	} else if ("quote" in q || q.op === "discard") {
-		if (!old || !(await savePrice(c, old, q))) return { status: "blocked" };
+	} else if (q.op === "payment" || "quote" in q || q.op === "discard") {
+		if (!old) return { status: "blocked" };
+		if (q.op === "payment") {
+			const failure = await recordPayment(c, old, q);
+			if (failure) return { status: failure };
+		} else if (!(await savePrice(c, old, q))) return { status: "blocked" };
 		await tx.query(
 			"update work_order set version=$3,saved=now() where workspace=$1 and id=$2",
 			[workspace, id, version],
@@ -254,7 +279,8 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 			)
 		)
 			return { status: "blocked" };
-		if (old && priceGuard(old, q.items)) return { status: "blocked" };
+		if (old && priceGuard(old, q.items, q.contact))
+			return { status: "blocked" };
 		if (q.contact) {
 			const wearers = [
 				...new Set(q.items.map((i) => i.wearer).filter(Boolean)),

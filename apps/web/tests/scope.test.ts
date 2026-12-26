@@ -8,6 +8,7 @@ import {
 import { code } from "../src/features/access/recovery/model";
 
 import { test, expect, vi } from "vitest";
+import { createHash } from "node:crypto";
 import pg from "pg";
 import { connection, origin } from "../src/server/config";
 import { scoped } from "../src/features/studio/workspace/store.server";
@@ -25,7 +26,7 @@ test("scoped transactions, lost reply, forged scope, rollback and concurrent sav
 					"select count(*)::int as n from drizzle.__drizzle_migrations",
 				)
 			).rows[0].n,
-		).toBe(10);
+		).toBe(11);
 		expect((await admin.query("select 1 from owner")).rowCount).toBe(0);
 		for (const id of [a, b]) {
 			await admin.query(
@@ -1952,5 +1953,1255 @@ pricingTest(
 			await act({ op: "check", command: attempt.command, abandon: false }),
 		).toMatchObject({ status: "missing" });
 		expect(await act({ ...attempt, quote })).toMatchObject({ version: 2 });
+	},
+);
+
+import type { Order } from "../src/features/orders/model";
+import type { PaymentInput } from "../src/features/orders/payment/ledger";
+
+function readBalances({ money }: Order) {
+	const charges = money.charges === null ? null : BigInt(money.charges);
+	const cash = BigInt(money.received) - BigInt(money.returned);
+	const credits = BigInt(money.credits);
+	return {
+		charges,
+		cash,
+		credits,
+		balance: charges === null ? null : charges - cash - credits,
+		incomplete: money.incomplete,
+	};
+}
+
+type Movement = readonly [
+	kind: PaymentInput["kind"],
+	paise: bigint,
+	source?: number,
+];
+
+async function expectLedger(
+	{ pool, a }: { pool: pg.Pool; a: Identity },
+	order: Order,
+	charges: bigint | null,
+	incomplete: boolean,
+	movements: Movement[],
+) {
+	const raw = await run(pool, a, false, async ({ tx, workspace }) => {
+		const key = [workspace, order.id];
+		const { rows: shares } = await tx.query<{
+			id: string;
+			quote: string;
+			parent: string | null;
+			amount: string;
+			quantity: number;
+			wearer: string;
+		}>(
+			`select a.id,a.quote,a.parent,a.amount,a.quantity,a.wearer
+			from price_allocation a join price_quote q using(workspace,order_id)
+			where (a.workspace,a.order_id)=($1,$2) and q.id=a.quote and q.state='confirmed'`,
+			key,
+		);
+		const { rows: payments } = await tx.query<{
+			id: string;
+			original: string | null;
+			kind: PaymentInput["kind"];
+			amount: string;
+			day: string;
+			method: string;
+			note: string;
+			version: number;
+		}>(
+			`select id,original,kind,amount,day::text,method,note,version
+			from payment where (workspace,order_id)=($1,$2) order by version`,
+			key,
+		);
+		const { rows: receipts } = await tx.query<{
+			matches: string;
+			receipts: string;
+		}>(
+			`select count(p.id) as matches,count(r.command) as receipts from receipt r
+			left join payment p on (p.workspace,p.actor,p.command,p.order_id,p.version)=
+			(r.workspace,r.actor,r.command,r.resource,r.version)
+			where (r.workspace,r.resource)=($1,$2) and r.operation='order:payment'`,
+			key,
+		);
+		const {
+			rows: [view],
+		} = await tx.query(
+			`select charges::text,incomplete,
+			received::text,returned::text,credits::text,entries::text from order_money
+			where (workspace,order_id)=($1,$2)`,
+			key,
+		);
+		return { shares, payments, receipts: receipts[0], view };
+	});
+	if ("status" in raw) throw Error(raw.status);
+
+	const shareKey = (quote: string, id: string) => quote + ":" + id;
+	const parents = new Set(
+		raw.shares.flatMap((s) => (s.parent ? [shareKey(s.quote, s.parent)] : [])),
+	);
+	const leaves = raw.shares.filter(
+		(s) => !parents.has(shareKey(s.quote, s.id)),
+	);
+	for (const parent of raw.shares.filter((s) =>
+		parents.has(shareKey(s.quote, s.id)),
+	)) {
+		const children = raw.shares.filter(
+			(s) => s.quote === parent.quote && s.parent === parent.id,
+		);
+		expect(children).toHaveLength(2);
+		expect(children.every((child) => child.wearer === parent.wearer)).toBe(
+			true,
+		);
+		expect(children.reduce((sum, child) => sum + child.quantity, 0)).toBe(
+			parent.quantity,
+		);
+		expect(
+			children.reduce((sum, child) => sum + BigInt(child.amount), 0n),
+		).toBe(BigInt(parent.amount));
+	}
+	expect(
+		leaves.length
+			? leaves.reduce((sum, s) => sum + BigInt(s.amount), 0n)
+			: null,
+	).toBe(charges);
+	expect(raw.payments).toHaveLength(movements.length);
+	for (const [index, [kind, amount, source]] of movements.entries()) {
+		const entry = raw.payments[index]!;
+		const original = source === undefined ? null : raw.payments[source]!;
+		expect(entry).toMatchObject({
+			kind,
+			amount: String(amount),
+			original: original?.id ?? null,
+		});
+		if (original) {
+			expect(entry).toMatchObject({
+				kind: original.kind,
+				method: original.method,
+				day: original.day,
+			});
+			expect(BigInt(original.amount) * BigInt(entry.amount)).toBeLessThan(0n);
+			expect(original.original).toBeNull();
+		} else {
+			const left = raw.payments
+				.filter((p) => p.original === entry.id)
+				.reduce((sum, p) => sum + BigInt(p.amount), BigInt(entry.amount));
+			expect(BigInt(entry.amount) * left).toBeGreaterThanOrEqual(0n);
+		}
+		expect(order.payments.at(-index - 1)).toMatchObject(entry);
+	}
+	expect(raw.receipts).toEqual({
+		matches: String(movements.length),
+		receipts: String(movements.length),
+	});
+	const sum = (kind: PaymentInput["kind"]) =>
+		movements.reduce(
+			(total, [category, amount]) =>
+				category === kind ? total + amount : total,
+			0n,
+		);
+	const expectedMoney = {
+		charges: charges === null ? null : String(charges),
+		incomplete,
+		received: String(sum("receipt")),
+		returned: String(-sum("refund")),
+		credits: String(sum("credit")),
+	};
+	expect(raw.view).toEqual({
+		...expectedMoney,
+		entries: String(movements.length),
+	});
+	expect(order.money).toEqual(expectedMoney);
+	return leaves;
+}
+
+function paymentFor(
+	o: Order,
+	amount: string,
+	changes: Partial<PaymentInput> = {},
+) {
+	return {
+		op: "payment",
+		id: o.id,
+		command: crypto.randomUUID(),
+		version: o.version,
+		contact: o.contact,
+		contactVersion: o.contactVersion,
+		wearers: o.items.map(({ item, revision }) => ({ item, revision })),
+		payment: {
+			amount,
+			kind: "receipt",
+			day: "2026-02-01",
+			method: "UPI",
+			note: "",
+			original: null,
+			...changes,
+		},
+	};
+}
+pricingTest(
+	"A–C, I · one festival deposit, retry, linked corrections, races and denied access",
+	async ({ studio }) => {
+		const {
+			id,
+			initial,
+			open,
+			act,
+			book,
+			price,
+			line,
+			pair,
+			pant,
+			kurti,
+			uuid,
+			create,
+			a,
+			b,
+			pool,
+			wearer,
+			contact,
+		} = studio;
+		expect(await act(paymentFor(initial, "500"))).toMatchObject({
+			status: "blocked",
+		});
+		await create({
+			...book,
+			id,
+			version: 1,
+			...editable(initial),
+			booking: "2026-01-20",
+			command: uuid(),
+		});
+		const confirm = {
+			op: "confirm",
+			id,
+			command: uuid(),
+			version: 2,
+			quote: price,
+		};
+		await create(confirm);
+		const partial = await open();
+		expect(partial.money).toMatchObject({
+			charges: "120000",
+			incomplete: true,
+		});
+		const set = {
+			...confirm,
+			command: uuid(),
+			version: 3,
+			quote: {
+				...price,
+				lines: [{ ...line, quantity: "1", rate: "1000" }],
+				shares: [
+					{ item: kurti, amount: "650" },
+					{ item: pant, amount: "350" },
+				],
+			},
+		};
+		await create(set);
+		const festival = await open();
+		expect(festival.money).toMatchObject({
+			charges: "220000",
+			incomplete: false,
+		});
+		const cmd = paymentFor(festival, "500");
+		expect(
+			(
+				await act({
+					...cmd,
+					wearers: cmd.wearers.map((w) => ({ ...w, item: uuid() })),
+				})
+			).status,
+		).toBe("conflict");
+		expect((await act(cmd, b)).status).toBe("missing");
+		expect((await act(cmd, { ...a, session: uuid() })).status).toBe("denied");
+		for (const forged of [
+			{ workspace: b.actor },
+			{ actor: b.actor },
+			{ total: "1" },
+			{ payment: { ...cmd.payment, sign: -1 } },
+			{ payment: { ...cmd.payment, amount: "-1" } },
+		])
+			expect(orderRequest.safeParse({ ...cmd, ...forged }).success).toBe(false);
+		expect((await act({ ...cmd, contact: wearer })).status).toBe("conflict");
+		await expect(
+			run(pool, a, true, async (c) => {
+				expect((await orders(c, orderRequest.parse(cmd))).status).toBe("saved");
+				throw Error("interrupted");
+			}),
+		).rejects.toThrow("interrupted");
+		expect(await open()).toEqual(festival);
+		expect(
+			(await act({ op: "check", command: cmd.command, abandon: false })).status,
+		).toBe("missing");
+		const same = await Promise.all([act(cmd), act(cmd)]);
+		expect(same[0]).toEqual(same[1]);
+		expect(same[0]).toMatchObject({ status: "saved", version: 5 });
+		expect(
+			await act({ ...cmd, payment: { ...cmd.payment, amount: "0500.00" } }),
+		).toEqual(same[0]);
+		for (const change of [
+			{ amount: "500.01" },
+			{ amount: "50000" },
+			{ method: "Cash" },
+			{ day: "2026-02-02" },
+			{ original: uuid(), note: "Different source" },
+			{ kind: "refund", note: "Different operation" },
+		]) {
+			expect(
+				(await act({ ...cmd, payment: { ...cmd.payment, ...change } })).status,
+			).toBe("conflict");
+		}
+		expect((await act({ ...cmd, id: uuid() })).status).toBe("conflict");
+		expect((await act({ ...set, command: cmd.command })).status).toBe(
+			"conflict",
+		);
+		const one = await open();
+		expect(one.items).toEqual(festival.items);
+		expect(one.payments).toHaveLength(1);
+		await expectLedger(studio, one, 220000n, false, [["receipt", 50000n]]);
+		expect(readBalances(one)).toMatchObject({
+			cash: 50000n,
+			credits: 0n,
+			balance: 170000n,
+		});
+		for (const who of [undefined, wearer, contact]) {
+			const list = await act({
+				op: "list",
+				filter: "All",
+				term: "Meena",
+				page: 0,
+				wearer: who,
+			});
+			expect(list).toMatchObject({ rows: [{ money: one.money }] });
+		}
+		for (const user of [undefined, b]) {
+			const sql =
+				"select (select count(*) from payment)+(select count(*) from order_money) as n";
+			if (user)
+				expect(
+					await run(
+						pool,
+						user,
+						false,
+						async (c) => (await c.tx.query(sql)).rows[0].n,
+					),
+				).toBe("0");
+			else expect((await pool.query(sql)).rows[0].n).toBe("0");
+		}
+		const original = one.payments[0]!.id;
+		const correction = { original, note: "Mistyped" };
+		for (const v of [
+			{ method: "Cash" as const },
+			{ kind: "refund" as const },
+			{ day: "2026-02-02" },
+			{ original: uuid() },
+		])
+			expect(
+				(await act(paymentFor(one, "500", { ...correction, ...v }))).status,
+			).toBe("blocked");
+		await create(paymentFor(one, "500", correction));
+		const fixed = await open();
+		expect((await act(paymentFor(fixed, "1", correction))).status).toBe(
+			"blocked",
+		);
+		expect(
+			(
+				await act(
+					paymentFor(fixed, "1", {
+						...correction,
+						original: fixed.payments[0]!.id,
+					}),
+				)
+			).status,
+		).toBe("blocked");
+		await create(paymentFor(fixed, "450"));
+		const replacement = await open();
+		await expectLedger(studio, replacement, 220000n, false, [
+			["receipt", 50000n],
+			["receipt", -50000n, 0],
+			["receipt", 45000n],
+		]);
+		expect(readBalances(replacement)).toMatchObject({
+			cash: 45000n,
+			balance: 175000n,
+		});
+		expect(await act(cmd)).toEqual(same[0]);
+		const second = { ...correction, original: replacement.payments[0]!.id };
+		const race = await Promise.all([
+			act(paymentFor(replacement, "250", second)),
+			act(paymentFor(replacement, "250", second)),
+		]);
+		expect(race.map((r) => r.status).sort()).toEqual(["conflict", "saved"]);
+		expect((await act(paymentFor(await open(), "250", second))).status).toBe(
+			"blocked",
+		);
+		await create(paymentFor(await open(), "200", second));
+		const zero = await open();
+		expect(zero.money.received).toBe("0");
+		const other = await open(await create({ ...book, command: uuid() }));
+		expect((await act(paymentFor(other, "1", correction))).status).toBe(
+			"blocked",
+		);
+		expect((await act({ ...cmd, id: other.id })).status).toBe("conflict");
+		const cancel = paymentFor(zero, "500");
+		await act({ op: "check", command: cancel.command, abandon: true });
+		expect((await act(cancel)).status).toBe("abandoned");
+		for (const amount of ["500", "700", "1000"])
+			await create(
+				paymentFor(await open(), amount, {
+					method: amount === "700" ? "Cash" : "UPI",
+				}),
+			);
+		expect(readBalances(await open()).balance).toBe(0n);
+		const settled = await open();
+		const addition = {
+			...confirm,
+			command: uuid(),
+			version: settled.version,
+			quote: {
+				...price,
+				extraFor: settled.prices[0]!.id,
+				shares: [{ item: pair, amount: "" }],
+				lines: [{ ...line, quantity: "1", rate: "125" }],
+			},
+		};
+		const race2 = await Promise.all([
+			act(addition),
+			act(paymentFor(settled, "500")),
+		]);
+		expect(race2.map((r) => r.status).sort()).toEqual(["conflict", "saved"]);
+		const current = await open();
+		if (race2[0]!.status === "conflict")
+			await create({ ...addition, version: current.version, command: uuid() });
+		else await create(paymentFor(current, "500"));
+		expect(readBalances(await open())).toMatchObject({
+			charges: 232500n,
+			cash: 270000n,
+			balance: -37500n,
+		});
+		expect(
+			await run(
+				pool,
+				a,
+				false,
+				async ({ tx }) =>
+					(
+						await tx.query(
+							`select array_agg(amount order by version) as facts,count(distinct actor) as actors
+ from payment where order_id=$1 and day>=date '2026-02-01' and day<date '2026-03-01'`,
+							[id],
+						)
+					).rows[0],
+			),
+		).toEqual({
+			facts: [
+				"50000",
+				"-50000",
+				"45000",
+				"-25000",
+				"-20000",
+				"50000",
+				"70000",
+				"100000",
+				"50000",
+			],
+			actors: "1",
+		});
+		const beforeSplit = await open();
+		const split = {
+			op: "split",
+			id,
+			item: pair,
+			version: beforeSplit.version,
+			command: uuid(),
+		};
+		const pay = paymentFor(beforeSplit, "0.01");
+		const [splitResult, payResult] = await Promise.all([act(split), act(pay)]);
+		expect([splitResult.status, payResult.status].sort()).toEqual([
+			"conflict",
+			"saved",
+		]);
+		const winner = await open();
+		if (splitResult.status === "saved") {
+			expect(winner.payments).toEqual(beforeSplit.payments);
+			await create(paymentFor(winner, "0.01"));
+		} else {
+			expect(winner.items).toEqual(beforeSplit.items);
+			await create({ ...split, command: uuid(), version: winner.version });
+		}
+		const splitPaid = await open();
+		expect(readBalances(splitPaid)).toMatchObject({
+			charges: 232500n,
+			cash: 270001n,
+			balance: -37501n,
+		});
+		expect(splitPaid.payments).toHaveLength(beforeSplit.payments.length + 1);
+		expect(splitPaid.items).toHaveLength(beforeSplit.items.length + 1);
+	},
+);
+
+pricingTest(
+	"B,C,I · fresh correction, exact and excessive races, winning replay and equal receipts",
+	async ({ studio }) => {
+		const { book, open, create, act, uuid, price, line, pool, a: identity } = studio;
+		const newAgreement = async () => {
+			const id = await create({
+				...book,
+				command: uuid(),
+				items: [{ ...book.items[0]!, quantity: 1 }],
+			});
+			const initial = await open(id);
+			await create({
+				op: "confirm",
+				id,
+				command: uuid(),
+				version: initial.version,
+				quote: {
+					...price,
+					shares: [{ item: initial.items[0]!.item, amount: "" }],
+					lines: [{ ...line, quantity: "1", rate: "2200" }],
+				},
+			});
+			return id;
+		};
+		const bId = await newAgreement();
+		await create(paymentFor(await open(bId), "500"));
+		const mistaken = await open(bId);
+		const replace = {
+			original: mistaken.payments[0]!.id,
+			note: "Mistyped receipt",
+		};
+		await create(paymentFor(mistaken, "500", replace));
+		await create(paymentFor(await open(bId), "450"));
+		const replaced = await open(bId);
+		await expectLedger(studio, replaced, 220000n, false, [
+			["receipt", 50000n],
+			["receipt", -50000n, 0],
+			["receipt", 45000n],
+		]);
+		expect(readBalances(replaced)).toMatchObject({
+			cash: 45000n,
+			balance: 175000n,
+		});
+		expect((await act(paymentFor(replaced, "0.01", replace))).status).toBe(
+			"blocked",
+		);
+		const legacy = paymentFor(replaced, "0.10");
+		const legacyFingerprint = createHash("sha256")
+			.update(JSON.stringify(orderRequest.parse(legacy)))
+			.digest("hex");
+		await run(pool, identity, true, async ({ tx, workspace, actor }) => {
+			await tx.query(
+				`insert into payment(workspace,id,order_id,contact,actor,command,version,kind,amount,method,day,note)
+				values($1,gen_random_uuid(),$2,$3,$4,$5,$6,'receipt',10,'UPI','2026-02-01','')`,
+				[
+					workspace,
+					bId,
+					replaced.contact,
+					actor,
+					legacy.command,
+					replaced.version + 1,
+				],
+			);
+			await tx.query("update work_order set version=version+1 where id=$1", [
+				bId,
+			]);
+			await tx.query(
+				`insert into receipt(workspace,actor,command,operation,resource,version,fingerprint)
+				values($1,$2,$3,'order:payment',$4,$5,$6)`,
+				[
+					workspace,
+					actor,
+					legacy.command,
+					bId,
+					replaced.version + 1,
+					legacyFingerprint,
+				],
+			);
+		});
+		expect(await act(legacy)).toMatchObject({
+			status: "saved",
+			version: replaced.version + 1,
+		});
+		expect(
+			await act({ ...legacy, payment: { ...legacy.payment, amount: "10" } }),
+		).toMatchObject({ status: "conflict" });
+		await expectLedger(studio, await open(bId), 220000n, false, [
+			["receipt", 50000n],
+			["receipt", -50000n, 0],
+			["receipt", 45000n],
+			["receipt", 10n],
+		]);
+
+		const id = await newAgreement();
+		const load = () => open(id);
+		const first = paymentFor(await load(), "500");
+		await create(first);
+		const a = await load();
+		const second = paymentFor(a, "500");
+		await create(second);
+		const b = await load();
+		await expectLedger(studio, b, 220000n, false, [
+			["receipt", 50000n],
+			["receipt", 50000n],
+		]);
+		expect(readBalances(b)).toMatchObject({ cash: 100000n, balance: 120000n });
+		expect(await act(first)).toMatchObject({
+			status: "saved",
+			version: first.version + 1,
+		});
+		expect(await act(second)).toMatchObject({
+			status: "saved",
+			version: second.version + 1,
+		});
+		const correction = { original: a.payments[0]!.id, note: "Mistyped entry" };
+		const exact = [
+			paymentFor(b, "200", correction),
+			paymentFor(b, "300", correction),
+		];
+		const exactRace = await Promise.all(exact.map((cmd) => act(cmd)));
+		expect(exactRace.map((r) => r.status).sort()).toEqual([
+			"conflict",
+			"saved",
+		]);
+		const losing = exact[exactRace.findIndex((r) => r.status === "conflict")]!;
+		const winning = exact[exactRace.findIndex((r) => r.status === "saved")]!;
+		await create(paymentFor(await load(), losing.payment.amount, correction));
+		expect(
+			(await act(paymentFor(await load(), "0.01", correction))).status,
+		).toBe("blocked");
+		expect(await act(winning)).toMatchObject({
+			status: "saved",
+			version: winning.version + 1,
+		});
+		const exactDone = await load();
+		const firstOffset = winning.payment.amount === "200" ? -20000n : -30000n;
+		await expectLedger(studio, exactDone, 220000n, false, [
+			["receipt", 50000n],
+			["receipt", 50000n],
+			["receipt", firstOffset, 0],
+			["receipt", -50000n - firstOffset, 0],
+		]);
+		const other = { ...correction, original: b.payments[0]!.id };
+		const excessive = [
+			paymentFor(exactDone, "300", other),
+			paymentFor(exactDone, "300", other),
+		];
+		const excessiveRace = await Promise.all(excessive.map((cmd) => act(cmd)));
+		expect(excessiveRace.map((r) => r.status).sort()).toEqual([
+			"conflict",
+			"saved",
+		]);
+		const retry =
+			excessive[excessiveRace.findIndex((r) => r.status === "saved")]!;
+		expect((await act(paymentFor(await load(), "300", other))).status).toBe(
+			"blocked",
+		);
+		await create(paymentFor(await load(), "200", other));
+		expect(await act(retry)).toMatchObject({
+			status: "saved",
+			version: retry.version + 1,
+		});
+		expect((await act(paymentFor(await load(), "0.01", other))).status).toBe(
+			"blocked",
+		);
+		const complete = await load();
+		await expectLedger(studio, complete, 220000n, false, [
+			["receipt", 50000n],
+			["receipt", 50000n],
+			["receipt", firstOffset, 0],
+			["receipt", -50000n - firstOffset, 0],
+			["receipt", -30000n, 1],
+			["receipt", -20000n, 1],
+		]);
+		expect(readBalances(complete)).toMatchObject({
+			cash: 0n,
+			balance: 220000n,
+		});
+		expect(complete.items).toEqual(b.items);
+		expect(complete.prices).toEqual(b.prices);
+	},
+);
+
+pricingTest(
+	"D,E,H · payments before agreement, refunds, credits and immutable SQL",
+	async ({ studio }) => {
+		const { book, open, create, act, uuid, price, line, pool, a } = studio;
+		const id = await create({
+			...book,
+			command: uuid(),
+			booking: "2026-01-30",
+			items: [{ ...book.items[0], quantity: 1 }],
+		});
+		const load = () => open(id);
+		const first = await load();
+		const refund = {
+			kind: "refund" as const,
+			note: "Returned in person",
+			method: "Cash" as const,
+			day: "2026-03-02",
+		};
+		const credit = {
+			kind: "credit" as const,
+			note: "Discount",
+			method: "" as const,
+			day: "2026-04-03",
+		};
+		expect((await act(paymentFor(first, "0.01", credit))).status).toBe(
+			"blocked",
+		);
+		expect(
+			(await act(paymentFor(first, "0.01", { day: "9999-01-01" }))).status,
+		).toBe("blocked");
+		await create(paymentFor(first, "700"));
+		const before = await load();
+		await expectLedger(studio, before, null, true, [["receipt", 70000n]]);
+		expect(readBalances(before)).toMatchObject({ cash: 70000n, balance: null });
+		const quote = {
+			...price,
+			lines: [{ ...line, rate: "675", quantity: "1" }],
+			shares: [{ item: first.items[0]!.item, amount: "" }],
+		};
+		await create({ op: "confirm", command: uuid(), version: 2, id, quote });
+		const agreed = await load();
+		expect(readBalances(agreed).balance).toBe(-2500n);
+		expect((await act(paymentFor(agreed, "700.01", refund))).status).toBe(
+			"blocked",
+		);
+		await create(paymentFor(agreed, "25", refund));
+		const even = await load();
+		await expectLedger(studio, even, 67500n, false, [
+			["receipt", 70000n],
+			["refund", -2500n],
+		]);
+		expect(readBalances(even)).toMatchObject({ cash: 67500n, balance: 0n });
+		await create(
+			paymentFor(even, "25", { ...refund, original: even.payments[0]!.id }),
+		);
+		const refundCorrected = await load();
+		await expectLedger(studio, refundCorrected, 67500n, false, [
+			["receipt", 70000n],
+			["refund", -2500n],
+			["refund", 2500n, 1],
+		]);
+		expect(readBalances(refundCorrected).balance).toBe(-2500n);
+		await create(paymentFor(await load(), "200", refund));
+		await create(paymentFor(await load(), "100", credit));
+		const reduced = await load();
+		expect(readBalances(reduced)).toMatchObject({
+			cash: 50000n,
+			credits: 10000n,
+			balance: 7500n,
+		});
+		expect((await act(paymentFor(reduced, "575.01", credit))).status).toBe(
+			"blocked",
+		);
+		const reverseCredit = { ...credit, original: reduced.payments[0]!.id };
+		await create(paymentFor(reduced, "40", reverseCredit));
+		const creditPartlyCorrected = await load();
+		expect(readBalances(creditPartlyCorrected)).toMatchObject({
+			cash: 50000n,
+			credits: 6000n,
+			balance: 11500n,
+		});
+		await create(paymentFor(creditPartlyCorrected, "60", reverseCredit));
+		const end = await load();
+		await expectLedger(studio, end, 67500n, false, [
+			["receipt", 70000n],
+			["refund", -2500n],
+			["refund", 2500n, 1],
+			["refund", -20000n],
+			["credit", 10000n],
+			["credit", -4000n, 4],
+			["credit", -6000n, 4],
+		]);
+		expect(readBalances(end)).toMatchObject({
+			cash: 50000n,
+			credits: 0n,
+			balance: 17500n,
+		});
+		expect(end.booking).toBe("2026-01-30");
+		expect(
+			await run(
+				pool,
+				a,
+				false,
+				async ({ tx, workspace }) =>
+					(
+						await tx.query(
+							`select to_char(day,'YYYY-MM') as month,
+			coalesce(sum(amount) filter (where kind<>'credit'),0)::text as cash,
+			coalesce(sum(amount) filter (where kind='credit'),0)::text as credit,
+			count(*)::text as entries
+			from payment where (workspace,order_id)=($1,$2) group by 1 order by 1`,
+							[workspace, id],
+						)
+					).rows,
+			),
+		).toEqual([
+			{ month: "2026-02", cash: "70000", credit: "0", entries: "1" },
+			{ month: "2026-03", cash: "-20000", credit: "0", entries: "3" },
+			{ month: "2026-04", cash: "0", credit: "0", entries: "3" },
+		]);
+		expect(end.prices).toEqual(agreed.prices);
+		for (const sql of [
+			"update payment set amount=1",
+			"delete from payment",
+			"truncate payment",
+		])
+			await expect(
+				run(pool, a, true, (c) => c.tx.query(sql)),
+			).rejects.toMatchObject({ code: "42501" });
+		const source = before.payments[0]!.id;
+		for (const [kind, amount, method, original] of [
+			["receipt", -1, "UPI", null],
+			["receipt", 0, "UPI", null],
+			["credit", 1, "Cash", null],
+			["receipt", -1, "UPI", "self"],
+			["receipt", -70001, "UPI", source],
+			["receipt", -1, "Cash", source],
+			["refund", 1, "UPI", source],
+			["credit", 67501, "", null],
+			["refund", -50001, "Cash", null],
+		]) {
+			await expect(
+				run(pool, a, true, async ({ tx, workspace, actor }) => {
+					const command = uuid();
+					const entry = uuid();
+					await tx.query(
+						`insert into payment(workspace,id,order_id,contact,actor,command,version,kind,amount,method,day,note,original)
+ values($1,$11,$2,$3,$4,$5,$6,$7,$8,$9,'2026-02-01','Test',$10)`,
+						[
+							workspace,
+							id,
+							end.contact,
+							actor,
+							command,
+							end.version + 1,
+							kind,
+							amount,
+							method,
+							original === "self" ? entry : original,
+							entry,
+						],
+					);
+					await tx.query(
+						"update work_order set version=version+1 where id=$1",
+						[id],
+					);
+					await tx.query(
+						"insert into receipt(workspace,actor,command,operation,resource,version,fingerprint) values($1,$2,$3,'order:payment',$4,$5,'test')",
+						[workspace, actor, command, id, end.version + 1],
+					);
+				}),
+			).rejects.toMatchObject({ code: "23514" });
+		}
+		expect(await load()).toEqual(end);
+
+		expect(
+			await run(pool, a, true, (c) =>
+				clients(c, {
+					op: "archive",
+					id: end.contact,
+					command: uuid(),
+					version: end.contactVersion,
+					archived: true,
+				}),
+			),
+		).toMatchObject({ status: "saved" });
+		const archived = await load();
+		expect(archived.archived).toBe(true);
+		await create(paymentFor(archived, "0.01", { method: "Other" }));
+		const archivePaid = await load();
+		expect(archivePaid.payments[0]).toMatchObject({
+			method: "Other",
+			amount: "1",
+		});
+		expect(readBalances(archivePaid)).toMatchObject({
+			cash: 50001n,
+			credits: 0n,
+			balance: 17499n,
+		});
+		expect(archivePaid.prices).toEqual(agreed.prices);
+		expect(archivePaid.items).toEqual(archived.items);
+	},
+);
+
+pricingTest(
+	"G,H · split, additional work, held order and precise month attribution",
+	async ({ studio }) => {
+		const {
+			book,
+			open,
+			create,
+			act,
+			uuid,
+			price,
+			line,
+			usual,
+			contact,
+			wearer,
+			pool,
+			a,
+		} = studio;
+		const id = await create({
+			...book,
+			command: uuid(),
+			booking: "2026-01-31",
+			items: [{ ...book.items[0], quantity: 3, wearer }],
+		});
+		const load = () => open(id);
+		const first = await load();
+		const item = first.items[0]!.item;
+		const quote = {
+			...price,
+			lines: [{ ...line, rate: "350", quantity: "3", override: "1000" }],
+			shares: [{ item, amount: "" }],
+		};
+		await create({ op: "confirm", command: uuid(), version: 1, id, quote });
+		await create({
+			op: "hold",
+			command: uuid(),
+			version: 2,
+			id,
+			item,
+			reason: "Waiting for lining",
+		});
+		const waiting = await load();
+		await create(paymentFor(waiting, "500"));
+		const deposit = await load();
+		expect(deposit.items).toEqual(waiting.items);
+		expect(
+			await act({ op: "list", page: 0, filter: "Booked", wearer: contact }),
+		).toMatchObject({ rows: [{ items: [], money: deposit.money }] });
+		for (const version of [4, 5])
+			await create({ op: "split", id, item, version, command: uuid() });
+		const split = await load();
+		expect(split.items.map((i) => i.agreed)).toEqual([
+			"33334",
+			"33333",
+			"33333",
+		]);
+		expect(split.money).toEqual(deposit.money);
+		expect(split.payments).toEqual(deposit.payments);
+		const extra = {
+			...quote,
+			extraFor: split.prices[0]!.id,
+			lines: [{ ...line, quantity: "1", rate: "125" }],
+		};
+		await create({
+			op: "estimate",
+			id,
+			version: 6,
+			quote: extra,
+			command: uuid(),
+		});
+		const estimate = await load();
+		expect(readBalances(estimate)).toMatchObject({
+			balance: 50000n,
+			incomplete: true,
+		});
+		await create({
+			op: "confirm",
+			id,
+			version: 7,
+			quote: { ...extra, replaces: estimate.prices[1]!.id },
+			command: uuid(),
+		});
+		const agreed = await load();
+		expect(readBalances(agreed)).toMatchObject({
+			balance: 62500n,
+			incomplete: false,
+		});
+		const rate = await create(usual);
+		await create({
+			...usual,
+			id: rate,
+			command: uuid(),
+			version: 1,
+			rate: { ...usual.rate, rate: "750" },
+		});
+		const edit = editable(agreed);
+		edit.items[0]!.delivery = "2027-01-03";
+		edit.items.push({ ...edit.items[0]!, item: null });
+		await create({ ...edit, op: "update", command: uuid(), id, version: 8 });
+		const copy = await load();
+		expect(copy.items[3]!.agreed).toBeNull();
+		expect(copy.payments).toEqual(deposit.payments);
+		expect(readBalances(copy)).toMatchObject({
+			balance: 62500n,
+			incomplete: true,
+		});
+		expect(
+			await run(
+				pool,
+				a,
+				false,
+				async ({ tx }) =>
+					(
+						await tx.query(
+							`select sum(amount)::text as cash, count(*) as entries from payment
+ where order_id=$1 and day >=date '2026-02-01' and day<date '2026-03-01'`,
+							[id],
+						)
+					).rows[0],
+			),
+		).toEqual({ cash: "50000", entries: "1" });
+		const splitLeaves = await expectLedger(studio, copy, 112500n, true, [
+			["receipt", 50000n],
+		]);
+		expect(splitLeaves.map((s) => s.amount).sort()).toEqual([
+			"12500",
+			"33333",
+			"33333",
+			"33334",
+		]);
+		const withSet = editable(copy);
+		withSet.items.push(
+			{ ...book.items[1]!, job: "Kurti" },
+			{ ...book.items[2]!, job: "Straight pant" },
+		);
+		await create({
+			...withSet,
+			op: "update",
+			command: uuid(),
+			id,
+			version: copy.version,
+		});
+		const setOrder = await load();
+		const [top, bottom] = setOrder.items.slice(-2);
+		await create({
+			op: "confirm",
+			id,
+			version: setOrder.version,
+			command: uuid(),
+			quote: {
+				...price,
+				shares: [
+					{ item: top!.item, amount: "650" },
+					{ item: bottom!.item, amount: "350" },
+				],
+				lines: [
+					{ ...line, quantity: "1", rate: "650" },
+					{ ...line, quantity: "1", rate: "350" },
+				],
+			},
+		});
+		await create(paymentFor(await load(), "101.01", { method: "Cash" }));
+		await create(
+			paymentFor(await load(), "50.25", {
+				kind: "credit",
+				method: "",
+				note: "Agreed reduction",
+			}),
+		);
+		const mixed = await load();
+		await expectLedger(studio, mixed, 212500n, true, [
+			["receipt", 50000n],
+			["receipt", 10101n],
+			["credit", 5025n],
+		]);
+		expect(readBalances(mixed).balance).toBe(147374n);
+		for (const who of [contact, wearer]) {
+			const history = await act({
+				op: "list",
+				page: 0,
+				filter: "Booked",
+				wearer: who,
+			});
+			expect(history).toMatchObject({ rows: [{ id, money: mixed.money }] });
+			if (history.status !== "listed") throw Error(history.status);
+			expect(history.rows[0]?.items.every((item) => item.wearer === who)).toBe(
+				true,
+			);
+		}
+	},
+);
+
+pricingTest(
+	"F,H · recorded change of plan and paise boundaries stay exact",
+	async ({ studio }) => {
+		const { book, open, create, uuid, price, line } = studio;
+		const confirm = async (order: Order, quote: Quote) => {
+			await create({
+				op: "confirm",
+				id: order.id,
+				version: order.version,
+				command: uuid(),
+				quote,
+			});
+			return open(order.id);
+		};
+		const booked = await open(
+			await create({
+				...book,
+				command: uuid(),
+				items: [{ ...book.items[0]!, quantity: 1 }, ...book.items.slice(1)],
+			}),
+		);
+		const individual = await confirm(booked, {
+			...price,
+			shares: [{ item: booked.items[0]!.item, amount: "" }],
+			lines: [{ ...line, quantity: "1", rate: "600" }],
+		});
+		const active = await confirm(individual, {
+			...price,
+			shares: [
+				{ item: booked.items[1]!.item, amount: "650" },
+				{ item: booked.items[2]!.item, amount: "350" },
+			],
+			lines: [{ ...line, quantity: "1", rate: "1000" }],
+		});
+		await create(paymentFor(active, "500"));
+		await create(paymentFor(await open(active.id), "1100"));
+		await create(
+			paymentFor(await open(active.id), "100", {
+				kind: "refund",
+				method: "Cash",
+				note: "Returned",
+			}),
+		);
+		await create(
+			paymentFor(await open(active.id), "100", {
+				kind: "credit",
+				method: "",
+				note: "Reduction",
+			}),
+		);
+		const changed = await open(active.id);
+		const leaves = await expectLedger(studio, changed, 160000n, false, [
+			["receipt", 50000n],
+			["receipt", 110000n],
+			["refund", -10000n],
+			["credit", 10000n],
+		]);
+		expect(readBalances(changed)).toMatchObject({
+			cash: 150000n,
+			credits: 10000n,
+			balance: 0n,
+		});
+		// Model a future excluded allocation in the input only. No refund is inferred.
+		const allocations = [
+			...leaves.map((s) => ({ active: true, amount: BigInt(s.amount) })),
+			{ active: false, amount: 60000n },
+		];
+		expect(allocations.reduce((sum, s) => sum + s.amount, 0n)).toBe(220000n);
+		expect(
+			allocations
+				.filter((s) => s.active)
+				.reduce((sum, s) => sum + s.amount, 0n) -
+				150000n -
+				10000n,
+		).toBe(0n);
+
+		const onePiece = async () =>
+			open(
+				await create({
+					...book,
+					command: uuid(),
+					items: [{ ...book.items[0]!, quantity: 1 }],
+				}),
+			);
+		const decimal = await onePiece();
+		const decimalPrice = await confirm(decimal, {
+			...price,
+			shares: [{ item: decimal.items[0]!.item, amount: "" }],
+			lines: [{ ...line, quantity: "1", rate: "112.78" }],
+		});
+		await create(paymentFor(decimalPrice, "100.01"));
+		await create(
+			paymentFor(await open(decimal.id), "0.77", {
+				kind: "credit",
+				method: "",
+				note: "Rounded",
+			}),
+		);
+		const exact = await open(decimal.id);
+		await expectLedger(studio, exact, 11278n, false, [
+			["receipt", 10001n],
+			["credit", 77n],
+		]);
+		expect(readBalances(exact).balance).toBe(1200n);
+
+		const halves = await onePiece();
+		const half = { ...line, quantity: "0.5", rate: "0.01" };
+		const rounded = await confirm(halves, {
+			...price,
+			shares: [{ item: halves.items[0]!.item, amount: "" }],
+			lines: [half, half],
+		});
+		await create(paymentFor(rounded, "0.01"));
+		const onePaise = await open(halves.id);
+		await expectLedger(studio, onePaise, 2n, false, [["receipt", 1n]]);
+		expect(readBalances(onePaise).balance).toBe(1n);
+	},
+);
+
+pricingTest(
+	"Limits · free work, cash overflow masked by refund, receipt-only forgery",
+	async ({ studio }) => {
+		const { open, create, act, uuid, book, price, line, a, pool } = studio;
+		const id = await create({
+			...book,
+			command: uuid(),
+			items: [{ ...book.items[0], quantity: 1 }],
+		});
+		const first = await open(id);
+		const quote = {
+			...price,
+			shares: [{ item: first.items[0]!.item, amount: "" }],
+			lines: [{ ...line, quantity: "1", rate: "0" }],
+		};
+		await create({ op: "confirm", id, version: 1, quote, command: uuid() });
+		const free = await open(id);
+		expect(readBalances(free)).toMatchObject({
+			charges: 0n,
+			incomplete: false,
+			balance: 0n,
+		});
+		await create(paymentFor(free, "92233720368547758.07"));
+		await create(
+			paymentFor(await open(id), "0.01", {
+				kind: "refund",
+				note: "Test return",
+			}),
+		);
+		const paid = await open(id);
+		await expectLedger(studio, paid, 0n, false, [
+			["receipt", 9223372036854775807n],
+			["refund", -1n],
+		]);
+		expect(readBalances(paid)).toMatchObject({
+			cash: 9223372036854775806n,
+			balance: -9223372036854775806n,
+		});
+		expect((await act(paymentFor(paid, "0.01"))).status).toBe("blocked");
+		await expect(
+			run(pool, a, true, ({ tx, actor, workspace }) =>
+				tx.query(
+					"insert into receipt(workspace,actor,command,operation,resource,version,fingerprint) values($1,$2,$3,'order:payment',$4,$5,'forged')",
+					[workspace, actor, uuid(), id, paid.version + 1],
+				),
+			),
+		).rejects.toMatchObject({ code: "23514" });
+		await expect(
+			run(pool, a, true, async ({ tx, actor, workspace }) => {
+				const command = uuid();
+				await tx.query(
+					`insert into payment(workspace,id,order_id,contact,actor,command,version,kind,amount,method,day,note)
+ values($1,gen_random_uuid(),$2,$3,$4,$5,$6,'receipt',1,'Cash','2026-02-01','')`,
+					[workspace, id, paid.contact, actor, command, paid.version + 1],
+				);
+				await tx.query("update work_order set version=version+1 where id=$1", [
+					id,
+				]);
+				await tx.query(
+					"insert into receipt(workspace,actor,command,operation,resource,version,fingerprint) values($1,$2,$3,'order:payment',$4,$5,'test')",
+					[workspace, actor, command, id, paid.version + 1],
+				);
+			}),
+		).rejects.toMatchObject({ code: "23514" });
+		expect(await open(id)).toEqual(paid);
 	},
 );

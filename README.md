@@ -1,6 +1,6 @@
 # StitchJot · private workspace
 
-T003 implements email/password registration, sign-in, studio onboarding, a responsive dashboard and measurement units. T004 adds recovery codes, session controls, restricted operator assistance and encrypted database recovery. T005 adds Clients, private reference photos and paired database/photo recovery. T006 adds the single-job order book. [T007](docs/implementation-plans/T007-family-order.md) adds family orders, quantities and sets. [T008](docs/implementation-plans/T008-confirm-quote.md) adds usual rates, estimates and confirmed agreements. Use synthetic data only. [T008 evidence](docs/implementation-plans/T008-verification.md) · [T007 evidence](docs/implementation-plans/T007-verification.md) · [T006 plan](docs/implementation-plans/T006-single-job.md) · [T006 evidence](docs/implementation-plans/T006-verification.md) · [T005 evidence](docs/implementation-plans/T005-verification.md) · [T003 evidence](docs/implementation-plans/T003-verification.md) · [Plan](docs/implementation-plans/T003-workspace-foundation.md)
+T003 implements email/password registration, sign-in, studio onboarding, a responsive dashboard and measurement units. T004 adds recovery codes, session controls, restricted operator assistance and encrypted database recovery. T005 adds Clients, private reference photos and paired database/photo recovery. T006 adds the single-job order book. [T007](docs/implementation-plans/T007-family-order.md) adds family orders, quantities and sets. [T008](docs/implementation-plans/T008-confirm-quote.md) adds usual rates, estimates and confirmed agreements. [T009](docs/implementation-plans/T009-take-an-advance.md) records payments, refunds, credits and linked corrections. See [T009 verification](docs/implementation-plans/T009-verification.md). Use synthetic data only. [T008 evidence](docs/implementation-plans/T008-verification.md) · [T007 evidence](docs/implementation-plans/T007-verification.md) · [T006 plan](docs/implementation-plans/T006-single-job.md) · [T006 evidence](docs/implementation-plans/T006-verification.md) · [T005 evidence](docs/implementation-plans/T005-verification.md) · [T003 evidence](docs/implementation-plans/T003-verification.md) · [Plan](docs/implementation-plans/T003-workspace-foundation.md)
 
 ## Start a disposable workspace
 
@@ -58,9 +58,35 @@ For a simple blouse, type the stitching price or choose a saved rate. Search by 
 - **Save estimate** keeps unfinished work. Reopen with **Edit estimate**. Booking and price confirmation are separate.
 - After booking, choose **Review price** and check the wearer, charges and any set shares. Use **Edit** beside a charge to correct it. Choose **Confirm price** only when the customer agrees.
 
-Confirmed prices stay fixed. Use **Quote additional work** on the relevant item for an extra charge. A copy starts unpriced. Before splitting, finish or discard any pending estimate on that item. A split preserves the agreed total, including additional work. Order totals show agreed amounts and the wearer’s history shows only that wearer’s share. No payment is recorded.
+Confirmed prices stay fixed. Use **Quote additional work** on the relevant item for an extra charge. A copy starts unpriced. Before splitting, finish or discard any pending estimate on that item. A split preserves the agreed total, including additional work. Each wearer’s agreed amount covers her own items. Confirming a price never records money.
 
-**Upgrading from T005 through T007 or an earlier T008 build** requires draining old writers and keeping the same secrets and volumes. Run the rebuilt migrator through [0009](apps/web/drizzle/0009_pricing_integrity.sql) even if the database reports schema 9. The archive format stays at 9 while 0009 adds checks for sealed prices. With the app stopped, use `docker compose build migrate app`, then `docker compose run --rm migrate`. If operations roles are installed, refresh grants with `docker compose run --rm --no-deps provision-ops checks-only`, rebuild both archive jobs and rehearse a fresh paired backup. Start the updated app and verify `/health/ready` before accepting new work. Restore older archives with their matching release. See [recovery operations](docs/implementation-plans/T004-operations.md).
+## Take an advance
+
+Open the booking in **Orders**. Check the contact, wearer, order number and earlier entries. For a booking made before T009, check your notebook or UPI history too. The upgrade starts with no payment records. Record any earlier receipts with their actual dates before relying on the balance.
+
+- Choose **Record payment** after receiving an advance, instalment or final payment. Enter the amount in rupees, choose Cash, UPI or Other and confirm the shop date. For ₹500 choose **Review entry → I received ₹500**. Choose **Use balance** only when you have received the full amount shown. This shortcut appears for a fully priced order with money due. The app never sends or verifies a transfer.
+- A price can be missing and a garment can be on hold. **Whole order** covers everyone on this booking. An estimate never increases the agreed amount. While prices are open, the difference applies only to confirmed work. Check the full history before collecting again.
+- Choose **Record refund** after returning money. Use **Give credit** for an agreed reduction without handing money back. A credit can reduce the price even after payment. Any surplus stays visible.
+- Open **Payment history → Correct** beside a mistaken entry. Enter how much to undo and why, or choose **Undo all** and give a reason. Check how much will remain on that entry. To replace ₹500 with ₹450, undo ₹500, wait for confirmation, then record ₹450 separately. The original, its date and the correction remain visible.
+- On interruption, choose **Check and retry** on the open form. After reload or signing back into the same workspace in the same tab, open **Orders → Check previous save**. A missing result can still be in flight. **Stop attempt** resolves a committed save or blocks a late one. Wait for the refreshed balance before collecting or entering more money.
+
+### Local upgrade through T009
+
+Choose the existing Compose project, preserve its secrets and volumes, stop old writers and retain a verified paired backup made with the old release. With PostgreSQL and media available, run the following from the repository root.
+
+```sh
+docker compose stop app
+docker compose build migrate app backup restore
+docker compose run --rm migrate
+# For an installation with existing operations roles
+docker compose run --rm --no-deps provision-ops checks-only
+docker compose up -d --no-deps app
+curl -fsS "$APP_ORIGIN/health/ready"
+```
+
+Export APP_ORIGIN to the configured local origin before the health check. For a first installation of the operations roles follow [provisioning](docs/implementation-plans/T004-operations.md#provision-once-per-cluster). Take a fresh encrypted pair and rehearse isolated recovery. A previous archive needs its matching release.
+
+The migrator checks the journal against SQL timestamps and hashes. The eleven entries include [0008](apps/web/drizzle/0008_pricing.sql), [0009](apps/web/drizzle/0009_pricing_integrity.sql) and [0010](apps/web/drizzle/0010_payments.sql). Both pricing migrations report archive schema 9. T009 requires both and moves the archive to 10. Investigate any mismatch before resuming writes. Never edit a deployed journal to force an upgrade.
 
 ## Account recovery and backups
 

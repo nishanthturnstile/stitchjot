@@ -489,3 +489,57 @@ export const priceAllocation = pgTable(
 		),
 	],
 );
+
+export const payment = pgTable(
+	"payment",
+	{
+		...businessKey(),
+		orderId: uuid("order_id").notNull(),
+		contact: uuid().notNull(),
+		actor: text().notNull(),
+		command: uuid().notNull(),
+		version: integer().notNull(),
+		kind: text().notNull(),
+		amount: money("amount").notNull(),
+		method: text().notNull(),
+		day: date().notNull(),
+		note: text().notNull(),
+		original: uuid(),
+		at: timestamp({ withTimezone: true })
+			.default(sql`clock_timestamp()`)
+			.notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.orderId, t.id] }),
+		unique().on(t.workspace, t.orderId, t.version),
+		unique().on(t.workspace, t.actor, t.command),
+		index().on(t.workspace, t.orderId, t.day),
+		index().on(t.workspace, t.orderId, t.original),
+		foreignKey({
+			name: "payment_order",
+			columns: [t.workspace, t.orderId, t.contact],
+			foreignColumns: [workOrder.workspace, workOrder.id, workOrder.contact],
+		}),
+		foreignKey({
+			name: "payment_command",
+			columns: [t.workspace, t.actor, t.command],
+			foreignColumns: [receipt.workspace, receipt.actor, receipt.command],
+		}),
+		foreignKey({
+			name: "payment_source",
+			columns: [t.workspace, t.orderId, t.original],
+			foreignColumns: [t.workspace, t.orderId, t.id],
+		}),
+		check(
+			"payment_direction",
+			sql`version>1 and amount<>0 and amount>=-9223372036854775807 and
+ (amount<0)=((kind='refund')<>(original is not null)) and
+ ((kind='credit' and method='') or (kind in ('receipt','refund') and method in ('Cash','UPI','Other')))`,
+		),
+		check(
+			"payment_context",
+			sql`day between date '0001-01-01' and date '9999-12-31' and length(note)<=500 and
+ ((kind='receipt' and original is null) or note ~ '[^[:space:]]')`,
+		),
+	],
+);

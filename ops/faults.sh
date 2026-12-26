@@ -48,14 +48,29 @@ check_drift 'grant truncate on price_line to stitch_app' 'revoke truncate on pri
 check_drift 'grant update(id) on usual_rate to stitch_app' 'revoke update(id) on usual_rate from stitch_app'
 # Views owned by stitch_migrate must use caller policies. Losing that setting
 # can expose quotations even if all four underlying tables still force RLS.
-for view in current_quote current_share; do
+for view in current_quote current_share order_money; do
  check_drift "alter view $view reset (security_invoker)" "alter view $view set (security_invoker=true)"
 done
 check_drift 'alter table work_order disable trigger guard_priced_revision' 'alter table work_order enable trigger guard_priced_revision'
 check_drift 'alter table order_item disable trigger guard_priced_identity' 'alter table order_item enable trigger guard_priced_identity'
 check_drift 'alter table price_allocation disable trigger conserved_share' 'alter table price_allocation enable trigger conserved_share'
-sql 'create or replace view foundation_version as select 10 as version'
-test "$(probe)" = 503
+check_drift 'revoke insert(amount) on payment from stitch_app' 'grant insert(amount) on payment to stitch_app'
+check_drift 'grant update(note) on payment to stitch_app' 'revoke update(note) on payment from stitch_app'
+check_drift 'grant update(operation) on receipt to stitch_app' 'revoke update(operation) on receipt from stitch_app'
+check_drift 'alter table payment disable trigger payment_integrity' 'alter table payment enable trigger payment_integrity'
+check_drift 'alter table payment no force row level security' 'alter table payment force row level security'
+payment_scope="workspace=nullif(current_setting('app.workspace',true),'')::uuid and actor=current_setting('app.actor',true)
+ and exists(select from owner where workspace=payment.workspace)"
+check_drift 'alter policy scoped on payment with check (false)' "alter policy scoped on payment with check ($payment_scope)"
+check_drift 'alter policy scoped on payment using (false)' "alter policy scoped on payment using ($payment_scope)"
+check_drift 'drop policy scoped on payment' "create policy scoped on payment to stitch_app using ($payment_scope) with check ($payment_scope)"
+sql 'create role settlement_reader; create policy extra on payment for select to settlement_reader using (true)'
+test "$(probe)" = 200
+check_drift 'grant settlement_reader to stitch_app' 'revoke settlement_reader from stitch_app'
+sql 'drop policy extra on payment; drop role settlement_reader'
+check_drift 'alter role stitch_app bypassrls' 'alter role stitch_app nobypassrls'
+check_drift 'create or replace view foundation_version as select 11 as version' 'create or replace view foundation_version as select 10 as version'
+sql 'delete from drizzle.__drizzle_migrations where created_at=1798260071249'
 if docker compose run --rm migrate; then exit 1; fi
 docker rm -f "$COMPOSE_PROJECT_NAME-api"
 echo 'Migration failure, bootstrap race, verified resume and incompatible schema checks passed'
