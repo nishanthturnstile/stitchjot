@@ -1,9 +1,16 @@
+import { Quantity, GarmentSet } from "./Quantity";
+import { hasNotes } from "../Notes";
+import { Pieces } from "../Pieces";
 import { useEffect, useRef, useState } from "react";
 import { useForm, useStore } from "@tanstack/react-form";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
 	ArrowLeft,
+	Plus,
+	Copy,
+	List,
+	Trash2,
 	UserRoundSearch,
 	ChevronDown,
 	NotebookPen,
@@ -21,9 +28,14 @@ import { lost } from "../../access/session/Workspace";
 import { Monogram } from "../../clients/Monogram";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { orderDeadline } from "../api";
-import { Summary, Notes } from "../Detail";
+import { Review, Compare } from "./Review";
 import {
-	blank,
+	fresh,
+	count,
+	title,
+	copyPiece,
+	editable,
+	type Piece,
 	change,
 	customJob,
 	details,
@@ -38,8 +50,20 @@ import {
 	type Write,
 } from "../model";
 
+const line = (i: Piece) => ({ ...i, quantity: String(i.quantity) });
+const copyHint =
+	"Copied the design and dates. Check the wearer. Fit, instructions, notes and photos stay on the original.";
+const addHint = "New item. Check the wearer and choose the work.";
+type Validation = { op: "draft" | "book" | "update"; command: string };
+const fieldNames: Record<string, string> = {
+	...labels,
+	quantity: "Quantity",
+	setNo: "Set",
+};
 export function Editor({
 	original,
+	startIndex,
+	addition,
 	startReview,
 	latest,
 	workspace,
@@ -51,6 +75,8 @@ export function Editor({
 	locked,
 }: {
 	original: Order | undefined;
+	startIndex: number;
+	addition: "add" | "copy" | undefined;
 	startReview: boolean;
 	latest: Order | undefined;
 	workspace: string;
@@ -58,37 +84,140 @@ export function Editor({
 	wearer: string | undefined;
 	cancel: () => void;
 	dirty: () => void;
-	save: (q: Write) => void;
+	save: (q: Write, index: number) => void;
 	locked: boolean;
 }) {
 	const [initial] = useState(() =>
 		original
-			? details.strip().parse(original)
-			: { ...blank, booking: localDay(zone) },
+			? editable(original)
+			: { contact: "", booking: localDay(zone), items: [fresh()] },
 	);
-	const form = useForm({ defaultValues: initial });
-	const values = useStore(form.store, (s) => s.values);
+	// Append only to the form. Keep the saved snapshot intact for conflict comparison.
+	const [entry] = useState(() => {
+		const source = initial.items[startIndex]!;
+		return addition
+			? [
+					...initial.items,
+					addition === "copy" ? copyPiece(source) : fresh(source.wearer),
+				]
+			: initial.items;
+	});
+	const [index, selectItem] = useState(
+		addition ? entry.length - 1 : startIndex,
+	);
+	const form = useForm({
+		defaultValues: { ...initial, items: entry.map(line) },
+	});
+	const input = useStore(form.store, (s) => s.values);
+	const { contact, booking } = input;
+	const items = input.items.map((i) => ({
+		...i,
+		quantity: /^[0-9]+$/.test(i.quantity) ? Number(i.quantity) : 0,
+	}));
+	const values = { ...items[index]!, contact, booking };
 	const [person, select] = useState(original?.contact || wearer || "");
 	const [picking, pick] = useState(false);
-	const [review, setReview] = useState<Details | undefined>(
-		startReview ? initial : undefined,
+	const [review, setReview] = useState(startReview);
+	const [expanded, expand] = useState(() => hasNotes(entry[index]!));
+	const [switching, switchList] = useState(false);
+	const [hint, notify] = useState(
+		addition === "copy" ? copyHint : addition ? addHint : "",
 	);
-	const [expanded, expand] = useState(
-		!!(
-			initial.design ||
-			initial.fit ||
-			initial.occasion ||
-			initial.cloth ||
-			initial.instructions ||
-			initial.notes
-		),
-	);
+	const adding = !!original?.booked && items.some((i) => !i.item);
+	function patch(fields: Partial<(typeof input.items)[number]>) {
+		form.setFieldValue("items", (prev) =>
+			prev.map((i, n) => (n === index ? { ...i, ...fields } : i)),
+		);
+		dirty();
+	}
+	function focusItem(n: number, i = items[n]!, field = "wearer") {
+		switchList(false);
+		selectItem(n);
+		expand(
+			hasNotes(i) ||
+				[
+					"design",
+					"fit",
+					"notes",
+					"occasion",
+					"cloth",
+					"instructions",
+				].includes(field),
+		);
+		requestAnimationFrame(() => {
+			const el =
+				document.getElementById("job-" + field) ??
+				document.getElementById("job-contact");
+			if (!el) return;
+			el.focus();
+			const marker = document.querySelector<HTMLElement>(".edit-identity");
+			const bottom =
+				document.querySelector(".job-actions")?.getBoundingClientRect().top ??
+				window.innerHeight;
+			if (
+				marker &&
+				el.getBoundingClientRect().bottom - marker.getBoundingClientRect().top <
+					Math.min(window.innerHeight, bottom) - 32
+			) {
+				marker.scrollIntoView({ block: "start" });
+			}
+		});
+	}
+	function add(copy: boolean, setNo: number | null = null) {
+		const i = copy ? copyPiece(values) : { ...fresh(values.wearer), setNo };
+		form.setFieldValue("items", [...input.items, line(i)]);
+		dirty();
+		notify(
+			copy
+				? copyHint
+				: setNo
+					? "New piece in Set " + setNo + ". Choose the work and dates."
+					: addHint,
+		);
+		focusItem(items.length, i, copy ? "wearer" : "job");
+	}
 	const today = localDay(zone);
+	const priorDelivery = items
+		.slice(0, index)
+		.reverse()
+		.find((i) => i.delivery)?.delivery;
+	const fixed = !!original?.booked && !!values.item;
+	const multi = items.length > 1;
 	const returning = useRef(false);
-	const [errors, report] = useState<Record<string, string>>({});
+	// After a failed submission, derive the errors from the current collection.
+	// Adding a garment can repair another row's set, and a shared date can
+	// affect every row. A previously reported index may have been removed.
+	const [validation, report] = useState<Validation>();
+	const current = latest ?? original;
+	function parse(intent: Validation) {
+		return change.safeParse({
+			...intent,
+			id: current?.id ?? null,
+			version: current?.version ?? 0,
+			contact,
+			booking,
+			items,
+		});
+	}
+	const issues: Record<string, string> = {};
+	if (validation) {
+		for (const error of parse(validation).error?.issues ?? []) {
+			const key = String(error.path.at(-1));
+			if (!person && key === "wearer") continue;
+			const path =
+				error.path[0] === "items" ? String(error.path[1]) + "." + key : key;
+			issues[path] ??=
+				key === "quantity" ? "Enter a positive whole number." : error.message;
+		}
+	}
+	const errors: Record<string, string> = {};
+	for (const [key, msg] of Object.entries(issues)) {
+		const [n, k] = key.split(".");
+		if (!k) errors[key] = msg;
+		else if (Number(n) === index) errors[k] = msg;
+	}
 	const summary = useRef<HTMLDivElement>(null);
 	const heading = useRef<HTMLHeadingElement>(null);
-	const current = latest ?? original;
 	const client = useQuery({
 		queryKey: [workspace, "clients", "person", person],
 		enabled: !!person,
@@ -108,7 +237,11 @@ export function Editor({
 	});
 	const family = client.data?.family;
 	const members = client.data?.members;
-	const name = members?.find((m) => m.id === values.wearer)?.name ?? "";
+	const wearerName = (i: Piece) =>
+		members?.find((m) => m.id === i.wearer)?.name ??
+		original?.items.find((o) => o.wearer === i.wearer)?.name ??
+		"";
+	const name = wearerName(values);
 	const prefill = useRef(!original && !!wearer);
 	useEffect(() => {
 		if (prefill.current && client.data) {
@@ -116,14 +249,67 @@ export function Editor({
 			form.setFieldValue("contact", client.data.family.id, {
 				dontUpdateMeta: true,
 			});
-			form.setFieldValue("wearer", client.data.person.id, {
+			form.setFieldValue("items[0].wearer", client.data.person.id, {
 				dontUpdateMeta: true,
 			});
 		}
 	}, [client.data, form]);
+	// A conflict may refresh untouched fields. Never apply a stale collection
+	// to a different family, set, quantity, wearer or booking transition.
+	const base = useRef(initial);
+	const [compared, setCompared] = useState(0);
 	useEffect(() => {
-		if (latest) setReview(undefined);
-	}, [latest]);
+		if (!latest) return;
+		setReview(false);
+		requestAnimationFrame(() =>
+			document.querySelector<HTMLElement>(".job-form [role=alert]")?.focus(),
+		);
+		if (latest.booked !== original?.booked) return;
+		const remote = editable(latest);
+		const previous = base.current;
+		if (
+			remote.contact !== previous.contact ||
+			remote.items.length !== previous.items.length ||
+			remote.items.some((v, n) => {
+				const prior = previous.items[n]!;
+				return (
+					v.item !== prior.item ||
+					v.quantity !== prior.quantity ||
+					v.wearer !== prior.wearer ||
+					v.setNo !== prior.setNo
+				);
+			})
+		)
+			return;
+		const current = form.state.values;
+		if (
+			current.contact !== previous.contact ||
+			current.items.some(
+				(v, n) => v.item && v.wearer !== previous.items[n]?.wearer,
+			)
+		)
+			return;
+		if (current.booking === previous.booking)
+			form.setFieldValue("booking", remote.booking);
+		form.setFieldValue(
+			"items",
+			current.items.map((v, n) => {
+				if (!v.item) return v;
+				const before = line(previous.items[n]!);
+				const saved = line(remote.items[n]!);
+				const combined = { ...v };
+				// A custom name and the choice that makes it visible describe one job.
+				const changedWork = v.job !== before.job || v.custom !== before.custom;
+				for (const k of Object.keys(before) as (keyof typeof before)[]) {
+					if (changedWork && (k === "job" || k === "custom")) continue;
+					if (before[k] === v[k]) Object.assign(combined, { [k]: saved[k] });
+				}
+				return combined;
+			}),
+		);
+		base.current = remote;
+		setCompared(latest.version);
+	}, [latest, original, form]);
 	useEffect(() => {
 		window.scrollTo(0, 0);
 		if (picking)
@@ -132,44 +318,44 @@ export function Editor({
 				?.focus();
 		else if (returning.current) {
 			returning.current = false;
-			document.getElementById("job-contact")?.focus({ preventScroll: true });
+			document.getElementById("job-contact")?.focus();
 		} else heading.current?.focus({ preventScroll: true });
 	}, [picking, review]);
-	function validate(op: "draft" | "book" | "update", confirm = false) {
-		const parsed = change.safeParse({
-			op,
-			id: current?.id ?? null,
-			version: current?.version ?? 0,
-			command: crypto.randomUUID(),
-			details: values,
-		});
+	function validate(op: Validation["op"], confirm = false) {
+		const intent = { op, command: crypto.randomUUID() };
+		const parsed = parse(intent);
 		if (!parsed.success) {
-			const issues: Record<string, string> = {};
-			for (const i of parsed.error.issues)
-				issues[String(i.path.at(-1))] ??= i.message;
-			if (
-				["occasion", "cloth", "design", "fit", "instructions", "notes"].some(
-					(k) => issues[k],
-				)
-			)
-				expand(true);
-			// No separate wearer control exists until a family is selected.
-			if (!person && issues.contact) delete issues.wearer;
-			report(issues);
+			report(intent);
 			requestAnimationFrame(() => summary.current?.focus());
 			return;
 		}
-		report({});
-		if (op === "book" && !confirm) setReview(parsed.data.details);
-		else save(parsed.data);
+		report(undefined);
+		if ((op === "book" || adding) && !confirm) {
+			switchList(false);
+			setReview(true);
+		} else save(parsed.data, index);
 	}
-	function dismiss(...keys: string[]) {
-		if (!keys.some((k) => errors[k])) return;
-		report((previous) =>
-			Object.fromEntries(
-				Object.entries(previous).filter(([key]) => !keys.includes(key)),
-			),
+	function assign(familyId: string, wearerId: string) {
+		if (
+			contact &&
+			contact !== familyId &&
+			items.some((i, n) => n !== index && i.wearer) &&
+			!confirm(
+				"Changing contact clears the other wearer assignments. Check each piece before booking.",
+			)
+		)
+			return false;
+		prefill.current = false;
+		select(familyId);
+		form.setFieldValue("contact", familyId);
+		form.setFieldValue("items", (prev) =>
+			prev.map((i, n) => ({
+				...i,
+				wearer: n === index ? wearerId : familyId === contact ? i.wearer : "",
+			})),
 		);
+		dirty();
+		return true;
 	}
 	function control(k: Exclude<keyof Details, "contact">) {
 		const props = {
@@ -183,14 +369,14 @@ export function Editor({
 				>,
 			) => {
 				const v = e.target.value;
-				if (k === "job") dismiss("job", "custom");
-				else dismiss(k);
+				if (k === "wearer" || k === "job") notify("");
 				if (k === "job") {
 					const job = details.shape.job.parse(v);
-					form.setFieldValue("job", job);
-					if (!customJob(job)) form.setFieldValue("custom", "");
-				} else form.setFieldValue(k, v);
-				dirty();
+					patch({ job, custom: customJob(job) ? values.custom : "" });
+				} else if (k === "booking") {
+					form.setFieldValue("booking", v);
+					dirty();
+				} else patch({ [k]: v });
 			},
 		};
 		return (
@@ -244,12 +430,7 @@ export function Editor({
 	}
 	const waiting = !!person && (!family || !!client.error || client.isFetching);
 	function clearContact() {
-		prefill.current = false;
-		select("");
-		form.setFieldValue("contact", "");
-		form.setFieldValue("wearer", "");
-		dismiss("contact", "wearer");
-		dirty();
+		if (!assign("", "")) return;
 		requestAnimationFrame(() =>
 			document.getElementById("job-contact")?.focus(),
 		);
@@ -277,19 +458,14 @@ export function Editor({
 					Choose a wearer
 				</h1>
 				<p className="client-hint">
-					Select a name to fill in both wearer and contact.
+					Choose who will wear this item. Their family contact applies to the
+					whole order.
 				</p>
 				<Directory
 					workspace={workspace}
 					archived={false}
 					select={(id, row) => {
-						prefill.current = false;
-						dismiss("contact", "wearer");
-						select(row.contact ?? id);
-						form.setFieldValue("contact", row.contact ?? id);
-						form.setFieldValue("wearer", id);
-						dirty();
-						closePicker();
+						if (assign(row.contact ?? id, id)) closePicker();
 					}}
 				/>
 				<p>
@@ -305,15 +481,13 @@ export function Editor({
 				</p>
 			</div>
 		);
-	const canApply = !latest || latest.booked === original?.booked;
+	const canApply = !latest || compared === latest.version;
 	return (
 		<>
 			<Button
 				variant="ghost"
 				disabled={locked}
-				onClick={() =>
-					review && !startReview ? setReview(undefined) : cancel()
-				}
+				onClick={() => (review && !startReview ? setReview(false) : cancel())}
 			>
 				<ArrowLeft aria-hidden />
 				{review && !startReview
@@ -325,15 +499,25 @@ export function Editor({
 			<div
 				className="client-paper job-form"
 				onKeyDown={(e) => {
+					if (e.key === "Escape" && switching) {
+						e.preventDefault();
+						switchList(false);
+						document
+							.querySelector<HTMLElement>(".edit-identity button")
+							?.focus();
+						return;
+					}
 					if (e.key === "Escape" && review && !startReview) {
 						e.preventDefault();
-						setReview(undefined);
+						setReview(false);
 					}
 				}}
 			>
 				<h1 tabIndex={-1} ref={heading}>
 					{review
-						? "Review booking"
+						? adding
+							? "Review additions"
+							: "Review booking"
 						: !original
 							? "New order"
 							: original.booked
@@ -341,27 +525,7 @@ export function Editor({
 								: "Edit draft"}
 				</h1>
 				{latest && (
-					<Alert>
-						<AlertTitle>Changed elsewhere. Compare before saving.</AlertTitle>
-						<div className="job-compare">
-							<h2>Saved · {latest.booked ? "Booked" : "Draft"}</h2>
-							<Summary
-								data={latest}
-								{...latest}
-								mode="compare"
-								order={latest}
-							/>
-							<Notes data={latest} />
-						</div>
-						<p>
-							{canApply
-								? "Your edits are below. Confirm only if they should replace these details."
-								: "This draft has already been booked. Open the saved order before making further changes."}
-						</p>
-						<Button variant="outline" onClick={cancel}>
-							Use saved details
-						</Button>
-					</Alert>
+					<Compare latest={latest} canApply={canApply} cancel={cancel} />
 				)}
 				{client.isError && (
 					<p role="alert">
@@ -378,27 +542,35 @@ export function Editor({
 				)}
 				{review ? (
 					<>
-						<Summary
-							data={review}
-							mode="review"
-							name={name || original?.name || ""}
+						<Review
+							edit={(n) => {
+								setReview(false);
+								notify("");
+								focusItem(n);
+							}}
+							{...{ items, booking, contact, wearerName, adding, current }}
 							family={family?.name ?? original?.family ?? ""}
 							phone={family?.phone ?? original?.phone ?? ""}
 						/>
-						<Notes data={review} />
 						<div className="client-actions client-footer job-actions">
 							<Button
 								variant="outline"
 								disabled={locked}
-								onClick={() => setReview(undefined)}
+								onClick={() => setReview(false)}
 							>
 								Keep editing
 							</Button>
 							<Button
-								disabled={locked || waiting || !name || family?.archived}
-								onClick={() => validate("book", true)}
+								disabled={
+									locked ||
+									waiting ||
+									items.some((i) => !wearerName(i)) ||
+									family?.archived ||
+									!canApply
+								}
+								onClick={() => validate(adding ? "update" : "book", true)}
 							>
-								Book order
+								{adding ? "Confirm additions" : "Book order"}
 							</Button>
 						</div>
 					</>
@@ -411,26 +583,81 @@ export function Editor({
 						{!original?.booked && (
 							<p className="client-hint">A draft doesn’t promise a date.</p>
 						)}
-						{Object.keys(errors).length > 0 && (
+						{Object.keys(issues).length > 0 && (
 							<Alert variant="destructive" ref={summary} tabIndex={-1}>
 								<AlertTitle>Check these details</AlertTitle>
-								{Object.entries(errors).map(([k, msg]) => (
-									<a
-										className="flex min-h-target items-center underline"
-										key={k}
-										href={"#job-" + k}
-										onClick={(e) => {
-											e.preventDefault();
-											(
-												document.getElementById("job-" + k) ??
-												document.getElementById("job-contact")
-											)?.focus();
-										}}
-									>
-										{labels[k as keyof Details]}: {msg}
-									</a>
-								))}
+								{Object.entries(issues).map(([key, msg]) => {
+									const [n, k] = key.split(".");
+									const field = k ?? key;
+									return (
+										<a
+											className="flex min-h-target items-center underline"
+											key={key}
+											href={"#job-" + field}
+											onClick={(e) => {
+												e.preventDefault();
+												if (k) {
+													notify("");
+													focusItem(Number(n), items[Number(n)]!, field);
+												} else document.getElementById("job-" + field)?.focus();
+											}}
+										>
+											{k && items.length > 1
+												? "Item " + (Number(n) + 1) + " · "
+												: ""}
+											{fieldNames[field]}: {msg}
+										</a>
+									);
+								})}
 							</Alert>
+						)}
+						{multi && (
+							<>
+								<div className="edit-identity">
+									<div>
+										<h2>
+											Item {index + 1} · {title(values)}
+										</h2>
+										<p>
+											{name ? "For " + name : "Choose wearer"}
+											{values.quantity > 1 ? " × " + values.quantity : ""}
+											{values.setNo ? " · Set " + values.setNo : ""}
+											{current?.items[index]?.hold ? " · On hold" : ""}
+										</p>
+									</div>
+									<Button
+										type="button"
+										variant="outline"
+										aria-expanded={switching}
+										aria-controls="item-switch"
+										onClick={() => switchList(!switching)}
+									>
+										<List data-icon="inline-start" aria-hidden />
+										{switching ? "Hide items" : "All items"} ({items.length})
+									</Button>
+								</div>
+								<div id="item-switch" hidden={!switching}>
+									{switching && (
+										<Pieces
+											items={items}
+											selected={index}
+											choose={(n) => {
+												notify("");
+												focusItem(n);
+											}}
+											booked={!!original?.booked}
+											name={wearerName}
+											hold={(n) => current?.items[n]?.hold}
+											errors={issues}
+										/>
+									)}
+								</div>
+							</>
+						)}
+						{hint && (
+							<p role="status" className="client-hint edit-hint">
+								{hint}
+							</p>
 						)}
 						<fieldset disabled={locked} className="job-who">
 							<legend className={person ? "sr-only" : undefined}>
@@ -441,14 +668,14 @@ export function Editor({
 									<div className="client-bar">
 										{person && (
 											<div className="job-person">
-												{name && <Monogram name={name} />}
+												{family && <Monogram name={family.name} />}
 												<div>
 													<strong>
-														{name ? "For " + name : "Choose a wearer"}
+														{family ? "Contact · " + family.name : "Contact"}
 													</strong>
 													<p className="client-hint">
 														{family
-															? "Contact: " + family.name + " · " + family.phone
+															? family.phone
 															: client.isError
 																? "Contact unavailable"
 																: "Checking contact…"}
@@ -468,7 +695,7 @@ export function Editor({
 											onClick={() => pick(true)}
 										>
 											<UserRoundSearch aria-hidden data-icon="inline-start" />
-											{person ? "Change" : "Choose contact"}
+											{person ? "Change contact" : "Choose contact"}
 										</Button>
 									</div>
 									{errors.contact && (
@@ -488,8 +715,9 @@ export function Editor({
 											Clear contact and wearer
 										</Button>
 									)}
-								{original?.photos.length &&
-								original.wearer !== values.wearer ? (
+								{original?.items.some(
+									(i, n) => i.photos.length && i.wearer !== items[n]?.wearer,
+								) ? (
 									<p role="alert">
 										Reference photos stay with the original wearer, not the new
 										wearer.
@@ -499,10 +727,23 @@ export function Editor({
 						</fieldset>
 
 						<fieldset disabled={locked} className="job-work">
-							<legend>Work and dates</legend>
+							<legend className="sr-only">Work and dates</legend>
 							<FieldGroup>
-								{control("job")}
+								<div className="work-quantity" data-fixed={fixed}>
+									{control("job")}
+									<Quantity
+										{...{ items, values, patch, errors, fixed }}
+										quantity={input.items[index]!.quantity}
+									/>
+								</div>
 								{customJob(values.job) && control("custom")}
+								{values.quantity > 1 && (
+									<p className="client-hint">
+										All {values.quantity} share one design and dates.{" "}
+										{fixed ? "Return to the order" : "Save first"}, then split
+										before individual changes or cutting.
+									</p>
+								)}
 								<div className="job-dates">
 									{control("delivery")}
 									{control("trial")}
@@ -513,7 +754,7 @@ export function Editor({
 									role="group"
 									aria-label="Delivery from today"
 								>
-									<span>Deliver:</span>
+									<span>Delivery</span>
 									{([1, 2] as const).map((weeks) => {
 										const date = weeksFrom(today, weeks);
 										const selected = values.delivery === date;
@@ -526,8 +767,7 @@ export function Editor({
 												aria-description={"Delivery on " + formatDay(date)}
 												variant="ghost"
 												onClick={() => {
-													form.setFieldValue("delivery", date);
-													dismiss("delivery");
+													patch({ delivery: date });
 													dirty();
 												}}
 											>
@@ -539,7 +779,29 @@ export function Editor({
 										);
 									})}
 								</div>
-								<div className="job-booking">{control("booking")}</div>
+								{priorDelivery && !values.delivery && (
+									<Button
+										type="button"
+										variant="link"
+										className="repeat-date"
+										onClick={() => {
+											patch({ delivery: priorDelivery });
+										}}
+									>
+										Use {formatDay(priorDelivery)} for this item
+									</Button>
+								)}
+								<GarmentSet
+									key={index}
+									{...{ items, values, patch, errors }}
+									addMember={() => add(false, values.setNo)}
+								/>
+								<div className="job-booking">
+									{control("booking")}
+									{items.length > 1 && (
+										<p className="client-hint">Shared by all items.</p>
+									)}
+								</div>
 							</FieldGroup>
 						</fieldset>
 						<Collapsible.Root
@@ -572,13 +834,58 @@ export function Editor({
 								</fieldset>
 							</Collapsible.Panel>
 						</Collapsible.Root>
+						<div className="client-actions piece-actions">
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => add(false)}
+							>
+								<Plus aria-hidden data-icon="inline-start" />
+								Add item
+							</Button>
+							<Button type="button" variant="outline" onClick={() => add(true)}>
+								<Copy aria-hidden data-icon="inline-start" />
+								Copy item
+							</Button>
+							{!values.item && items.length > 1 && (
+								<Button
+									variant="ghost"
+									type="button"
+									onClick={() => {
+										if (!confirm("Remove this unsaved item?")) return;
+										const remaining = input.items.filter((_, n) => n !== index);
+										form.setFieldValue("items", remaining);
+										dirty();
+										notify("");
+										const next = Math.max(0, index - 1);
+										focusItem(next, items[index === 0 ? 1 : next]!);
+									}}
+								>
+									<Trash2 aria-hidden data-icon="inline-start" />
+									Remove item
+								</Button>
+							)}
+						</div>
+						<p className="client-hint add-help">
+							Add starts new work for this wearer. Copy adds one piece with this
+							design and dates.
+						</p>
 						<p className="job-photo-hint client-hint">
 							<Camera aria-hidden />
 							Add a private photo with permission after saving.
 						</p>
 						<div className="client-actions client-footer job-actions">
 							<p role="status" className="client-hint">
-								{form.state.isDirty && !locked ? "Unsaved changes" : ""}
+								{multi &&
+									items.every(
+										(i) => i.quantity > 0 && i.quantity <= 2147483647,
+									) &&
+									count(items) + " pieces · "}
+								{(form.state.isDirty || addition) && !locked
+									? "Unsaved changes"
+									: multi
+										? "Whole order"
+										: ""}
 							</p>
 							{!original?.booked && (
 								<Button
@@ -600,11 +907,13 @@ export function Editor({
 								disabled={locked || waiting || !canApply || family?.archived}
 								onClick={() => validate(original?.booked ? "update" : "book")}
 							>
-								{original?.booked
-									? latest
-										? "Confirm new changes"
-										: "Save changes"
-									: "Review booking"}
+								{adding
+									? "Review additions"
+									: original?.booked
+										? latest
+											? "Confirm new changes"
+											: "Save changes"
+										: "Review booking"}
 							</Button>
 						</div>
 					</form>

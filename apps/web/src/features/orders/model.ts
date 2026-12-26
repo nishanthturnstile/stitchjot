@@ -6,6 +6,7 @@ export const garments = [
 	"Straight pant",
 	"Churidar",
 	"Salwar",
+	"Dupatta",
 	"Other garment",
 ] as const;
 export const services = [
@@ -125,7 +126,14 @@ export function localDay(zone: string) {
 	);
 }
 const version = z.int().positive().max(2147483646);
-const operations = ["draft", "book", "update", "hold", "resume"] as const;
+const operations = [
+	"draft",
+	"book",
+	"update",
+	"hold",
+	"resume",
+	"split",
+] as const;
 export const writeReply = z.discriminatedUnion("status", [
 	z.strictObject({
 		status: z.literal("saved"),
@@ -160,34 +168,90 @@ export function confirmReply(input: unknown, photo: boolean, expected?: Write) {
 		throw Error("Unexpected save acknowledgement");
 	return reply;
 }
-const existing = { command: id, id, version };
+const existing = { command: id, id, version, item: id };
+export const piece = details.omit({ contact: true, booking: true }).extend({
+	item: id.nullable(),
+	quantity: z.int().positive().max(2147483647),
+	setNo: z.int().positive().max(2147483647).nullable(),
+});
+export type Piece = z.infer<typeof piece>;
+export function fresh(wearer = ""): Piece {
+	return piece
+		.strip()
+		.parse({ ...blank, wearer, item: null, quantity: 1, setNo: null });
+}
+// Start from a blank piece and opt in to reusable fields. Future private
+// details and progress must never follow a design into new work by default.
+export function copyPiece({
+	wearer,
+	job,
+	custom,
+	design,
+	delivery,
+	trial,
+}: Piece): Piece {
+	return { ...fresh(wearer), job, custom, design, delivery, trial };
+}
+export function count(items: readonly { quantity: number }[]) {
+	return items.reduce((sum, i) => sum + i.quantity, 0);
+}
+export function caption(
+	i: Pick<Piece, "job" | "custom" | "quantity" | "setNo">,
+) {
+	return [
+		title(i) + (i.quantity > 1 ? " × " + i.quantity : ""),
+		i.setNo ? "Set " + i.setNo : "",
+	]
+		.filter(Boolean)
+		.join(" · ");
+}
+
 export const change = z
 	.strictObject({
 		op: z.enum(["draft", "book", "update"]),
 		command: id,
 		id: id.nullable(),
 		version: version.or(z.literal(0)),
-		details,
+		contact: details.shape.contact,
+		booking: day,
+		items: z.array(piece).min(1),
 	})
-	.superRefine(({ op, id, version, details: d }, ctx) => {
-		const issue = (key: keyof Details, message: string) =>
-			ctx.addIssue({ code: "custom", path: ["details", key], message });
+	.superRefine(({ op, id, version, contact, booking, items }, ctx) => {
+		const error = (path: (string | number)[], message: string) =>
+			ctx.addIssue({ code: "custom", path, message });
 		if (!!id !== !!version || (!id && op === "update"))
-			ctx.addIssue({ code: "custom", message: "Check the saved version." });
-		if (d.wearer && !d.contact)
-			issue("contact", "Choose the wearer’s contact.");
-		if (!customJob(d.job) && d.custom)
-			issue("custom", "Choose other work first.");
-		if (op === "draft") return;
-		if (!d.contact) issue("contact", "Choose a contact.");
-		if (!d.wearer) issue("wearer", "Choose who this is for.");
-		if (!d.job) issue("job", "Choose a garment or service.");
-		if (customJob(d.job) && !d.custom) issue("custom", "Name the work.");
-		if (!d.booking) issue("booking", "Enter the booking date.");
-		if (!d.delivery) issue("delivery", "Enter the promised delivery date.");
-		const dates = bookingDateErrors(d);
-		if (dates.delivery) issue("delivery", dates.delivery);
-		if (dates.trial) issue("trial", dates.trial);
+			error([], "Check the saved version.");
+		if (!contact && (op !== "draft" || items.some((i) => i.wearer)))
+			error(["contact"], "Choose a contact.");
+		if (op !== "draft" && !booking)
+			error(["booking"], "Enter the booking date.");
+		const seen = new Set<string>();
+		const groups = new Map<number, number>();
+		for (const i of items)
+			if (i.setNo) groups.set(i.setNo, (groups.get(i.setNo) ?? 0) + 1);
+		items.forEach((d, index) => {
+			const issue = (key: keyof Piece, message: string) =>
+				error(["items", index, key], message);
+			if (d.item) {
+				if (!id || seen.has(d.item)) issue("item", "Check the original item.");
+				seen.add(d.item);
+			}
+			if (!customJob(d.job) && d.custom)
+				issue("custom", "Choose other work first.");
+			if (d.setNo && d.quantity !== 1)
+				issue("setNo", "Split the quantity before adding a piece to a set.");
+			// A draft can pause between adding the first and second set members.
+			if (op === "draft") return;
+			if (d.setNo && groups.get(d.setNo) === 1)
+				issue("setNo", "Add another piece to this set or choose No set.");
+			if (!d.wearer) issue("wearer", "Choose who this is for.");
+			if (!d.job) issue("job", "Choose a garment or service.");
+			if (customJob(d.job) && !d.custom) issue("custom", "Name the work.");
+			if (!d.delivery) issue("delivery", "Enter the promised delivery date.");
+			const dates = bookingDateErrors({ ...d, booking });
+			if (dates.delivery) issue("delivery", dates.delivery);
+			if (dates.trial) issue("trial", dates.trial);
+		});
 	});
 export const reason = text(500).pipe(
 	z.string().min(1, "Enter a reason for the hold."),
@@ -204,37 +268,60 @@ export const requestSchema = z.discriminatedUnion("op", [
 	z.strictObject({ op: z.literal("open"), id }),
 	z.strictObject({ op: z.literal("check"), command: id, abandon: z.boolean() }),
 	change,
+	z.strictObject({ op: z.literal("split"), ...existing }),
 	z.strictObject({ op: z.literal("hold"), ...existing, reason }),
 	z.strictObject({ op: z.literal("resume"), ...existing }),
 ]);
 export type RequestData = z.infer<typeof requestSchema>;
 export type Write = Exclude<RequestData, { op: "list" | "open" | "check" }>;
-export type Row = Pick<
-	Details,
-	"contact" | "wearer" | "booking" | "delivery" | "trial" | "job" | "custom"
-> & {
+export type Header = {
 	id: string;
-	name: string;
 	family: string;
+	contact: string;
+	booking: string;
 	booked: boolean;
+};
+export type Brief = Pick<
+	Piece,
+	"wearer" | "job" | "custom" | "trial" | "delivery" | "quantity" | "setNo"
+> & {
+	item: string;
+	position: number;
+	name: string;
 	hold: string | null;
 };
-export type Order = Row &
-	Details & {
-		item: string;
-		version: number;
-		phone: string;
-		archived: boolean;
+export type Row = Header & { items: Brief[] };
+export type Item = Brief &
+	Piece & {
 		minor: boolean;
 		revision: number;
 		photos: string[];
 		events: {
-			action: Write["op"];
+			action: Write["op"] | "add";
 			reason: string | null;
 			at: string;
 			version: number;
+			quantity: number | null;
 		}[];
 	};
+export type Order = Header & {
+	version: number;
+	phone: string;
+	archived: boolean;
+	items: Item[];
+};
+export type Job = Omit<Order, "items"> & Item;
+export function jobFor(order: Order, item: Item): Job {
+	const { items: _, ...header } = order;
+	return { ...header, ...item };
+}
+export function editable(order: Order) {
+	return {
+		contact: order.contact,
+		booking: order.booking,
+		items: order.items.map((i) => piece.strip().parse(i)),
+	};
+}
 export type Result =
 	| { status: "listed"; rows: Row[]; more: boolean }
 	| { status: "opened"; order: Order }

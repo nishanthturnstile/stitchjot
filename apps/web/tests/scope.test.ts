@@ -25,7 +25,7 @@ test("scoped transactions, lost reply, forged scope, rollback and concurrent sav
 					"select count(*)::int as n from drizzle.__drizzle_migrations",
 				)
 			).rows[0].n,
-		).toBe(7);
+		).toBe(8);
 		expect((await admin.query("select 1 from owner")).rowCount).toBe(0);
 		for (const id of [a, b]) {
 			await admin.query(
@@ -584,7 +584,8 @@ test("C03–16: command replay, session scope, fenced uploads and one visible ph
 
 import { orders } from "../src/features/orders/store.server";
 import {
-	blank as emptyOrder,
+	fresh,
+	editable,
 	requestSchema as orderRequest,
 } from "../src/features/orders/model";
 import { eligible } from "../src/features/clients/reference-photo/photo.server";
@@ -638,7 +639,9 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 			id: null,
 			version: 0,
 			command: uuid(),
-			details: { ...emptyOrder, job: "Churidar" },
+			contact: "",
+			booking: "",
+			items: [{ ...fresh(), job: "Churidar" }],
 		};
 		const saved = await act(draft);
 		if (saved.status !== "saved") throw Error("draft");
@@ -648,15 +651,25 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 		expect(await act(open, { ...a, session: b.session })).toMatchObject({
 			status: "denied",
 		});
+		const loaded = await act(open);
+		if (loaded.status !== "opened") throw Error("draft missing");
+		const item = loaded.order.items[0]!.item;
 		const details = {
-			...draft.details,
-			contact,
+			...draft.items[0],
+			item,
 			wearer,
-			booking: "2026-12-25",
 			delivery: "2027-01-03",
 			notes: "Private",
 		};
-		const edit = { ...draft, id, version: 1, command: uuid(), details };
+		const edit = {
+			...draft,
+			id,
+			version: 1,
+			command: uuid(),
+			contact,
+			booking: "2026-12-25",
+			items: [details],
+		};
 		await expect(
 			run(pool, a, true, ({ tx, workspace }) =>
 				tx.query(
@@ -665,10 +678,15 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 				),
 			),
 		).rejects.toMatchObject({ code: "23514", constraint: "order_integrity" });
+		expect(await act({ ...edit, contact: other })).toMatchObject({
+			status: "blocked",
+		});
 		expect(
-			await act({ ...edit, details: { ...details, contact: other } }),
-		).toMatchObject({ status: "blocked" });
-		expect(await act({ ...edit, id: null, version: 0 }, b)).toMatchObject({
+			await act(
+				{ ...edit, items: [{ ...details, item: null }], id: null, version: 0 },
+				b,
+			),
+		).toMatchObject({
 			status: "blocked",
 		});
 		expect(await act(edit)).toMatchObject({ version: 2 });
@@ -691,12 +709,13 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 			),
 		).rejects.toMatchObject({
 			code: "23505",
-			constraint: "one_item_per_order",
+			constraint: "item_position",
 		});
 		const list = { op: "list", filter: "Booked", page: 0 };
 		expect(await act(list)).toMatchObject({ rows: [] });
 		const hold = {
 			op: "hold",
+			item,
 			id,
 			version: 2,
 			command: uuid(),
@@ -726,7 +745,7 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 			await act({ ...book, op: "update", version: 3, command: uuid() }, b),
 		).toMatchObject({ status: "missing" });
 		expect(
-			await act({ ...book, details: { ...details, notes: "Changed" } }),
+			await act({ ...book, items: [{ ...details, notes: "Changed" }] }),
 		).toMatchObject({ status: "conflict" });
 		expect(await act({ ...book, command: uuid() })).toMatchObject({
 			status: "conflict",
@@ -736,7 +755,9 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 		});
 		expect(await act({ ...list, wearer: contact })).toMatchObject({ rows: [] });
 		expect(await act({ ...list, wearer })).toMatchObject({
-			rows: [{ id, name: "Priya", family: "Meena", job: "Churidar" }],
+			rows: [
+				{ id, family: "Meena", items: [{ name: "Priya", job: "Churidar" }] },
+			],
 		});
 		expect(await act({ ...hold, version: 3 })).toMatchObject({ version: 4 });
 		expect(await act({ ...hold, version: 4, command: uuid() })).toMatchObject({
@@ -747,7 +768,7 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 			op: "update",
 			command: uuid(),
 			version: 4,
-			details: { ...details, cloth: "Customer" },
+			items: [{ ...details, cloth: "Customer" }],
 		};
 		await expect(
 			run(pool, a, true, async (c) => {
@@ -763,11 +784,11 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 		if (held.status !== "opened") throw Error("open");
 		expect(held.order).toMatchObject({
 			booked: true,
-			hold: hold.reason,
-			cloth: "Customer",
-			delivery: details.delivery,
+			items: [
+				{ hold: hold.reason, cloth: "Customer", delivery: details.delivery },
+			],
 		});
-		expect(held.order.events.map((e) => e.action)).toEqual([
+		expect(held.order.items[0]!.events.map((e) => e.action)).toEqual([
 			"update",
 			"hold",
 			"book",
@@ -779,7 +800,7 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 			command: uuid(),
 			id: wearer,
 			version: 1,
-			order: { item: held.order.item, version: 5 },
+			order: { item: item, version: 5 },
 			capture: true,
 			digest: "a".repeat(64),
 		};
@@ -789,7 +810,7 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 		expect(
 			await run(pool, a, false, (c) => eligible(c, { ...photo, id: contact })),
 		).toMatchObject({ status: "blocked" });
-		const resume = { op: "resume", id, version: 5, command: uuid() };
+		const resume = { op: "resume", item, id, version: 5, command: uuid() };
 		expect(await act(resume)).toMatchObject({ version: 6 });
 		expect(await run(pool, a, false, (c) => eligible(c, photo))).toMatchObject({
 			status: "conflict",
@@ -799,7 +820,7 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 		);
 		expect(await act(book)).toEqual(one);
 		expect(await act(open)).toMatchObject({
-			order: { hold: null, booked: true, version: 6 },
+			order: { items: [{ hold: null }], booked: true, version: 6 },
 		});
 		// Order search is scoped before pagination. Private notes are never an index.
 		for (const term of ["prIy", "mEEn", "43 21", "uridar"]) {
@@ -812,20 +833,194 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 			const result = await act({
 				...draft,
 				command: uuid(),
-				details: { ...emptyOrder, job: "Other service", custom: "Border " + i },
+				items: [{ ...fresh(), job: "Other service", custom: "Border " + i }],
 			});
 			expect(result.status).toBe("saved");
 		}
 		const drafts = { ...list, filter: "Drafts" };
 		expect(await act(drafts)).toMatchObject({ more: true });
 		expect(await act({ ...drafts, term: "Border 0" })).toMatchObject({
-			rows: [{ custom: "Border 0" }],
+			rows: [{ items: [{ custom: "Border 0" }] }],
 			more: false,
 		});
 		expect(await act({ ...drafts, page: 1 })).toMatchObject({
-			rows: [{ custom: "Border 0" }],
+			rows: [{ items: [{ custom: "Border 0" }] }],
 			more: false,
 		});
+		// F02–05: one family, two wearers and a shared set. Partition a held pair exactly once.
+		const blouse = {
+			...fresh(contact),
+			job: "Saree blouse",
+			delivery: details.delivery,
+			quantity: 2,
+			design: "Short",
+		};
+		const top = {
+			...fresh(wearer),
+			job: "Kurti",
+			delivery: details.delivery,
+			setNo: 1,
+		};
+		const pant = { ...top, job: "Straight pant" };
+		const family = {
+			...book,
+			id: null,
+			version: 0,
+			command: uuid(),
+			items: [blouse, top, pant],
+		};
+		expect(
+			await act({
+				...family,
+				items: [blouse, top, { ...pant, wearer: other }],
+			}),
+		).toMatchObject({ status: "blocked" });
+		const committed = await act(family);
+		if (committed.status !== "saved") throw Error("family booking");
+		const familyId = committed.id;
+		async function reopen() {
+			const r = await act({ op: "open", id: familyId });
+			if (r.status !== "opened") throw Error("reopen family");
+			return r.order;
+		}
+		const first = await reopen();
+		const pair = first.items[0]!.item;
+		const pause = {
+			...hold,
+			id: familyId,
+			item: pair,
+			version: 1,
+			command: uuid(),
+		};
+		expect(await act({ ...pause, item })).toMatchObject({ status: "missing" });
+		expect(await act(pause, b)).toMatchObject({ status: "missing" });
+		expect(await act(pause)).toMatchObject({ version: 2 });
+		const split = {
+			op: "split",
+			command: uuid(),
+			id: familyId,
+			item: pair,
+			version: 2,
+		};
+		const heldFamily = await reopen();
+		expect(await act(split, b)).toMatchObject({ status: "missing" });
+		// A failed commit must undo both piece changes, both events and the
+		// receipt. Reusing this command after rollback must still work.
+		await expect(
+			run(pool, a, true, async (c) => {
+				const result = await orders(c, orderRequest.parse(split));
+				expect(result.status).toBe("saved");
+				throw Error("interrupted split");
+			}),
+		).rejects.toThrow("interrupted split");
+		expect(await reopen()).toEqual(heldFamily);
+		const checkSplit = { op: "check", abandon: false, command: split.command };
+		expect(await act(checkSplit)).toMatchObject({ status: "missing" });
+		const results = await Promise.all([act(split), act(split)]);
+		expect(results[0]).toEqual(results[1]);
+		expect(results[0]).toMatchObject({ version: 3 });
+		expect(await act(checkSplit)).toEqual(results[0]);
+		expect(await act(checkSplit, b)).toMatchObject({ status: "missing" });
+		const four = await reopen();
+		expect(four.items.map((i) => i.quantity)).toEqual([1, 1, 1, 1]);
+		// Legacy event types can lack a count. A new split/add always
+		// records a positive piece count, including during restore.
+		for (const [action, quantity] of [
+			["split", null],
+			["add", null],
+			["split", 0],
+			["update", -1],
+		]) {
+			await expect(
+				run(pool, a, true, ({ tx, workspace }) =>
+					tx.query(
+						"insert into item_event(workspace,item,version,action,quantity) values($1,$2,4,$3,$4)",
+						[workspace, pair, action, quantity],
+					),
+				),
+			).rejects.toMatchObject({ code: "23514", constraint: "event_quantity" });
+		}
+		expect(four.items.map((i) => i.hold)).toEqual([
+			hold.reason,
+			null,
+			null,
+			hold.reason,
+		]);
+		expect(four.items[3]!.events.map((e) => e.action)).toEqual(["split"]);
+		expect(four.items.slice(1, 3)).toEqual(first.items.slice(1));
+		expect(await act({ ...split, command: uuid(), version: 3 })).toMatchObject({
+			status: "blocked",
+		});
+		expect(await act({ ...split, command: uuid() })).toMatchObject({
+			status: "conflict",
+		});
+		const modify = {
+			...editable(four),
+			op: "update",
+			id: familyId,
+			command: uuid(),
+			version: 3,
+		};
+		for (const items of [
+			modify.items.slice(1),
+			modify.items.map((i, n) => (n ? i : { ...i, item })),
+			modify.items.map((i, n) => (n ? i : { ...i, quantity: 2 })),
+		]) {
+			expect(await act({ ...modify, items })).toMatchObject({
+				status: "blocked",
+			});
+		}
+		modify.items[3]!.design = "Long";
+		expect(await act(modify)).toMatchObject({ version: 4 });
+		const sleeve = await reopen();
+		expect(sleeve.items.slice(0, 3)).toEqual(four.items.slice(0, 3));
+		expect(sleeve.items[3]!.design).toBe("Long");
+		modify.items[2]!.delivery = "2027-01-08";
+		expect(await act({ ...modify, command: uuid(), version: 4 })).toMatchObject(
+			{ version: 5 },
+		);
+		const delayed = await reopen();
+		expect(delayed.items.filter((_, n) => n !== 2)).toEqual(
+			sleeve.items.filter((_, n) => n !== 2),
+		);
+		expect(delayed.items[2]!.delivery).toBe("2027-01-08");
+		expect(
+			await act({ ...list, term: "pant", filter: "On hold" }),
+		).toMatchObject({ rows: [{ id: familyId, items: [{}, {}, {}, {}] }] });
+		expect(await act({ ...list, term: "pant", wearer })).toMatchObject({
+			rows: [
+				{
+					id: familyId,
+					items: [
+						{ position: 2, job: "Kurti" },
+						{ position: 3, job: "Straight pant" },
+					],
+				},
+			],
+		});
+		expect(await act({ ...list, term: "pant", wearer: contact })).toMatchObject(
+			{ rows: [] },
+		);
+		for (const [assignment, constraint] of [
+			["quantity=0", "item_count"],
+			["quantity=2", "item_count"],
+			["set_no=-1", "item_count"],
+			["delivery=null", "order_integrity"],
+			["trial='2027-02-01'", "order_integrity"],
+			["wearer=null", "order_integrity"],
+			["job=''", "order_integrity"],
+			["set_no=null", "order_integrity"],
+		]) {
+			await expect(
+				run(pool, a, true, ({ tx, workspace }) =>
+					tx.query(
+						`update order_item set ${assignment} where workspace=$1 and order_id=$2 and position=2`,
+						[workspace, familyId],
+					),
+				),
+			).rejects.toMatchObject({ code: "23514", constraint });
+		}
+		expect(await act(split)).toEqual(results[0]);
 		const stopped = { ...draft, command: uuid() };
 		await act({ op: "check", abandon: true, command: stopped.command });
 		expect(await act(stopped)).toMatchObject({ status: "abandoned" });
@@ -839,7 +1034,13 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 			}),
 		);
 		expect(
-			await act({ ...book, id: null, version: 0, command: uuid() }),
+			await act({
+				...book,
+				items: [{ ...details, item: null }],
+				id: null,
+				version: 0,
+				command: uuid(),
+			}),
 		).toMatchObject({ status: "blocked" });
 		expect(await act(open)).toMatchObject({ order: { archived: true } });
 		for (const table of ["work_order", "order_item", "item_event"])

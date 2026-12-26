@@ -1,11 +1,11 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type BrowserContext } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import sharp from "sharp";
 const click = (page: Page, name: string) =>
 	page.getByRole("button", { name, exact: true }).click();
 const link = (page: Page, name: string) =>
 	page.getByRole("link", { name, exact: true }).click();
-async function family(page: Page) {
+async function studio(page: Page) {
 	await page.goto("/sign-up");
 	await page.getByLabel("Email").fill(crypto.randomUUID() + "@example.test");
 	await page.getByLabel("Password").fill(crypto.randomUUID());
@@ -15,10 +15,19 @@ async function family(page: Page) {
 	await click(page, "Continue");
 	await page.getByRole("radio", { name: /Inches/ }).click();
 	await click(page, "Open dashboard");
+	await expect(
+		page.getByRole("link", { name: "Clients", exact: true }),
+	).toBeVisible();
+}
+async function family(page: Page) {
+	await studio(page);
+	await addFamily(page, "555 4321");
+}
+async function addFamily(page: Page, phone: string) {
 	await link(page, "Clients");
 	await click(page, "New client");
 	await page.getByLabel("Name (required)").fill("Meena");
-	await page.getByLabel("Phone (required)").fill("555 4321");
+	await page.getByLabel("Phone (required)").fill(phone);
 	await click(page, "Save contact");
 	await click(page, "Add wearer");
 	await page.getByLabel("Name (required)").fill("Priya");
@@ -467,6 +476,11 @@ test("B09: search, return to result, review a saved draft and retain its propose
 		"true",
 	);
 	await row.click();
+	await expect(page.getByRole("button", { name: "Edit draft" })).toBeVisible();
+	await page.goBack();
+	await expect(row).toBeFocused();
+	await expect(search).toHaveValue("43 21");
+	await row.click();
 	await click(page, "Review booking");
 	await expect(
 		page.getByRole("heading", { level: 1, name: "Review booking" }),
@@ -753,4 +767,672 @@ test("B14: invalid proposed dates and an archived assignment are recoverable on 
 	await expect
 		.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
 		.toBe(390);
+});
+
+function pieceButton(page: Page, number: number) {
+	return page
+		.getByRole("list", { name: "Order items" })
+		.getByRole("button")
+		.nth(number - 1);
+}
+// Exercise multiple families in one synthetic studio. Each test gets its own
+// browser context and contact. Keep the session only in this worker's memory.
+test.describe("Family orders", () => {
+	let session: Awaited<ReturnType<BrowserContext["cookies"]>>;
+	let counter = 0;
+	test.beforeAll(async ({ browser, baseURL }) => {
+		const setup = await browser.newPage({ baseURL: baseURL! });
+		try {
+			await studio(setup);
+			session = await setup.context().cookies();
+		} finally {
+			await setup.close();
+		}
+	});
+	test.beforeEach(async ({ page }) => {
+		await page.context().addCookies(session);
+		await page.goto("/dashboard");
+		await addFamily(page, "555 43" + String(++counter).padStart(2, "0"));
+	});
+	test("F02, F04–06: one festival order, separate promises, photos and histories", async ({
+		page,
+		context,
+	}) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+
+		await click(page, "Meena");
+		await link(page, "New order");
+		await dates(page, "Saree blouse");
+		await optional(page);
+		await page.getByLabel("Design", { exact: true }).fill("Short sleeves");
+		await page.getByLabel("Private notes").fill("Only for the first blouse");
+		await click(page, "Copy item");
+		await expect(page.getByLabel("Wearer", { exact: true })).toBeFocused();
+		await expect(page.getByLabel("Design", { exact: true })).toHaveValue(
+			"Short sleeves",
+		);
+		await expect(page.getByLabel("Private notes")).toHaveValue("");
+		await click(page, "Add item");
+		await page
+			.getByLabel("Wearer", { exact: true })
+			.selectOption({ label: "Priya" });
+		await dates(page, "Kurti");
+		await click(page, "Group into a set");
+		await page.getByLabel("Garment set").selectOption({ label: "Start Set 1" });
+		await click(page, "Add item");
+		await page.getByLabel("Garment or service").selectOption("Straight pant");
+		await page.getByLabel("Garment set").selectOption({ label: "Set 1" });
+		await click(page, "All items (4)");
+		await pieceButton(page, 1).click();
+		await click(page, "Review booking");
+		await page.getByRole("link", { name: /Item 4 .*Delivery date/ }).click();
+		await expect(page.getByLabel("Delivery date")).toBeFocused();
+		await page.getByLabel("Delivery date").fill("2027-01-04");
+		await page.getByLabel("Trial date").fill("2027-01-02");
+		await layout(page);
+		await click(page, "Save draft");
+		await expect(
+			page.getByRole("button", { name: "Edit draft" }),
+		).toBeVisible();
+		await expect(
+			page.getByRole("heading", { name: "4 pieces", exact: true }),
+		).toBeVisible();
+		await page.reload();
+		await click(page, "Review booking");
+		await expect(page.locator(".job-review")).toHaveCount(4);
+		await expect(page.locator(".job-review").last()).toContainText(
+			"Straight pant for Priya",
+		);
+		await layout(page);
+		await page.route("**/_serverFn/**", async (r) => {
+			if (r.request().postData()?.includes("Only for the first blouse")) {
+				await r.fetch();
+				await r.abort();
+			} else await r.continue();
+		});
+		await click(page, "Book order");
+		await click(page, "Check and retry");
+		await page.unroute("**/_serverFn/**");
+		await expect(page.getByText("Promised delivery")).toBeVisible();
+		await click(page, "Add photo");
+		await page.getByRole("checkbox").click();
+		await page.locator("input[type=file]").setInputFiles({
+			name: "synthetic.png",
+			mimeType: "image/png",
+			buffer: await sharp({
+				create: { width: 10, height: 10, channels: 3, background: "navy" },
+			})
+				.png()
+				.toBuffer(),
+		});
+		await click(page, "Save photo");
+		const img = page.getByAltText("Private reference for Meena");
+		await page.locator(".client-photos").scrollIntoViewIfNeeded();
+		await expect(img).toBeVisible();
+		await pieceButton(page, 2).focus();
+		await page.keyboard.press("Enter");
+		await expect(img).toHaveCount(0);
+		await expect(page.getByText("Only for the first blouse")).toHaveCount(0);
+		await click(page, "Edit details");
+		await page.getByLabel("Design", { exact: true }).fill("Elbow sleeves");
+		await click(page, "Save changes");
+		await expect(
+			page.getByText("Elbow sleeves", { exact: true }),
+		).toBeVisible();
+		const other = await context.newPage();
+		await other.goto(page.url());
+		await click(other, "Edit details");
+		await other.getByLabel("Design", { exact: true }).fill("My local change");
+		await pieceButton(page, 4).click();
+		await click(page, "Edit details");
+		await page.getByLabel("Delivery date").fill("2027-01-08");
+		await click(page, "Save changes");
+		await expect(
+			page.getByRole("definition").filter({ hasText: "8 Jan 2027" }),
+		).toBeVisible();
+		await click(other, "Save changes");
+		await expect(other.getByText(/Changed elsewhere. Compare/)).toBeVisible();
+		await expect(other.getByLabel("Design", { exact: true })).toHaveValue(
+			"My local change",
+		);
+		await click(other, "Confirm new changes");
+		await expect(
+			other.getByText("My local change", { exact: true }),
+		).toBeVisible();
+		await pieceButton(other, 4).click();
+		await expect(
+			other.getByRole("definition").filter({ hasText: "8 Jan 2027" }),
+		).toBeVisible();
+		await other.close();
+		await expect(pieceButton(page, 1)).toContainText("My local change");
+		await click(page, "Put on hold");
+		await page.getByLabel("Reason for hold").fill("Lining due");
+		await click(page, "Confirm hold");
+		await expect(
+			page.getByRole("heading", { name: "4 pieces · 1 on hold" }),
+		).toBeVisible();
+		await layout(page);
+		await page.reload();
+		await expect(
+			page.getByText("My local change", { exact: true }),
+		).toBeVisible();
+		await page.locator(".client-photos").scrollIntoViewIfNeeded();
+		await expect(img).toBeVisible();
+		await expect(page.getByText("Details updated")).toHaveCount(1);
+		await pieceButton(page, 2).click();
+		await expect(
+			page.getByText("Elbow sleeves", { exact: true }),
+		).toBeVisible();
+		await pieceButton(page, 3).click();
+		await expect(
+			page.getByRole("definition").filter({ hasText: "3 Jan 2027" }),
+		).toBeVisible();
+		await expect(page.getByText("Details updated")).toHaveCount(0);
+		await link(page, "Wearer profile");
+		const ledger = page.locator(".order-ledger");
+		await expect(ledger).toContainText("3. Kurti");
+		await expect(ledger).toContainText("4. Straight pant");
+		await expect(ledger).toContainText("Item 4 · Straight pant");
+		await expect(ledger).not.toContainText("blouse");
+		await click(page, "Meena");
+		await expect(ledger).toContainText("blouse");
+		await expect(ledger).not.toContainText("Straight pant");
+		await link(page, "Orders");
+		await click(page, "On hold");
+		await page.getByLabel("Search orders by name, phone or work").fill("pant");
+		await expect(ledger.locator("li")).toHaveCount(1);
+		await expect(ledger).toContainText("4 pieces");
+		await layout(page);
+		await ledger.getByRole("link").click();
+		await page.setViewportSize({ width: 320, height: 720 });
+		await page.addStyleTag({ content: "html{font-size:200%}" });
+		await expect(pieceButton(page, 4)).toContainText("On hold");
+		await expect
+			.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+			.toBe(320);
+		await pieceButton(page, 4).click();
+		await click(page, "Resume work");
+		await expect(page.getByText("Resumed")).toBeVisible();
+		await expect(
+			page.getByRole("definition").filter({ hasText: "8 Jan 2027" }),
+		).toBeVisible();
+	});
+	test("F03: a saved quantity splits without adding work and accepts an independent service", async ({
+		page,
+	}) => {
+		await link(page, "New order");
+		await dates(page, "Saree blouse");
+		await page.getByLabel("Quantity", { exact: true }).fill("1.5");
+		await click(page, "Save draft");
+		await expect(page.locator("[data-slot=alert]")).toContainText(
+			"positive whole",
+		);
+		await page.getByLabel("Quantity", { exact: true }).fill("2");
+		await click(page, "Save draft");
+		await click(page, "Split off one");
+		await expect(
+			page.getByText("1 remaining + 1 separate = 2 total"),
+		).toBeVisible();
+		await click(page, "Confirm split");
+		await expect(pieceButton(page, 2)).toContainText("Saree blouse");
+		await page.reload();
+		await expect(page.getByRole("heading", { name: "2 pieces" })).toBeVisible();
+		await click(page, "Review booking");
+		await click(page, "Book order");
+		await click(page, "Add item");
+		await dates(page, "Dupatta finishing");
+		await click(page, "Review additions");
+		await click(page, "Confirm additions");
+		await pieceButton(page, 3).click();
+		await expect(page.getByText("Added after booking")).toBeVisible();
+		await expect(page.getByRole("heading", { name: "3 pieces" })).toBeVisible();
+	});
+
+	test("F09: five identical blouses, cancel then split and change one sleeve", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+
+		await link(page, "New order");
+		await dates(page, "Saree blouse");
+		const quantity = page.getByLabel("Quantity", { exact: true });
+		await expect(quantity).toHaveValue("1");
+		await expect(page.getByLabel("Garment set")).toHaveCount(0);
+		for (let i = 0; i < 4; i++) await click(page, "Increase quantity");
+		await expect(quantity).toHaveValue("5");
+		await optional(page);
+		await page.getByLabel("Design", { exact: true }).fill("Short sleeves");
+		await click(page, "Review booking");
+		await expect(page.getByText(/5 identical pieces/)).toBeVisible();
+		await click(page, "Book order");
+		await click(page, "Split off one");
+		await expect(
+			page.getByRole("button", { name: "Cancel", exact: true }),
+		).toBeFocused();
+		await page.keyboard.press("Escape");
+		await expect(
+			page.getByRole("button", { name: "Split off one" }),
+		).toBeFocused();
+		await click(page, "Split off one");
+		await expect(
+			page.getByText("4 remaining + 1 separate = 5 total"),
+		).toBeVisible();
+		await click(page, "Confirm split");
+		await expect(pieceButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+		await expect(pieceButton(page, 1)).toContainText("× 4");
+		await click(page, "Edit details");
+		await page.getByLabel("Design", { exact: true }).fill("Puffed sleeves");
+		await click(page, "Save changes");
+		await expect(pieceButton(page, 2)).toContainText("Puffed sleeves");
+		await page.reload();
+		await expect(pieceButton(page, 1)).toContainText("Short sleeves");
+		await expect(pieceButton(page, 2)).toContainText("Puffed sleeves");
+		await expect(
+			page.getByRole("heading", { name: "5 pieces", exact: true }),
+		).toBeVisible();
+		await pieceButton(page, 2).click();
+		await click(page, "Copy item");
+		await expect(page.getByLabel("Design", { exact: true })).toHaveValue(
+			"Puffed sleeves",
+		);
+		await expect(page.getByLabel("Quantity", { exact: true })).toHaveValue("1");
+		await click(page, "Review additions");
+		await expect(
+			page.getByRole("heading", { name: "6 pieces", exact: true }),
+		).toBeVisible();
+		page.once("dialog", (d) => d.accept());
+		await click(page, "Back to edit");
+		await click(page, "Back to order");
+		await expect(
+			page.getByRole("button", { name: "Copy item", exact: true }),
+		).toBeFocused();
+		await expect(
+			page.getByRole("heading", { name: "5 pieces", exact: true }),
+		).toBeVisible();
+	});
+
+	test("F11: reconcile interrupted additions, copies and splits on the intended garment", async ({
+		page,
+	}) => {
+		const writes = "**/_serverFn/**";
+		async function interrupt(token: string, commit: boolean) {
+			let intercepted = false;
+			await page.route(writes, async (route) => {
+				if (!intercepted && route.request().postData()?.includes(token)) {
+					intercepted = true;
+					if (commit) await route.fetch();
+					await route.abort();
+				} else await route.continue();
+			});
+		}
+		async function reconcile(reload: boolean) {
+			await expect(page.getByText(/Save not confirmed/)).toBeVisible();
+			await page.unroute(writes);
+			if (reload) await page.reload();
+			await click(page, reload ? "Check previous save" : "Check and retry");
+			await expect(page.getByText(/Save confirmed/)).toBeVisible();
+		}
+		await link(page, "New order");
+		await dates(page, "Kurti");
+		await click(page, "Review booking");
+		await click(page, "Book order");
+		await click(page, "Add item");
+		await dates(page, "Saree blouse");
+		await click(page, "Increase quantity");
+		await optional(page);
+		await page.getByLabel("Design", { exact: true }).fill("First sleeves");
+		await click(page, "Review additions");
+		await interrupt("First sleeves", false);
+		await click(page, "Confirm additions");
+		await reconcile(false);
+		await expect(pieceButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+		await expect(pieceButton(page, 2)).toContainText("× 2");
+		await click(page, "Copy item");
+		await page.getByLabel("Design", { exact: true }).fill("Copy sleeves");
+		await click(page, "Review additions");
+		await interrupt("Copy sleeves", true);
+		await click(page, "Confirm additions");
+		await reconcile(true);
+		await expect(pieceButton(page, 3)).toHaveAttribute("aria-pressed", "true");
+		await expect(pieceButton(page, 3)).toContainText("Copy sleeves");
+		await pieceButton(page, 2).click();
+		await click(page, "Split off one");
+		await interrupt("split", true);
+		await click(page, "Confirm split");
+		await reconcile(true);
+		await expect(pieceButton(page, 4)).toHaveAttribute("aria-pressed", "true");
+		await expect(pieceButton(page, 4)).toContainText("First sleeves");
+		await expect(
+			page.getByRole("heading", { name: "4 pieces", exact: true }),
+		).toBeVisible();
+		await expect(
+			page.getByRole("list", { name: "Order items" }).getByRole("button"),
+		).toHaveCount(4);
+		await expect(page.getByText("Quantity split · Quantity 1")).toHaveCount(1);
+		await expect(
+			page.getByRole("button", { name: "Split off one" }),
+		).toHaveCount(0);
+	});
+	test("F12: complete a partial set across a draft reload, keeping other validation errors", async ({
+		page,
+	}) => {
+		await link(page, "New order");
+		await dates(page, "Kurti");
+		await click(page, "Group into a set");
+		await page.getByLabel("Garment set").selectOption("1");
+		await click(page, "Add item");
+		await page.getByLabel("Garment or service").selectOption("Saree blouse");
+		await click(page, "Save draft");
+		await expect(
+			page.getByRole("button", { name: "Edit draft" }),
+		).toBeVisible();
+		await page.reload();
+		await expect(
+			page.getByRole("button", { name: "Review booking" }),
+		).toHaveCount(0);
+		await click(page, "Edit draft");
+		await click(page, "Review booking");
+		const setError = page.getByRole("link", { name: /Item 1 .*Set/ });
+		const dateError = page.getByRole("link", {
+			name: /Item 2 .*Delivery date/,
+		});
+		await setError.click();
+		await expect(page.getByLabel("Garment set")).toBeFocused();
+		await click(page, "Add to Set 1");
+		await expect(setError).toHaveCount(0);
+		await expect(dateError).toBeVisible();
+		await page.getByLabel("Garment or service").selectOption("Straight pant");
+		await page.getByLabel("Delivery date").fill("2027-01-09");
+		await dateError.click();
+		await expect(page.getByLabel("Delivery date")).toBeFocused();
+		await page.getByLabel("Delivery date").fill("2027-01-05");
+		await click(page, "Review booking");
+		await expect(page.locator("[data-piece]")).toHaveText([
+			/Kurti/,
+			/Straight pant/,
+			/Saree blouse/,
+		]);
+		await click(page, "Book order");
+		await page.locator('[data-piece="2"]').click();
+		await click(page, "Put on hold");
+		await page.getByLabel("Reason for hold").fill("Wait for trim");
+		await click(page, "Confirm hold");
+		await expect(page.locator('[data-piece="2"]')).toContainText("On hold");
+		await page.locator('[data-piece="0"]').click();
+		await click(page, "Edit details");
+		await page.getByLabel("Delivery date").fill("2027-01-08");
+		await click(page, "Save changes");
+		await expect(page.locator('[data-piece="0"]')).toContainText("8 Jan 2027");
+		await page.reload();
+		await expect(page.locator('[data-piece="2"]')).toContainText("9 Jan 2027");
+		await expect(page.locator('[data-piece="2"]')).toContainText("On hold");
+		await expect(page.locator('[data-piece="1"]')).toContainText("5 Jan 2027");
+	});
+	test("F13: compare a local custom work name with a concurrent garment change", async ({
+		page,
+		context,
+	}) => {
+		await link(page, "New order");
+		await dates(page, "Other garment");
+		await page.getByLabel("Name of work").fill("Skirt");
+		await click(page, "Add item");
+		await dates(page, "Straight pant");
+		await click(page, "Review booking");
+		await click(page, "Book order");
+		await expect(pieceButton(page, 1)).toContainText("Skirt");
+		const other = await context.newPage();
+		await other.goto(page.url());
+		await click(other, "Edit details");
+		await other.getByLabel("Name of work").fill("Pleated skirt");
+		await click(page, "Edit details");
+		await page.getByLabel("Garment or service").selectOption("Kurti");
+		await click(page, "Save changes");
+		await expect(pieceButton(page, 1)).toContainText("Kurti");
+		await click(other, "Save changes");
+		await expect(other.getByText(/Changed elsewhere. Compare/)).toBeVisible();
+		await expect(other.locator(".job-compare")).toContainText("Kurti");
+		await expect(other.getByLabel("Name of work")).toHaveValue("Pleated skirt");
+		await expect(other.getByLabel("Garment or service")).toHaveValue(
+			"Other garment",
+		);
+		await click(other, "Confirm new changes");
+		await expect(pieceButton(other, 1)).toContainText("Pleated skirt");
+		await expect(pieceButton(other, 2)).toContainText("Straight pant");
+	});
+
+	test("F14: reject invalid counts and a different family's wearer, then reassign only the eligible piece", async ({
+		page,
+	}) => {
+		const outsider = new URL(page.url()).searchParams.get("wearer");
+		expect(outsider).toBeTruthy();
+		await addFamily(page, "555 7014");
+		await link(page, "New order");
+		await dates(page, "Kurti");
+		await click(page, "Add item");
+		await dates(page, "Straight pant");
+		const quantity = page.getByLabel("Quantity", { exact: true });
+		for (const invalid of ["0", "-1", "1.2", "2147483648"]) {
+			await quantity.fill(invalid);
+			await click(page, "Review booking");
+			await expect(
+				page.getByRole("link", { name: /Item 2 .*positive whole/ }),
+			).toBeVisible();
+		}
+		await quantity.fill("1");
+		const wearer = page.getByLabel("Wearer", { exact: true });
+		const linked = await wearer.inputValue();
+		expect(linked).not.toBe(outsider);
+		await click(page, "Review booking");
+		// Leave the contact and first item valid and substitute just one wearer.
+		const writes = "**/_serverFn/**";
+		await page.route(writes, async (route) => {
+			const body = route.request().postData() ?? "";
+			const at = body.lastIndexOf(linked);
+			if (at > body.indexOf(linked))
+				return route.continue({
+					postData:
+						body.slice(0, at) + outsider + body.slice(at + linked.length),
+				});
+			return route.continue();
+		});
+		await click(page, "Book order");
+		await expect(page.getByText(/Action unavailable/)).toBeVisible();
+		await page.unroute(writes);
+		await click(page, "Book order");
+		await expect(pieceButton(page, 1)).toContainText("Priya");
+		await pieceButton(page, 2).click();
+		await click(page, "Add photo");
+		await page.getByRole("checkbox").click();
+		await page.locator("input[type=file]").setInputFiles({
+			name: "synthetic.png",
+			mimeType: "image/png",
+			buffer: await sharp({
+				create: { width: 12, height: 12, channels: 3, background: "navy" },
+			})
+				.png()
+				.toBuffer(),
+		});
+		await click(page, "Save photo");
+		await page.locator(".client-photos").scrollIntoViewIfNeeded();
+		await expect(
+			page.getByAltText("Private reference for Priya"),
+		).toBeVisible();
+		await click(page, "Edit details");
+		await wearer.selectOption({ label: "Meena (contact)" });
+		await expect(page.getByText(/Reference photos stay/)).toBeVisible();
+		await click(page, "Save changes");
+		await expect(pieceButton(page, 2)).toContainText("Meena");
+		await page.reload();
+		for (const n of [1, 2]) {
+			await pieceButton(page, n).click();
+			await expect(
+				page.getByText("No reference photos for this job."),
+			).toBeVisible();
+			await expect(page.locator(".client-photos img")).toHaveCount(0);
+		}
+		await expect(pieceButton(page, 1)).toContainText("Priya");
+		await expect(pieceButton(page, 2)).toContainText("Meena");
+	});
+
+	test("F15: readable ledger and correct held item from wearer history", async ({
+		page,
+	}) => {
+		const name = "Priya".repeat(18);
+		await click(page, "Edit wearer");
+		await page.getByLabel("Name (required)").fill(name);
+		await click(page, "Save wearer");
+		await link(page, "New order");
+		await dates(page, "Kurti");
+		await click(page, "Add item");
+		await dates(page, "Straight pant");
+		await click(page, "Add item");
+		await page
+			.getByLabel("Wearer", { exact: true })
+			.selectOption({ label: "Meena (contact)" });
+		await dates(page, "Saree blouse");
+		await click(page, "Review booking");
+		await click(page, "Book order");
+		await expect(page.locator(".family-heading")).toContainText("Booked");
+		await pieceButton(page, 2).press("Enter");
+		await expect(pieceButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+		await click(page, "Put on hold");
+		await page.getByLabel("Reason for hold").fill("Awaiting a sample");
+		await click(page, "Confirm hold");
+		await expect(pieceButton(page, 2)).toContainText("On hold");
+		await link(page, "Wearer profile");
+		const result = page.locator(".order-ledger a:visible");
+		await expect(result).toContainText("Item 2 · Straight pant");
+		await result.press("Enter");
+		await expect(pieceButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+		await click(page, "Resume work");
+		await expect(pieceButton(page, 2)).not.toContainText("On hold");
+		await expect(pieceButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+		await pieceButton(page, 3).press("Enter");
+		await link(page, "Wearer profile");
+		await expect(result).toContainText("Item 3 · Saree blouse");
+		await expect(result).not.toContainText("Straight pant");
+		await link(page, "Orders");
+		await page.getByLabel("Search orders by name, phone or work").fill(name);
+		await expect(result).toHaveCount(1);
+		for (const width of [390, 768, 1440]) {
+			await page.setViewportSize({ width, height: 844 });
+			await expect
+				.poll(() =>
+					result.locator(".job-person strong").evaluate((el) => el.clientWidth),
+				)
+				.toBeGreaterThan(100);
+		}
+	});
+
+	test("F10: three-piece set, ten items, change one from review then find the last by name", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await link(page, "New order");
+		await dates(page, "Kurti");
+		await click(page, "Group into a set");
+		await page.getByLabel("Garment set").selectOption("1");
+		for (const work of ["Straight pant", "Dupatta"]) {
+			await click(page, "Add to Set 1");
+			await page.getByLabel("Garment or service").selectOption(work);
+			await click(page, "Use 3 Jan 2027 for this item");
+		}
+		const works = [
+			"Churidar",
+			"Saree fall",
+			"Alteration",
+			"Saree blouse",
+			"Kameez",
+			"Salwar",
+			"Other service",
+		];
+		for (const [n, work] of works.entries()) {
+			await click(page, "Add item");
+			if (n === 0)
+				await page
+					.getByLabel("Wearer", { exact: true })
+					.selectOption({ label: "Meena (contact)" });
+			await page.getByLabel("Garment or service").selectOption(work);
+			if (work === "Other service")
+				await page.getByLabel("Name of work").fill("Hand embroidery");
+			await page
+				.getByLabel("Delivery date")
+				.fill("2027-01-" + String(n + 4).padStart(2, "0"));
+		}
+		await expect(page.locator(".edit-identity")).toContainText("Item 10");
+		await expect(page.getByRole("list", { name: "Order items" })).toHaveCount(
+			0,
+		);
+		await click(page, "All items (10)");
+		await expect(page.locator(".set-label")).toContainText("Set 1 · 3 pieces");
+		await pieceButton(page, 2).focus();
+		await page.keyboard.press("Escape");
+		await expect(
+			page.getByRole("button", { name: "All items (10)" }),
+		).toBeFocused();
+		await click(page, "Review booking");
+		await expect(page.locator(".job-review")).toHaveCount(10);
+		await layout(page);
+		await pieceButton(page, 2).press("Enter");
+		await expect(page.getByLabel("Wearer", { exact: true })).toHaveValue(/.+/);
+		await expect(page.locator(".edit-identity")).toContainText(
+			"Item 2 · Straight pant",
+		);
+		await page.getByLabel("Delivery date").fill("2027-01-12");
+		await page.getByLabel("Trial date").fill("2027-01-08");
+		await click(page, "Review booking");
+		await expect(pieceButton(page, 2)).toContainText("Trial · 8 Jan 2027");
+		await expect(pieceButton(page, 3)).toContainText("3 Jan 2027");
+		await click(page, "Book order");
+		await expect(page.locator(".family-heading")).toContainText("Booked");
+		await page.reload();
+		await expect(pieceButton(page, 10)).toContainText("10 Jan 2027");
+		await expect(pieceButton(page, 2)).toContainText("12 Jan 2027");
+		await layout(page);
+		await page.setViewportSize({ width: 390, height: 844 });
+		await pieceButton(page, 10).press("Enter");
+		await expect(page.locator(".job-identity h2")).toBeFocused();
+		await expect(
+			page.getByRole("button", { name: "Edit details" }),
+		).toBeInViewport();
+		await click(page, "Back to items");
+		await expect(pieceButton(page, 10)).toBeFocused();
+		await click(page, "Orders");
+		await page
+			.getByLabel("Search orders by name, phone or work")
+			.fill("embroidery");
+		const result = page.locator(".order-ledger a");
+		await expect(result).toContainText("10. Hand embroidery");
+		await expect(result).toContainText("10 Jan 2027");
+		await expect(result).not.toContainText("3 Jan 2027");
+		await result.press("Enter");
+		await expect(pieceButton(page, 10)).toHaveAttribute("aria-pressed", "true");
+		await page.setViewportSize({ width: 320, height: 740 });
+		await page.addStyleTag({ content: "html{font-size:200%}" });
+		await page.emulateMedia({
+			reducedMotion: "reduce",
+			forcedColors: "active",
+		});
+		const fits = async () =>
+			expect
+				.poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+				.toBe(320);
+		await fits();
+		await pieceButton(page, 10).click();
+		await click(page, "Edit details");
+		await page.getByLabel("Name of work").fill("Embroidery".repeat(10));
+		await click(page, "All items (10)");
+		await fits();
+		await expect(page.locator(".pieces button").first()).toHaveCSS(
+			"transition-property",
+			"none",
+		);
+		await expect(
+			page
+				.locator(".pieces button")
+				.evaluateAll((rows) =>
+					rows.every((row) => row.clientHeight >= 48 && row.clientWidth >= 48),
+				),
+		).resolves.toBe(true);
+	});
 });

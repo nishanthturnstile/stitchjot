@@ -74,3 +74,26 @@ export function useKeyboardClearance() {
 		};
 	}, []);
 }
+
+// Back/Forward can remount a list before the session check reveals it.
+// Consume the return target only once the browser can actually focus it.
+export function afterWorkspaceVisible(restore: () => void) {
+	const layout = document.querySelector(".studio-layout");
+	let observer: MutationObserver | undefined;
+	let frame = requestAnimationFrame(ready);
+	function ready() {
+		if (!layout?.hasAttribute("hidden")) {
+			restore();
+			return;
+		}
+		observer = new MutationObserver(() => {
+			observer?.disconnect();
+			frame = requestAnimationFrame(ready);
+		});
+		observer.observe(layout, { attributes: true, attributeFilter: ["hidden"] });
+	}
+	return () => {
+		observer?.disconnect();
+		cancelAnimationFrame(frame);
+	};
+}

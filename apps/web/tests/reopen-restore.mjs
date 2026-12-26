@@ -65,6 +65,9 @@ try {
 		}
 		await page.getByRole("link", { name: /Churidar for Priya/ }).click();
 		await expect(img).toHaveCount(1);
+		await expect(
+			page.getByText("Placed on hold: Waiting for cloth"),
+		).toBeVisible();
 		await page.getByRole("link", { name: "Wearer profile" }).click();
 		await button("Clients");
 		await page
@@ -75,6 +78,22 @@ try {
 			page.getByRole("heading", { name: "For Meena" }),
 		).toBeVisible();
 		await expect(page.locator(".client-photos img")).toHaveCount(0);
+		const familyOrder = page.getByRole("link", { name: /Saree blouse × 2/ });
+		await expect(familyOrder).not.toContainText("Kurti");
+		await familyOrder.click();
+		await expect(page.getByRole("heading", { name: /4 pieces/ })).toBeVisible();
+		await page.getByRole("button", { name: /Straight pant.*Set 1/ }).click();
+		await expect(
+			page.getByText("Placed on hold: Waiting for lining"),
+		).toBeVisible();
+		await expect(page.locator(".client-photos img")).toHaveCount(0);
+		await button("Orders");
+		await button("Drafts");
+		await page.getByRole("link", { name: /Open draft/ }).click();
+		await expect(page.getByText("Unassigned draft")).toBeVisible();
+		await expect(
+			page.getByRole("button", { name: "Edit draft" }),
+		).toBeVisible();
 		console.log(
 			"Restored app: old cookie and password denied, owner recovered, private photo belongs only to Priya",
 		);

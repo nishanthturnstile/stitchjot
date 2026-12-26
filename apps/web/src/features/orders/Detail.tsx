@@ -1,13 +1,19 @@
+import { useState, useRef } from "react";
+import { Notes, hasNotes } from "./Notes";
+import { Pieces } from "./Pieces";
 import { Link } from "@tanstack/react-router";
 import {
 	CalendarDays,
 	Camera,
 	History,
-	LockKeyhole,
+	Plus,
+	Copy,
 	Pause,
 	Pencil,
 	Play,
 	Scissors,
+	List,
+	Split,
 	TriangleAlert,
 } from "lucide-react";
 import { Button, buttonVariants } from "@/ui/button";
@@ -17,31 +23,27 @@ import { Status } from "./find/OrderList";
 import {
 	bookingDateErrors,
 	change,
-	details,
+	editable,
+	caption,
+	type Job,
+	jobFor,
 	formatDay,
-	labels,
 	missing,
 	title,
 	type Details,
 	type Order,
 } from "./model";
 const actions = {
+	split: "Quantity split",
+	add: "Added after booking",
 	draft: "Draft saved",
 	book: "Order booked",
 	update: "Details updated",
 	hold: "Placed on hold",
 	resume: "Resumed",
 };
-const fields = [
-	"occasion",
-	"design",
-	"fit",
-	"cloth",
-	"instructions",
-	"notes",
-] as const;
-
 export function Summary({
+	compact = false,
 	data,
 	name,
 	family,
@@ -49,29 +51,39 @@ export function Summary({
 	mode,
 	order,
 }: {
+	compact?: boolean;
 	data: Details;
 	name: string;
 	family: string;
 	phone: string;
 	mode: "detail" | "review" | "compare";
-	order?: Order;
+	order?: Job;
 }) {
-	const Heading = mode === "detail" ? "h1" : "h2";
+	const Heading = mode === "detail" && !compact ? "h1" : "h2";
 	const pending = missing(data);
 	const preview = mode === "review";
 	const dates = order && !order.booked ? bookingDateErrors(data) : undefined;
 	return (
 		<div className="job-summary">
 			<div className="job-identity">
-				{name && <Monogram name={name} />}
+				{!compact && name && <Monogram name={name} />}
 				<div>
 					<Heading tabIndex={-1}>
-						{title(data)}
+						{compact && order && "Item " + order.position + " · "}
+						{order && !compact ? caption(order) : title(data)}
 						{name && " for " + name}
 					</Heading>
-					<p className="client-hint">
-						{family ? "Contact: " + family + " · " + phone : "No contact yet"}
-					</p>
+					{compact && order ? (
+						<p className="client-hint">
+							Contact · {family || "Not chosen"}
+							{order.quantity > 1 && " · Quantity " + order.quantity}
+							{order.setNo && " · Set " + order.setNo}
+						</p>
+					) : (
+						<p className="client-hint">
+							{family ? "Contact: " + family + " · " + phone : "No contact yet"}
+						</p>
+					)}
 				</div>
 				{order && <Status row={order} />}
 			</div>
@@ -120,13 +132,13 @@ export function Summary({
 					</span>
 				</p>
 			)}
-			{preview && (
+			{preview && !compact && (
 				<p className="client-hint">
 					Book only if you’ve agreed on this delivery date.
 					{pending.length ? " Measurements can come later." : ""}
 				</p>
 			)}
-			{order && !order.booked && (
+			{order && !order.booked && !compact && (
 				<p className="client-hint">
 					Not booked. This draft doesn’t promise a date.
 				</p>
@@ -134,36 +146,88 @@ export function Summary({
 		</div>
 	);
 }
-export function Notes({ data }: { data: Details }) {
-	if (!fields.some((k) => data[k])) return null;
+function SplitQuantity({ job, split }: { job: Job; split: () => void }) {
+	const [confirm, show] = useState(false);
+	const trigger = useRef<HTMLButtonElement>(null);
+	const cancel = useRef<HTMLButtonElement>(null);
+	const close = () => {
+		show(false);
+		requestAnimationFrame(() => trigger.current?.focus());
+	};
 	return (
-		<dl className="job-notes">
-			{fields.map(
-				(k) =>
-					data[k] && (
-						<div key={k}>
-							<dt>
-								{k === "notes" && <LockKeyhole aria-hidden />}
-								{labels[k]}
-							</dt>
-							<dd>{data[k]}</dd>
-						</div>
-					),
+		<div
+			className="split-line"
+			onKeyDown={(e) => {
+				if (confirm && e.key === "Escape") close();
+			}}
+		>
+			<strong>{job.quantity} identical pieces</strong>
+			<p>
+				{confirm
+					? "Separate one " +
+						title(job) +
+						" for " +
+						(job.name || "this wearer") +
+						"?"
+					: "Changes and holds apply to all " +
+						job.quantity +
+						". Split before individual changes or cutting."}
+			</p>
+			{confirm ? (
+				<>
+					<p className="split-math">
+						{job.quantity - 1} remaining + 1 separate = {job.quantity} total
+					</p>
+					<p>
+						Both keep the same details{job.hold ? " and hold" : ""}. Photos stay
+						with the original item.
+					</p>
+					<div className="client-actions">
+						<Button variant="outline" onClick={close} ref={cancel}>
+							Cancel
+						</Button>
+						<Button onClick={split}>Confirm split</Button>
+					</div>
+				</>
+			) : (
+				!job.archived && (
+					<Button
+						ref={trigger}
+						variant="outline"
+						onClick={() => {
+							show(true);
+							requestAnimationFrame(() => cancel.current?.focus());
+						}}
+					>
+						<Split aria-hidden data-icon="inline-start" />
+						Split off one
+					</Button>
+				)
 			)}
-		</dl>
+		</div>
 	);
 }
 export function Detail({
-	order: o,
+	order,
+	selected,
+	choose,
+	split,
 	zone,
 	begin,
 	resume,
 }: {
 	order: Order;
+	selected: number;
+	choose: (n: number) => void;
+	split: () => void;
 	zone: string;
-	begin: (action: "edit" | "review" | "hold" | "photo") => void;
+	begin: (
+		action: "edit" | "review" | "hold" | "photo",
+		addition?: "add" | "copy",
+	) => void;
 	resume: () => void;
 }) {
+	const o = jobFor(order, order.items[selected]!);
 	const ready =
 		!o.booked &&
 		!o.archived &&
@@ -172,12 +236,83 @@ export function Detail({
 			command: o.id,
 			id: o.id,
 			version: o.version,
-			details: details.strip().parse(o),
+			...editable(order),
 		}).success;
 	return (
 		<div className="client-paper job-sheet">
 			<section>
-				<Summary data={o} order={o} mode="detail" {...o} />
+				{order.items.length > 1 && (
+					<>
+						<div className="family-heading">
+							<div>
+								<h1 tabIndex={-1}>
+									{o.family ? o.family + "’s order" : "Family order"}
+								</h1>
+								<p className="client-hint">
+									{o.family ? "Contact · " + o.phone : "No contact yet"} ·
+									Booking date{" "}
+									<span className="order-day">{formatDay(o.booking)}</span>
+								</p>
+							</div>
+							<Status row={o} />
+						</div>
+						{!o.booked && (
+							<div className="client-bar">
+								<span className="client-hint">
+									{ready
+										? "Check all dates before booking."
+										: "No dates promised. Complete each item to book."}
+								</span>
+								{ready && (
+									<Button data-return="review" onClick={() => begin("review")}>
+										Review booking
+									</Button>
+								)}
+							</div>
+						)}
+						<Pieces
+							items={order.items}
+							selected={selected}
+							choose={choose}
+							booked={o.booked}
+							name={(_, n) => order.items[n]!.name}
+							hold={(n) => order.items[n]?.hold}
+						/>
+						<div className="back-items">
+							<Button
+								variant="ghost"
+								onClick={() => {
+									const row = document.querySelector<HTMLElement>(
+										'.pieces [data-piece="' + selected + '"]',
+									);
+									row?.focus({ preventScroll: true });
+									row?.scrollIntoView({ block: "center" });
+								}}
+							>
+								<List data-icon="inline-start" aria-hidden />
+								Back to items
+							</Button>
+						</div>
+					</>
+				)}
+				<Summary
+					compact={order.items.length > 1}
+					data={o}
+					order={o}
+					mode="detail"
+					{...o}
+				/>
+				{o.quantity > 1 && (
+					<SplitQuantity key={order.version} job={o} split={split} />
+				)}
+				{o.setNo &&
+					!o.booked &&
+					order.items.filter((i) => i.setNo === o.setNo).length === 1 && (
+						<p role="alert">
+							Add another piece to Set {o.setNo} or choose No set before
+							booking.
+						</p>
+					)}
 				{o.archived && (
 					<p role="alert">
 						This contact is archived. Restore the contact in Clients before
@@ -185,7 +320,7 @@ export function Detail({
 					</p>
 				)}
 				<div className="client-actions">
-					{ready && (
+					{ready && order.items.length === 1 && (
 						<Button data-return="review" onClick={() => begin("review")}>
 							Review booking
 						</Button>
@@ -197,7 +332,11 @@ export function Detail({
 						</Button>
 					)}
 					<Button
-						variant={o.hold || ready ? "outline" : "default"}
+						variant={
+							o.hold || (ready && order.items.length === 1)
+								? "outline"
+								: "default"
+						}
 						data-return="edit"
 						onClick={() => begin("edit")}
 					>
@@ -225,8 +364,28 @@ export function Detail({
 						</Link>
 					)}
 				</div>
+				{!o.archived && (
+					<div className="client-actions extend-order">
+						<Button
+							variant="ghost"
+							data-return="add"
+							onClick={() => begin("edit", "add")}
+						>
+							<Plus aria-hidden data-icon="inline-start" />
+							Add item
+						</Button>
+						<Button
+							variant="ghost"
+							data-return="copy"
+							onClick={() => begin("edit", "copy")}
+						>
+							<Copy aria-hidden data-icon="inline-start" />
+							Copy item
+						</Button>
+					</div>
+				)}
 			</section>
-			{fields.some((k) => o[k]) && (
+			{hasNotes(o) && (
 				<section>
 					<h2>
 						<Scissors aria-hidden />
@@ -240,6 +399,7 @@ export function Detail({
 					<h2>
 						<Camera aria-hidden />
 						Reference photos
+						{order.items.length > 1 ? " · Item " + (selected + 1) : ""}
 					</h2>
 					{o.wearer && !o.minor && !o.archived && (
 						<Button
@@ -268,13 +428,18 @@ export function Detail({
 			<section>
 				<h2>
 					<History aria-hidden />
-					Order history
+					{order.items.length > 1
+						? "History · Item " + (selected + 1)
+						: "Order history"}
 				</h2>
 				<ol className="order-events">
 					{o.events.map((e) => (
 						<li key={e.version}>
 							<span>
 								{actions[e.action]}
+								{e.quantity && (e.quantity > 1 || e.action === "split")
+									? " · Quantity " + e.quantity
+									: ""}
 								{e.reason && ": " + e.reason}
 							</span>
 							<time dateTime={e.at}>

@@ -10,13 +10,16 @@ try {
 	if (
 		!(
 			await client.query(
-				"select version from foundation_version where version=7",
+				"select version from foundation_version where version=8",
 			)
 		).rowCount
 	)
 		throw Error();
 	const { rows } = await client.query(
-		"select 1 from pg_roles where rolname='stitch_app' and not rolsuper and not rolbypassrls and has_table_privilege(oid,'workspace','SELECT')",
+		`select 1 from pg_roles where rolname='stitch_app' and not rolsuper and not rolbypassrls
+ and has_table_privilege(oid,'workspace','SELECT')
+ and has_column_privilege(oid,'order_item','quantity','UPDATE')
+ and has_column_privilege(oid,'order_item','set_no','UPDATE')`,
 	);
 	if (!rows.length) throw Error();
 	await client.query("select pg_advisory_unlock(3001)");

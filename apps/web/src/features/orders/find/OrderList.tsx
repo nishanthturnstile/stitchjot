@@ -22,9 +22,16 @@ import { useWorkspace } from "../../access/session/useWorkspace";
 import { Monogram } from "../../clients/Monogram";
 import { failureReference, type Person } from "../../clients/model";
 import { orderAction, orderDeadline } from "../api";
-import { filters, formatDay, missing, title, type Row } from "../model";
+import {
+	filters,
+	formatDay,
+	missing,
+	caption,
+	count,
+	type Row,
+} from "../model";
 
-export function Status({ row }: { row: Row }) {
+export function Status({ row }: { row: { booked: boolean } }) {
 	const Icon = row.booked ? CircleCheck : FilePenLine;
 	return (
 		<span className="job-status" data-booked={row.booked}>
@@ -37,7 +44,7 @@ export function LoadingOrders({ single = false }: { single?: boolean }) {
 	return (
 		<div className="job-loading" role="status">
 			<span className="sr-only">
-				{single ? "Opening order…" : "Loading orders…"}
+				{single ? "Opening items and dates…" : "Loading orders…"}
 			</span>
 			{Array.from({ length: single ? 1 : 3 }, (_, index) => (
 				<div aria-hidden key={index}>
@@ -48,19 +55,52 @@ export function LoadingOrders({ single = false }: { single?: boolean }) {
 		</div>
 	);
 }
-function Entry({ row }: { row: Row }) {
-	const absent = missing(row);
+function Entry({
+	row: order,
+	wearer,
+	term,
+	onPick,
+}: {
+	row: Row;
+	onPick: ((item?: string) => void) | undefined;
+	term: string;
+	wearer: string | undefined;
+}) {
+	const multi = order.items.length > 1;
+	const row = { ...order, ...order.items[0]! };
+	const held = order.items.filter((i) => i.hold);
+	const matches = term
+		? order.items.filter((i) =>
+				[i.job, i.custom, i.name].some((value) =>
+					value.toLowerCase().includes(term.toLowerCase()),
+				),
+			)
+		: [];
+	const target = matches[0] ?? held[0];
+	const candidates = matches.length ? matches : order.items;
+	const next = candidates
+		.filter((i) => i.delivery)
+		.sort((a, b) => a.delivery.localeCompare(b.delivery))[0];
+	const preview = matches.length
+		? matches.slice(0, 2)
+		: order.items.slice(0, 2);
+	const who = wearer ? row.name : row.family;
+	const absent = multi ? [] : missing(row);
 	return (
 		<li>
 			<Link
 				to="/orders"
-				search={{ id: row.id }}
+				search={{ id: row.id, wearer }}
 				preload={false}
 				data-order={row.id}
+				onClick={(e) => {
+					if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey)
+						onPick?.(target?.item);
+				}}
 			>
 				<span className="job-person">
-					{row.name ? (
-						<Monogram name={row.name} />
+					{(multi ? who : row.name) ? (
+						<Monogram name={multi ? who : row.name} />
 					) : (
 						<span className="client-mark">
 							<FilePenLine aria-hidden />
@@ -68,11 +108,30 @@ function Entry({ row }: { row: Row }) {
 					)}
 					<span>
 						<strong>
-							{title(row)}
-							{row.name && " for " + row.name}
+							{wearer && !multi && "Item " + row.position + " · "}
+							{multi
+								? (who ? who + " · " : "") + count(order.items) + " pieces"
+								: caption(row) + (row.name ? " for " + row.name : "")}
 						</strong>
 						<span className="client-hint">
-							{row.family ? "Contact: " + row.family : "No contact yet"}
+							{(!multi || wearer || !row.family) && (
+								<span className="block">
+									{row.family ? "Contact: " + row.family : "No contact yet"}
+								</span>
+							)}
+							{multi &&
+								preview.map((i) => (
+									<span key={i.item} className="block">
+										{i.position}. {caption(i)}
+										{i.name && !wearer ? " for " + i.name : ""}
+									</span>
+								))}
+							{order.items.length > preview.length && (
+								<span className="ledger-more">
+									+ {order.items.length - preview.length} more{" "}
+									{order.items.length - preview.length === 1 ? "item" : "items"}
+								</span>
+							)}
 						</span>
 					</span>
 				</span>
@@ -82,19 +141,39 @@ function Entry({ row }: { row: Row }) {
 							{row.booked ? "Delivery" : "Proposed"}{" "}
 						</span>
 						<strong>
-							{row.delivery ? formatDay(row.delivery) : "Not set"}
+							{multi &&
+								candidates.length > 1 &&
+								(row.booked ? "Next · " : "Earliest · ")}
+							{formatDay(next?.delivery ?? "")}
 						</strong>
 					</span>
-					{row.trial && (
+					{multi && next && (
+						<span className="client-hint">
+							Item {next.position} · {next.name || "Choose wearer"}
+							{next.trial && (
+								<span className="block">Trial · {formatDay(next.trial)}</span>
+							)}
+						</span>
+					)}
+					{!multi && row.trial && (
 						<span className="client-hint">Trial: {formatDay(row.trial)}</span>
 					)}
 				</span>
 				<span className="job-state">
 					<Status row={row} />
-					{row.hold && (
-						<span className="job-hold">
+					{held.slice(0, 1).map((i) => (
+						<span className="job-hold" key={i.item}>
 							<PauseCircle aria-hidden />
-							<span>On hold · {row.hold}</span>
+							<span>
+								On hold ·{" "}
+								{multi ? "Item " + i.position + " · " + caption(i) + " · " : ""}
+								{i.hold}
+							</span>
+						</span>
+					))}
+					{held.length > 1 && (
+						<span className="job-hold">
+							+ {count(held.slice(1))} more on hold
 						</span>
 					)}
 					{!!absent.length && (
@@ -105,7 +184,7 @@ function Entry({ row }: { row: Row }) {
 					<span>
 						{!row.booked
 							? "Open draft"
-							: row.hold
+							: target?.hold
 								? "Review hold"
 								: "View order"}
 					</span>
@@ -115,7 +194,13 @@ function Entry({ row }: { row: Row }) {
 		</li>
 	);
 }
-export function OrderList({ wearer }: { wearer?: Person }) {
+export function OrderList({
+	wearer,
+	onPick,
+}: {
+	wearer?: Person;
+	onPick?: (item?: string) => void;
+}) {
 	const workspace = useWorkspace()?.workspace;
 	const [filter, choose] = useState<(typeof filters)[number]>("All");
 	const [page, go] = useState(0);
@@ -273,7 +358,13 @@ export function OrderList({ wearer }: { wearer?: Person }) {
 					</div>
 					<ul ref={list} className="order-ledger">
 						{rows.map((row) => (
-							<Entry key={row.id} row={row} />
+							<Entry
+								onPick={onPick}
+								term={term}
+								wearer={wearer?.id}
+								key={row.id}
+								row={row}
+							/>
 						))}
 					</ul>
 				</div>
@@ -281,7 +372,9 @@ export function OrderList({ wearer }: { wearer?: Person }) {
 				<div className="client-empty" role="status">
 					<SearchX aria-hidden />
 					<strong>No matching orders.</strong>
-					<span>Try a shorter name or a different status.</span>
+					<span>
+						Search by wearer, phone or garment, or clear the current filters.
+					</span>
 					<Button
 						variant="outline"
 						onClick={() => {
@@ -299,8 +392,8 @@ export function OrderList({ wearer }: { wearer?: Person }) {
 					<ClipboardList aria-hidden />
 					<strong>No orders yet.</strong>
 					<span>
-						Start with the work you know. Save a draft until you’re ready to
-						promise a date.
+						Start with one garment. Add more for the family or save a draft and
+						finish later.
 					</span>
 				</div>
 			)}

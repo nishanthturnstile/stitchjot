@@ -140,6 +140,8 @@ Search by name or partial phone. A shared result lists **Meena · contact and we
 
 In the [single-job order book](../implementation-plans/T006-orders-design.md), search and filter before paging. Keep the current search on return. Show the wearer with the work, label draft dates as proposed, and put the promised delivery date before the trial and booking dates. A held job stays booked; show its reason beside Resume. Collapse blank optional details on entry. Keep focused controls above the action bar; return the bar to document flow on short or narrow screens.
 
+For [family orders](../implementation-plans/T007-family-order-design.md), keep one ledger entry per order and show only the chosen wearer’s work on their profile. Number the pieces consistently across editing, booking review, holds and photo capture. Show quantity, set, wearer and delivery together in the selector. Show the shared contact once in review. Keep one garment form open and reveal the list on demand. Let a review row open the corresponding edit and a saved row focus the item details. A shared set leaves the pieces individually selectable. Label changes to a whole quantity and show the resulting counts before a split.
+
 **Meena’s festival order · Partly delivered** is one page, not four disconnected orders:
 
 | Section  | Example                                                                                                                                                                                                   |

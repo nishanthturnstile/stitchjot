@@ -2,14 +2,16 @@ import { useForm } from "@tanstack/react-form";
 import { useState } from "react";
 import { Button } from "@/ui/button";
 import { Field, FieldLabel, FieldError } from "@/ui/field";
-import { formatDay, reason, title, type Order } from "../model";
+import { formatDay, reason, caption, type Job } from "../model";
 export function Hold({
+	itemNumber,
 	order,
 	cancel,
 	save,
 	locked,
 }: {
-	order: Order;
+	order: Job;
+	itemNumber: number | undefined;
 	cancel: () => void;
 	save: (reason: string) => void;
 	locked: boolean;
@@ -32,9 +34,21 @@ export function Hold({
 			<div className="job-notice">
 				<div>
 					<strong>
-						{title(order)} for {order.name}
+						{itemNumber && "Item " + itemNumber + " · "}
+						{caption(order)} for {order.name}
 					</strong>
+					{order.design && <p>{order.design}</p>}
 					<p>Delivery stays booked for {formatDay(order.delivery)}.</p>
+					{order.quantity > 1 ? (
+						<p>
+							This pauses all {order.quantity} pieces. Split first to pause just
+							one.
+						</p>
+					) : (
+						itemNumber && (
+							<p>Only this item will pause. Other items keep their dates.</p>
+						)
+					)}
 				</div>
 			</div>
 			<form

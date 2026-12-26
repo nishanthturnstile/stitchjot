@@ -33,7 +33,14 @@ probe() {
 }
 sleep 2
 test "$(probe)" = 200
-sql 'create or replace view foundation_version as select 8 as version'
+for column in quantity set_no; do
+ sql "revoke update($column) on order_item from stitch_app"
+ test "$(probe)" = 503
+ if docker compose run --rm migrate; then exit 1; fi
+ sql "grant update($column) on order_item to stitch_app"
+ test "$(probe)" = 200
+done
+sql 'create or replace view foundation_version as select 9 as version'
 test "$(probe)" = 503
 if docker compose run --rm migrate; then exit 1; fi
 docker rm -f "$COMPOSE_PROJECT_NAME-api"

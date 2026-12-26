@@ -1,4 +1,4 @@
-# T004–T006 · Recovery operations
+# T004–T007 · Recovery operations
 
 [Design and evidence sources](T004-account-recovery-and-backup.md) · [Verification](T004-verification.md) · [Local setup](../../README.md)
 
@@ -10,7 +10,7 @@ For a synthetic rehearsal from a working tree run **`bash ops/rehearse.sh`**. It
 
 ### Provision once per cluster
 
-The normal migration job creates schema version 7, including the restricted function, not privileged cluster roles. Drain old writers during upgrade. Preserve the original secrets and volumes. After a successful migration, the installation administrator runs:
+The normal migration job creates schema version 8, including the restricted function, not privileged cluster roles. Drain old writers during upgrade. Preserve the original secrets and volumes. After a successful migration, the installation administrator runs:
 
 ```sh
 node ops/ops-secrets.mjs
@@ -19,7 +19,7 @@ docker compose run --rm --no-deps provision-ops
 docker compose build backup restore
 ```
 
-**Existing installation with operations roles:** run `node ops/media-secrets.mjs` to add only missing storage identities. Recreate media, migrate to version 7, rebuild both job images and run `docker compose run --rm --no-deps provision-ops checks-only` instead of recreating roles. This refreshes [count checks and scoped operations grants](../../ops/archive-checks.sql). Take and rehearse a new set. The schema 7 integrity checks do not change the schema 6 archive payload or its manifest marker. An older set with that marker must pass the new integrity checks in isolation before use. Use the matching isolated release for other archive formats; never invent counts or photo manifests.
+**Existing installation with operations roles:** run `node ops/media-secrets.mjs` to add only missing storage identities. Recreate media, migrate to version 8, rebuild both job images and run `docker compose run --rm --no-deps provision-ops checks-only` instead of recreating roles. This refreshes [count checks and scoped operations grants](../../ops/archive-checks.sql). Take and rehearse a new set. Schema 8 includes item position, quantity, order-local set number and event quantity. Its encrypted manifest uses the `stitch-v8` marker. Restore older formats with the matching isolated release, then upgrade and take a fresh paired backup. Keep the original counts and manifests intact.
 
 The [generator](../../ops/ops-secrets.mjs) creates a new private subdirectory, not new application keys. Do not regenerate for an existing cluster. The [provisioner](../../ops/provision.sh) uses the existing postgres credential for a single transaction. It refuses existing roles. On interruption inspect role existence and grants privately before retrying; don't overwrite credentials. No extra extensions are needed. Use matching restricted secret mounts on a managed host.
 
@@ -56,7 +56,7 @@ Set BACKUP_RECIPIENT to the absolute public file path and ARCHIVE_DIR to an exis
 docker compose run --rm --no-deps -T backup
 ```
 
-The [archive job](../../ops/archive.sh) checks schema 7, owner mappings, receipt ownership, read policies and privileged versus visible counts for eleven tables: user, workspace, owner, receipt, operator audit, person, photo consent, work order, order item, item event and attachment. No accounts, sessions, verification tokens, recovery codes, throttles or upload attempts. The dedicated backup identity can read objects but cannot write them. Keep both stores on encrypted storage; Compose volumes alone do not encrypt them.
+The [archive job](../../ops/archive.sh) checks schema 8, owner mappings, receipt ownership, read policies and privileged versus visible counts for eleven tables: user, workspace, owner, receipt, operator audit, person, photo consent, work order, order item, item event and attachment. No accounts, sessions, verification tokens, recovery codes, throttles or upload attempts. The dedicated backup identity can read objects but cannot write them. Keep both stores on encrypted storage; Compose volumes alone do not encrypt them.
 
 The read-only repeatable-read transaction exports a snapshot for the custom-format dump and produces the sorted attachment manifest from that same transaction. The [object job](../../ops/objects.sh) fetches exactly those immutable keys, verifies bytes and SHA-256 in temporary memory, and encrypts each object with age. The encrypted manifest binds the dump and counts by digest and lists key, size, digest, wearer and attachment. A missing or corrupt object fails the job. No bucket listing determines backup contents.
 

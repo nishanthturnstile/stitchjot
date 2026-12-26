@@ -1,3 +1,4 @@
+import { afterWorkspaceVisible } from "@/ui/viewport";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
@@ -18,7 +19,8 @@ import { Hold } from "./book/Hold";
 import {
 	confirmReply,
 	formatDay,
-	title,
+	caption,
+	jobFor,
 	type Write,
 	type Order,
 } from "./model";
@@ -28,8 +30,14 @@ type Attempt = {
 	photo: boolean;
 	send: () => Promise<unknown>;
 	write?: Write;
+	index?: number | undefined;
 };
-type Task = { action: "edit" | "review" | "photo" | "hold"; original: Order };
+type Task = {
+	action: "edit" | "review" | "photo" | "hold";
+	original: Order;
+	addition?: "add" | "copy" | undefined;
+	index: number;
+};
 const key = "pending-order";
 
 // Native focus scrolling cannot see sticky siblings. Recheck after the first
@@ -98,13 +106,35 @@ export function Orders({
 			return r.order;
 		},
 	});
-	const order = query.data;
+	const record = query.data;
+	const [choice, choose] = useState<string>();
+	// A profile's “Review hold” link refers to the first held item for that
+	// wearer. Keep its identity selected when the hold is later released.
+	const profileItem =
+		wearer &&
+		(record?.items.find((i) => i.wearer === wearer && i.hold)?.item ??
+			record?.items.find((i) => i.wearer === wearer)?.item);
+	const selected = Math.max(
+		0,
+		record?.items.findIndex((i) => i.item === (choice ?? profileItem)) ?? 0,
+	);
+	const order = record && jobFor(record, record.items[selected]!);
+	const focused =
+		task && jobFor(task.original, task.original.items[task.index]!);
+	const compared =
+		latest && focused && latest.items.find((i) => i.item === focused.item);
+	const savedJob = latest && compared && jobFor(latest, compared);
+	useEffect(() => {
+		if (!id) choose(undefined);
+		else if (profileItem) choose((current) => current ?? profileItem);
+	}, [id, profileItem]);
 	const locked = busy || !!pending;
 	const active = task?.original.id === id ? task : undefined;
 	const editing = create || !!active;
 	const photoBlocked =
 		active?.action === "photo" &&
-		(order?.wearer !== active.original.wearer ||
+		(order?.item !== focused?.item ||
+			order?.wearer !== focused?.wearer ||
 			order?.minor ||
 			order?.archived ||
 			query.error?.message === "missing");
@@ -161,13 +191,12 @@ export function Orders({
 		if (row) {
 			// Restore after the router finishes its own history scroll. A save may
 			// have moved this job to the first row, so keep the target visible too.
-			const frame = requestAnimationFrame(() => {
+			return afterWorkspaceVisible(() => {
 				window.scrollTo(0, listTop.current);
 				row.focus({ preventScroll: true });
 				row.scrollIntoView({ block: "nearest" });
 				origin.current = undefined;
 			});
-			return () => cancelAnimationFrame(frame);
 		}
 		document.querySelector<HTMLElement>(".orders > :not([hidden]) h1")?.focus();
 	}, [id, create, active, order?.id, busy, message, pending, query.isError]);
@@ -177,7 +206,7 @@ export function Orders({
 			return;
 		}
 		if (dirty.current && !confirm("Discard unsaved changes?")) return;
-		const back = active?.action;
+		const back = active?.addition ?? active?.action;
 		clear();
 		requestAnimationFrame(() =>
 			document
@@ -186,10 +215,11 @@ export function Orders({
 		);
 		void query.refetch();
 	}
-	function begin(action: Task["action"]) {
-		if (!order) return;
+	function begin(action: Task["action"], addition?: Task["addition"]) {
+		if (!record) return;
 		clear();
-		setTask({ action, original: order });
+		setTask({ action, original: record, index: selected, addition });
+		if (addition) dirty.current = true;
 		if (action === "photo") void query.refetch();
 	}
 	async function submit(next?: Attempt, abandon = false) {
@@ -199,7 +229,15 @@ export function Orders({
 		const photo = next?.photo ?? pending?.startsWith("photo:");
 		if (next) {
 			attempt.current = next;
-			const token = photo ? "photo:" + command + ":" + id : "order:" + command;
+			const item =
+				next.write && "item" in next.write
+					? next.write.item
+					: next.write && "items" in next.write && next.index !== undefined
+						? next.write.items[next.index]?.item
+						: photo
+							? order?.item
+							: undefined;
+			const token = [photo ? "photo" : "order", command, id, item].join(":");
 			sessionStorage.setItem(key, token);
 			hold(token);
 		}
@@ -254,10 +292,29 @@ export function Orders({
 				if (photo)
 					void cache.invalidateQueries({ queryKey: [workspace, "clients"] });
 				working.current = false;
-				const target = photo ? (pending?.split(":")[2] ?? id) : r.id;
+				const target = photo ? pending?.split(":")[2] || id : r.id;
 				// Keep the old form inert until the destination has actually loaded.
 				if (target && target !== id) await open(target);
-				else if (id) await query.refetch();
+				else if (id) {
+					const result = await query.refetch();
+					if (intent?.index !== undefined && !result.isError)
+						choose(result.data?.items[intent.index]?.item);
+					else if (!intent && !result.isError) {
+						// The form and its selected position are gone after reload.
+						// Use the first event of the new item, never just the last
+						// row, which another tab may have added since the receipt.
+						const original = pending?.split(":")[3];
+						const version = r.version;
+						const added = result.data?.items.find(
+							(i) => i.events.at(-1)?.version === version,
+						);
+						choose(
+							r.op === "split"
+								? added?.item
+								: original || (!photo && added?.item) || undefined,
+						);
+					}
+				}
 				ack(true);
 				say(
 					!next
@@ -323,11 +380,12 @@ export function Orders({
 			wait(false);
 		}
 	}
-	function save(q: Write) {
+	function save(q: Write, index?: number) {
 		void submit({
 			command: q.command,
 			photo: false,
 			write: q,
+			index,
 			send: () => orderAction({ data: q, signal: orderDeadline() }),
 		});
 	}
@@ -386,7 +444,7 @@ export function Orders({
 				}}
 			>
 				<div className="order-list">
-					<OrderList />
+					<OrderList onPick={choose} />
 				</div>
 			</div>
 			{editing ? (
@@ -406,23 +464,29 @@ export function Orders({
 						if (e.key === "Escape" && !locked && !e.defaultPrevented) cancel();
 					}}
 				>
-					{active?.action === "hold" ? (
+					{active?.action === "hold" && focused ? (
 						<>
-							{latest && (
+							{savedJob && (
 								<div className="client-context">
-									Saved: {title(latest)} for {latest.name}.{" "}
-									{latest.hold
-										? "Already on hold: " + latest.hold
+									Saved: {caption(savedJob)} for {savedJob.name}.{" "}
+									{savedJob.hold
+										? "Already on hold: " + savedJob.hold
 										: "Review before confirming the hold again."}
 								</div>
 							)}
 							<Hold
-								order={latest ?? active.original}
-								locked={locked || !!latest?.hold}
+								order={savedJob ?? focused}
+								itemNumber={
+									active.original.items.length > 1
+										? active.index + 1
+										: undefined
+								}
+								locked={locked || !!savedJob?.hold}
 								cancel={cancel}
 								save={(reason) =>
 									save({
 										op: "hold",
+										item: focused.item,
 										id: active.original.id,
 										version: latest?.version ?? active.original.version,
 										command: crypto.randomUUID(),
@@ -430,7 +494,7 @@ export function Orders({
 									})
 								}
 							/>
-							{latest?.hold && (
+							{savedJob?.hold && (
 								<Button onClick={cancel}>Use saved details</Button>
 							)}
 						</>
@@ -439,11 +503,19 @@ export function Orders({
 						!photoBlocked && (
 							<div className="client-paper">
 								<h1 tabIndex={-1}>Reference photo for {order.name}</h1>
-								<p className="client-hint">
-									{title(order)} ·{" "}
+								<p className="client-hint photo-context">
+									{active.original.items.length > 1 &&
+										"Item " + (active.index + 1) + " · "}
+									{caption(order)} ·{" "}
 									{order.booked ? "Delivery" : "Proposed delivery"}:{" "}
 									{formatDay(order.delivery)}
 								</p>
+								{active.original.items.length > 1 && (
+									<p className="client-hint">
+										Only this item will show the photo in Orders. It also
+										appears on {order.name}’s profile.
+									</p>
+								)}
 								<Photo
 									person={{
 										name: order.name,
@@ -452,7 +524,7 @@ export function Orders({
 											order.contact === order.wearer ? null : order.contact,
 									}}
 									contactName={order.family}
-									originalVersion={active.original.revision}
+									originalVersion={focused!.revision}
 									orderVersion={order.version}
 									checking={query.isFetching}
 									error={query.error}
@@ -480,6 +552,8 @@ export function Orders({
 						<Editor
 							key={id ?? wearer ?? "new"}
 							original={active?.original}
+							startIndex={active?.index ?? 0}
+							addition={active?.addition}
 							startReview={active?.action === "review"}
 							{...{ latest, workspace, zone, wearer, cancel, save, locked }}
 							dirty={mark}
@@ -508,12 +582,38 @@ export function Orders({
 							<Button onClick={() => void query.refetch()}>Retry</Button>
 						</Alert>
 					)}
-					{order ? (
+					{order && record ? (
 						<Detail
-							{...{ order, zone, begin }}
+							key={order.item}
+							order={record}
+							selected={selected}
+							choose={(n) => {
+								choose(record.items[n]!.item);
+								say("");
+								requestAnimationFrame(() => {
+									const heading =
+										document.querySelector<HTMLElement>(".job-identity h2");
+									heading?.focus({ preventScroll: true });
+									heading?.scrollIntoView({ block: "start" });
+								});
+							}}
+							split={() =>
+								save(
+									{
+										op: "split",
+										item: order.item,
+										id,
+										version: order.version,
+										command: crypto.randomUUID(),
+									},
+									record.items.length,
+								)
+							}
+							{...{ zone, begin }}
 							resume={() =>
 								save({
 									op: "resume",
+									item: order.item,
 									id,
 									version: order.version,
 									command: crypto.randomUUID(),

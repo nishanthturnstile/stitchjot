@@ -1,3 +1,4 @@
+import { afterWorkspaceVisible } from "@/ui/viewport";
 import { useEffect, useRef, useState } from "react";
 import { useBlocker, useRouteContext } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -115,7 +116,7 @@ export function Clients({
 			return;
 		}
 		const previous = origin.current;
-		const frame = requestAnimationFrame(() => {
+		return afterWorkspaceVisible(() => {
 			const row = previous?.id
 				? document.querySelector<HTMLElement>(
 						'[data-row="' + previous.id + '"]',
@@ -134,7 +135,6 @@ export function Clients({
 			} else document.querySelector<HTMLElement>(".directory h1")?.focus();
 			origin.current = null;
 		});
-		return () => cancelAnimationFrame(frame);
 	}, [task, id, data?.person.id, pending, detail.isError, message]);
 	function open(value?: string) {
 		say("");

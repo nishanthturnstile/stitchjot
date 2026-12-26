@@ -102,8 +102,59 @@ INSERT INTO attachment(workspace,id,subject,item,object,bytes,checksum,mime,widt
 VALUES (:'workspace',:'photo',:'wearer',:'piece',:'key',:'bytes',:'checksum','image/webp',1024,2048);
 COMMIT;
 SQL
+migrate_to 7
+sql <<'SQL'
+BEGIN;
+SELECT actor,workspace,gen_random_uuid() as draft,gen_random_uuid() as piece FROM owner WHERE actor<>'second' \gset
+UPDATE work_order SET version=2 WHERE workspace=:'workspace';
+UPDATE order_item SET hold='Waiting for cloth' WHERE workspace=:'workspace';
+INSERT INTO item_event(workspace,item,version,action,reason)
+ SELECT workspace,id,2,'hold',hold FROM order_item WHERE workspace=:'workspace';
+INSERT INTO work_order(workspace,id,version) VALUES(:'workspace',:'draft',1);
+INSERT INTO order_item(workspace,id,order_id,job,custom,occasion,design,fit,cloth,instructions,notes)
+ VALUES(:'workspace',:'piece',:'draft','','','','','','','','Unassigned draft');
+INSERT INTO item_event(workspace,item,version,action) VALUES(:'workspace',:'piece',1,'draft');
+INSERT INTO receipt(workspace,actor,command,operation,fingerprint,version,resource)
+ VALUES(:'workspace',:'actor',gen_random_uuid(),'order:draft','synthetic',1,:'draft');
+COMMIT;
+SQL
+# Compare the complete T006 rows, excluding only the columns added by 0007.
+legacy_orders() {
+ sql -c "select md5(string_agg(o::text || (to_jsonb(i)-'position'-'quantity'-'set_no')::text ||
+   (to_jsonb(e)-'quantity')::text || coalesce(a::text,'') || coalesce(r::text,''), ';' order by i.id,e.version))
+ from work_order o join order_item i on (i.workspace,i.order_id)=(o.workspace,o.id)
+ join item_event e on (e.workspace,e.item)=(i.workspace,i.id)
+ left join attachment a on (a.workspace,a.item)=(i.workspace,i.id)
+ left join receipt r on (r.workspace,r.resource)=(o.workspace,o.id)"
+}
+legacy_before=$(legacy_orders)
 job migrate
-test "$(sql -c 'select version from foundation_version')" = 7
+test "$(sql -c 'select version from foundation_version')" = 8
+test "$legacy_before" = "$(legacy_orders)"
+test "$(sql -c 'select count(*) from order_item where position=1 and quantity=1 and set_no is null')" = 2
+test "$(sql -c 'select count(*) from item_event where quantity is null')" = 3
+sql <<'SQL'
+BEGIN;
+SELECT workspace,contact,id as wearer,gen_random_uuid() AS job FROM person WHERE name='Priya' \gset
+INSERT INTO work_order(workspace,id,contact,booking,booked,version) VALUES(:'workspace',:'job',:'contact','2026-12-26',now(),2);
+INSERT INTO order_item(workspace,id,order_id,contact,wearer,position,quantity,set_no,job,custom,delivery,occasion,design,fit,cloth,instructions,notes,hold)
+SELECT :'workspace',gen_random_uuid(),:'job',:'contact',CASE WHEN n=1 THEN :'contact'::uuid ELSE :'wearer'::uuid END,
+ n,CASE WHEN n=1 THEN 2 ELSE 1 END,CASE WHEN n>1 THEN 1 END,
+ (ARRAY['Saree blouse','Kurti','Straight pant'])[n],'','2027-01-04','','','','','','',CASE WHEN n=3 THEN 'Waiting for lining' END
+FROM generate_series(1,3) AS n;
+INSERT INTO item_event(workspace,item,version,action,quantity)
+ SELECT workspace,id,1,'book',quantity FROM order_item WHERE order_id=:'job';
+INSERT INTO item_event(workspace,item,version,action,quantity,reason)
+ SELECT workspace,id,2,'hold',quantity,hold FROM order_item WHERE order_id=:'job' AND position=3;
+COMMIT;
+SQL
+family_snapshot() {
+ sql -c "select md5(string_agg(o::text || i::text || e::text || coalesce(r::text,''), ';' order by i.id,e.version))
+ from work_order o join order_item i on (i.workspace,i.order_id)=(o.workspace,o.id)
+ join item_event e on (e.workspace,e.item)=(i.workspace,i.id)
+ left join receipt r on (r.workspace,r.resource)=(o.workspace,o.id)"
+}
+pieces_before=$(family_snapshot)
 test "$(sql -c "select count(*) from attachment where item is null and object='$legacy'")" = 1
 test "$before" = "$(sql -c "select md5(string_agg(id::text||coalesce(unit,'')||version::text,';' order by id)) from workspace")"
 job provision-ops
@@ -232,6 +283,7 @@ wait "$barrier"
 test "$wins" = 1
 refuse job restore
 test "$expected" = "$(snapshot)"
+test "$pieces_before" = "$(family_snapshot)"
 test "$(sql -c "select count(*) from attachment a join person p on p.id=a.subject join person f on f.id=p.contact join photo_consent c on c.id=a.id where p.name='Priya' and f.name='Meena' and c.capture and not c.sharing and a.object='$key'")" = 1
 test "$(sql -c "select count(*) from work_order w join order_item i on i.order_id=w.id join item_event e on e.item=i.id join attachment a on a.item=i.id and a.subject=i.wearer where w.booked is not null and i.job='Churidar' and i.notes='Private' and e.action='book'")" = 1
 test "$(sql -c "select count(*) from attachment where item is null and object='$legacy'")" = 1
@@ -242,7 +294,7 @@ const data=await download({object:process.env.OBJECT,bytes:Number(process.env.SI
 const m=await sharp(data).metadata();
 if(m.width!==1024||m.height!==2048||m.exif||m.xmp||m.iptc||m.orientation)throw Error("Restored metadata or geometry");
 console.log("Restored private WebP: checksum, dimensions and metadata passed")'
-test "$(sql -c 'select count(*) from receipt')" = 1
+test "$(sql -c 'select count(*) from receipt')" = 2
 test "$(sql -c 'select count(*) from account')" = 2
 test "$(sql -c 'select (select count(password) from account)+(select count(*) from session)+(select count(*) from recovery_code)+(select count(*) from verification)')" = 0
 test "$(sql <<'SQL'

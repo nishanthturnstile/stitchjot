@@ -1,6 +1,6 @@
 # StitchJot · private workspace
 
-T003 implements email/password registration, sign-in, studio onboarding, a responsive dashboard and measurement units. T004 adds recovery codes, session controls, restricted operator assistance and encrypted database recovery. T005 adds Clients, private reference photos and paired database/photo recovery. T006 adds the single-job order book. Use synthetic data only. [T006 plan](docs/implementation-plans/T006-single-job.md) · [T006 evidence](docs/implementation-plans/T006-verification.md) · [T005 evidence](docs/implementation-plans/T005-verification.md) · [T003 evidence](docs/implementation-plans/T003-verification.md) · [Plan](docs/implementation-plans/T003-workspace-foundation.md)
+T003 implements email/password registration, sign-in, studio onboarding, a responsive dashboard and measurement units. T004 adds recovery codes, session controls, restricted operator assistance and encrypted database recovery. T005 adds Clients, private reference photos and paired database/photo recovery. T006 adds the single-job order book. [T007](docs/implementation-plans/T007-family-order.md) adds family orders, quantities and sets. Use synthetic data only. [T007 evidence](docs/implementation-plans/T007-verification.md) · [T006 plan](docs/implementation-plans/T006-single-job.md) · [T006 evidence](docs/implementation-plans/T006-verification.md) · [T005 evidence](docs/implementation-plans/T005-verification.md) · [T003 evidence](docs/implementation-plans/T003-verification.md) · [Plan](docs/implementation-plans/T003-workspace-foundation.md)
 
 ## Start a disposable workspace
 
@@ -42,7 +42,11 @@ Start in **Orders → New order** or choose **New order** beside the wearer’s 
 
 Use **Put on hold** with a reason to pause work. The job remains booked. You can update details and resume without changing the promised date. **Check and retry** reconciles an interrupted operation. Only the open screen retains unsaved input.
 
-**Upgrading from T005 or the first T006 build:** rebuild and migrate to schema 7 with the same secrets and volumes. If operations roles are installed, refresh grants with `docker compose run --rm --no-deps provision-ops checks-only`, rebuild both archive jobs and rehearse a fresh paired backup. Restore older archives with their matching release. See [recovery operations](docs/implementation-plans/T004-operations.md).
+For a family, choose **Add item** or **Copy item** in the editor or on a saved item. Switch garments with **All items**. Check the wearer on every piece. A copy starts at one with the work, design, wearer and proposed dates. Fit, private notes, instructions, holds, set membership and photos stay on the original. On the kurti, choose **Group into a set → Start Set 1**. Choose **Add to Set 1** to enter a pant or dupatta. To include an existing item, choose **Set 1** on that item instead. A booked set needs at least two individual items. Select a numbered row in review to correct it. On the saved order, select a row to jump to its details, then **Back to items** to return to the same row. Review all dates before booking. Adding work after booking requires **Review additions → Confirm additions**.
+
+For identical pieces set **Quantity** before booking. Once saved, choose **Split off one**, check the counts, then choose **Confirm split** to manage a separate piece. A quantity of three becomes two and one. Repeat to separate all three. Until split, changes apply to the entire quantity. Both rows retain the existing promise and any hold. References remain on the original. Split before details diverge or cloth is cut.
+
+**Upgrading from T005 or T006:** drain old writers, rebuild and migrate to schema 8 with the same secrets and volumes. If operations roles are installed, refresh grants with `docker compose run --rm --no-deps provision-ops checks-only`, rebuild both archive jobs and rehearse a fresh paired backup. Restore older archives with their matching release. See [recovery operations](docs/implementation-plans/T004-operations.md).
 
 ## Account recovery and backups
 

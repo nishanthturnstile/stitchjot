@@ -272,6 +272,9 @@ export const orderItem = pgTable(
 		instructions: text().notNull(),
 		notes: text().notNull(),
 		hold: text(),
+		position: integer().notNull().default(1),
+		quantity: integer().notNull().default(1),
+		setNo: integer("set_no"),
 	},
 	(t) => [
 		primaryKey({ columns: [t.workspace, t.id] }),
@@ -297,8 +300,11 @@ export const orderItem = pgTable(
 			"hold_reason",
 			sql`${t.hold} is null or length(trim(${t.hold})) between 1 and 500`,
 		),
-		// T006 stores exactly one item; T007 replaces this with a normal index.
-		uniqueIndex("one_item_per_order").on(t.workspace, t.orderId),
+		uniqueIndex("item_position").on(t.workspace, t.orderId, t.position),
+		check(
+			"item_count",
+			sql`${t.position}>0 and ${t.quantity}>0 and (${t.setNo} is null or (${t.setNo}>0 and ${t.quantity}=1))`,
+		),
 		index().on(t.workspace, t.wearer),
 		index().on(t.workspace, t.delivery),
 		index().on(t.workspace, t.trial),
@@ -313,6 +319,7 @@ export const itemEvent = pgTable(
 		version: integer().notNull(),
 		action: text().notNull(),
 		reason: text(),
+		quantity: integer(),
 		at: timestamp({ withTimezone: true }).notNull().defaultNow(),
 	},
 	(t) => [
@@ -323,7 +330,12 @@ export const itemEvent = pgTable(
 		}),
 		check(
 			"item_action",
-			sql`${t.version}>0 and ${t.action} in ('draft','book','update','hold','resume') and (${t.action}='hold')=(${t.reason} is not null)`,
+			sql`${t.version}>0 and ${t.action} in ('draft','book','update','hold','resume','split','add') and (${t.action}='hold')=(${t.reason} is not null)`,
+		),
+		// T006 history has no quantity. Split and add first appear in T007.
+		check(
+			"event_quantity",
+			sql`case when ${t.quantity} is null then ${t.action} not in ('split','add') else ${t.quantity}>0 end`,
 		),
 	],
 );
