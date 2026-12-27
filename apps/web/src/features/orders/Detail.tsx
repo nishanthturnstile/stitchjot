@@ -1,3 +1,4 @@
+import { Cuts } from "../cuts/Cuts";
 import { Preparation } from "../preparation/Preparation";
 import { Samples } from "../samples/Samples";
 import { Measurements } from "../measurements/Measurements";
@@ -48,6 +49,8 @@ const actions = {
 	update: "Details updated",
 	hold: "Placed on hold",
 	resume: "Resumed",
+	cut: "Hand-drafted cut recorded",
+	recut: "Hand-drafted re-cut recorded",
 };
 export function Summary({
 	compact = false,
@@ -221,6 +224,7 @@ function SplitQuantity({
 				!job.estimated && (
 					<Button
 						ref={trigger}
+						data-cut-destination="split"
 						variant="outline"
 						onClick={() => {
 							show(true);
@@ -309,7 +313,11 @@ export function Detail({
 										: "No dates promised. Complete each item to book."}
 								</span>
 								{ready && (
-									<Button data-return="review" onClick={() => begin("review")}>
+									<Button
+										data-return="review"
+										data-cut-destination="booking"
+										onClick={() => begin("review")}
+									>
 										Review booking
 									</Button>
 								)}
@@ -415,12 +423,16 @@ export function Detail({
 				)}
 				<div className="client-actions">
 					{ready && order.items.length === 1 && (
-						<Button data-return="review" onClick={() => begin("review")}>
+						<Button
+							data-return="review"
+							data-cut-destination="booking"
+							onClick={() => begin("review")}
+						>
 							Review booking
 						</Button>
 					)}
 					{o.hold && (
-						<Button onClick={resume}>
+						<Button data-cut-destination="hold" onClick={resume}>
 							<Play aria-hidden data-icon="inline-start" />
 							Resume work
 						</Button>
@@ -434,6 +446,7 @@ export function Detail({
 								: "default"
 						}
 						data-return="edit"
+						data-cut-booking-fallback={!o.booked || undefined}
 						onClick={() => begin("edit")}
 					>
 						<Pencil aria-hidden data-icon="inline-start" />
@@ -449,14 +462,22 @@ export function Detail({
 							Put on hold
 						</Button>
 					)}
+					{o.currentCut && <p className="piece-attention">Cut recorded</p>}
 					{o.wearer && o.job && (
-						<Measurements key={o.item} wearer={o.wearer} item={o.item} />
+						<Cuts key={"cut:" + o.item + o.wearer} job={o} />
+					)}
+					{o.wearer && o.job && (
+						<Measurements
+							key={"body:" + o.item + o.wearer}
+							wearer={o.wearer}
+							item={o.item}
+						/>
 					)}
 					{o.booked && o.quantity === 1 && o.wearer && (
-						<Samples key={o.item} job={o} />
+						<Samples key={"sample:" + o.item + o.wearer} job={o} />
 					)}
 					{o.quantity === 1 && o.wearer && o.job && (
-						<Preparation key={o.item + o.wearer} job={o} />
+						<Preparation key={"prepare:" + o.item + o.wearer} job={o} />
 					)}
 					{o.wearer && (
 						<Link

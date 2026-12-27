@@ -16,12 +16,12 @@ export const auth = identity(drizzle(pool), schema, origin(), secret("auth"));
 export async function ready() {
 	try {
 		const { rows } =
-			await pool.query(`select version from foundation_version where version=16 and
+			await pool.query(`select version from foundation_version where version=17 and
  (select count(*) from pg_class where oid in ('workspace'::regclass,'receipt'::regclass,'owner'::regclass,'recovery_code'::regclass,'person'::regclass,'attachment'::regclass,'photo_consent'::regclass,'upload_attempt'::regclass,'work_order'::regclass,'order_item'::regclass,'item_event'::regclass) and relrowsecurity and relforcerowsecurity)=11
  and not exists (select position,quantity,set_no from order_item limit 0)
- and (select count(*) from pg_class where oid in ('sitting'::regclass,'sample_revision'::regclass,'preparation'::regclass) and relrowsecurity and relforcerowsecurity
+ and (select count(*) from pg_class where oid in ('sitting'::regclass,'sample_revision'::regclass,'preparation'::regclass,'garment_cut'::regclass) and relrowsecurity and relforcerowsecurity
  and has_table_privilege('stitch_app',oid,'SELECT') and has_table_privilege('stitch_app',oid,'INSERT')
- and not has_table_privilege('stitch_app',oid,'DELETE,TRUNCATE') and not has_any_column_privilege('stitch_app',oid,'UPDATE'))=3
+ and not has_table_privilege('stitch_app',oid,'DELETE,TRUNCATE') and not has_any_column_privilege('stitch_app',oid,'UPDATE'))=4
  and ${propertyAccess}
  and ${pricingAccess}
  and has_column_privilege('order_item','quantity','UPDATE')

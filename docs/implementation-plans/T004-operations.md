@@ -1,4 +1,4 @@
-# T004–T013 · Recovery operations
+# T004–T015 · Recovery operations
 
 [Design and evidence sources](T004-account-recovery-and-backup.md) · [Verification](T004-verification.md) · [Local setup](../../README.md)
 
@@ -10,7 +10,7 @@ For a synthetic rehearsal from a working tree run **`bash ops/rehearse.sh`**. It
 
 ### Provision once per cluster
 
-The normal migration job creates schema version 16, including the restricted function, not privileged cluster roles. Drain old writers during upgrade. Preserve the original secrets and volumes. After a successful migration, the installation administrator runs:
+The normal migration job creates schema version 17, including the restricted function, not privileged cluster roles. Drain old writers during upgrade. Preserve the original secrets and volumes. After a successful migration, the installation administrator runs:
 
 ```sh
 node ops/ops-secrets.mjs
@@ -19,7 +19,7 @@ docker compose run --rm --no-deps provision-ops
 docker compose build backup restore
 ```
 
-**Existing installation with operations roles:** run `node ops/media-secrets.mjs` to add only missing storage identities. Recreate media, migrate to version 16, rebuild both job images and run `docker compose run --rm --no-deps provision-ops checks-only` instead of recreating roles. This refreshes [count checks and scoped operations grants](../../ops/archive-checks.sql). Take and rehearse a new set. Schema 16 includes current and superseded BODY and SAMPLE observations, assessment history, linked proposals and preparation revisions with the existing property, settlement and pricing records. The encrypted `stitch-v16` manifest requires the new layout. Restore older formats with the matching isolated release, then upgrade and take a fresh paired backup. Keep the original counts and manifests intact.
+**Existing installation with operations roles:** run `node ops/media-secrets.mjs` to add only missing storage identities. Recreate media, migrate to version 17, rebuild both job images and run `docker compose run --rm --no-deps provision-ops checks-only` instead of recreating roles. This refreshes [count checks and scoped operations grants](../../ops/archive-checks.sql). Take and rehearse a new set. Schema 17 includes current and superseded BODY and SAMPLE observations, assessment history, linked proposals and preparation revisions and immutable linked cuts with the existing property, settlement and pricing records. The encrypted `stitch-v17` manifest requires the new layout. Restore older formats with the matching isolated release, then upgrade and take a fresh paired backup. Keep the original counts and manifests intact.
 
 The [generator](../../ops/ops-secrets.mjs) creates a new private subdirectory, not new application keys. Do not regenerate for an existing cluster. The [provisioner](../../ops/provision.sh) uses the existing postgres credential for a single transaction. It refuses existing roles. On interruption inspect role existence and grants privately before retrying; don't overwrite credentials. No extra extensions are needed. Use matching restricted secret mounts on a managed host.
 
@@ -56,9 +56,9 @@ Set BACKUP_RECIPIENT to the absolute public file path and ARCHIVE_DIR to an exis
 docker compose run --rm --no-deps -T backup
 ```
 
-Apply the [T014 upgrade](../../README.md#local-upgrade-through-t014) before producing or accepting a `stitch-v16` set. Check journal order and hashes, scoped sample, sitting, property and payment permissions and app readiness before reopening. For a schema 15 or older set, restore with the release that produced it, then upgrade the isolated restore and create a fresh backup.
+Apply the [T015 upgrade](../../README.md#local-upgrade-through-t015) before producing or accepting a `stitch-v17` set. Check journal order and hashes, scoped sample, sitting, property and payment permissions and app readiness before reopening. For a schema 16 or older set, restore with the release that produced it, then upgrade the isolated restore and create a fresh backup.
 
-The [archive job](../../ops/archive.sh) checks database schema 16, owner mappings, receipt ownership, read policies and privileged versus visible counts for twenty-one tables including user, workspace, owner, receipt, operator audit, person, photo consent, work order, order item, item event, usual rate, price quote, price line, price allocation, payment, customer property, item supply, sitting revisions, sample revisions, preparation revisions and attachment. The last count remains the photo count. Command receipts and payment rows are separate records. No accounts, sessions, verification tokens, recovery codes, throttles or upload attempts. The dedicated backup identity can read objects but cannot write them. Keep both stores on encrypted storage. Compose volumes alone do not encrypt them.
+The [archive job](../../ops/archive.sh) checks database schema 17, owner mappings, receipt ownership, read policies and privileged versus visible counts for twenty-two tables including user, workspace, owner, receipt, operator audit, person, photo consent, work order, order item, item event, usual rate, price quote, price line, price allocation, payment, customer property, item supply, sitting revisions, sample revisions, preparation revisions, garment cuts and attachment. The last count remains the photo count. Command receipts and payment rows are separate records. No accounts, sessions, verification tokens, recovery codes, throttles or upload attempts. The dedicated backup identity can read objects but cannot write them. Keep both stores on encrypted storage. Compose volumes alone do not encrypt them.
 
 The read-only repeatable-read transaction exports a snapshot for the custom-format dump and produces the sorted attachment manifest from that same transaction. The [object job](../../ops/objects.sh) fetches exactly those immutable keys, verifies bytes and SHA-256 in temporary memory, and encrypts each object with age. The encrypted manifest binds the dump and counts by digest and lists key, size, digest, photo subject and attachment. A missing or corrupt object fails the job. No bucket listing determines backup contents.
 

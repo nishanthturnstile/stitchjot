@@ -15,6 +15,7 @@ import {
 	index,
 	check,
 	timestamp,
+	type PgTableExtraConfigValue,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { user } from "./auth-schema";
@@ -295,12 +296,18 @@ export const orderItem = pgTable(
 		instructions: text().notNull(),
 		notes: text().notNull(),
 		hold: text(),
+		currentCut: uuid("current_cut"),
 		position: integer().notNull().default(1),
 		quantity: integer().notNull().default(1),
 		setNo: integer("set_no"),
 	},
-	(t) => [
+	(t): PgTableExtraConfigValue[] => [
 		primaryKey({ columns: [t.workspace, t.id] }),
+		foreignKey({
+			name: "item_current_cut",
+			columns: [t.workspace, t.id, t.currentCut],
+			foreignColumns: [garmentCut.workspace, garmentCut.item, garmentCut.id],
+		}),
 		foreignKey({
 			columns: [t.workspace, t.orderId],
 			foreignColumns: [workOrder.workspace, workOrder.id],
@@ -355,7 +362,7 @@ export const itemEvent = pgTable(
 		}),
 		check(
 			"item_action",
-			sql`${t.version}>0 and ${t.action} in ('draft','book','update','hold','resume','split','add') and (${t.action}='hold')=(${t.reason} is not null)`,
+			sql`${t.version}>0 and ${t.action} in ('draft','book','update','hold','resume','split','add','cut','recut') and (${t.action} in ('hold','recut'))=(${t.reason} is not null)`,
 		),
 		// T006 history has no quantity. Split and add first appear in T007.
 		check(
@@ -746,6 +753,13 @@ export const preparation = pgTable(
 	},
 	(t) => [
 		primaryKey({ columns: [t.workspace, t.item, t.version] }),
+		unique("preparation_cut_source").on(
+			t.workspace,
+			t.item,
+			t.wearer,
+			t.version,
+			t.basis,
+		),
 		unique().on(t.workspace, t.actor, t.command),
 		foreignKey({
 			columns: [t.workspace, t.item],
@@ -758,6 +772,72 @@ export const preparation = pgTable(
 		check(
 			"preparation_snapshot",
 			sql`${t.version}>0 and ${t.basis}>0 and jsonb_typeof(${t.data})='object'`,
+		),
+	],
+);
+
+export const garmentCut = pgTable(
+	"garment_cut",
+	{
+		...businessKey(),
+		item: uuid().notNull(),
+		wearer: uuid().notNull(),
+		preparation: integer().notNull(),
+		basis: integer().notNull(),
+		material: uuid().notNull(),
+		prior: uuid(),
+		reason: text(),
+		extra: bigint({ mode: "number" }),
+		day: date().notNull(),
+		version: integer().notNull(),
+		actor: text().notNull(),
+		command: uuid().notNull(),
+		snapshot: jsonb().notNull(),
+		saved: timestamp({ withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.id] }),
+		unique("cut_item_identity").on(t.workspace, t.item, t.id),
+		unique("cut_command").on(t.workspace, t.actor, t.command),
+		unique("cut_item_event").on(t.workspace, t.item, t.version),
+		unique("cut_snapshot_once").on(t.workspace, t.item, t.preparation),
+		uniqueIndex("cut_original")
+			.on(t.workspace, t.item)
+			.where(sql`${t.prior} is null`),
+		uniqueIndex("cut_successor")
+			.on(t.workspace, t.item, t.prior)
+			.where(sql`${t.prior} is not null`),
+		foreignKey({
+			name: "cut_preparation",
+			columns: [t.workspace, t.item, t.wearer, t.preparation, t.basis],
+			foreignColumns: [
+				preparation.workspace,
+				preparation.item,
+				preparation.wearer,
+				preparation.version,
+				preparation.basis,
+			],
+		}),
+		foreignKey({
+			name: "cut_material",
+			columns: [t.workspace, t.item, t.material, t.wearer],
+			foreignColumns: [
+				property.workspace,
+				property.item,
+				property.id,
+				property.wearer,
+			],
+		}),
+		foreignKey({
+			name: "cut_predecessor",
+			columns: [t.workspace, t.item, t.prior],
+			foreignColumns: [t.workspace, t.item, t.id],
+		}),
+		check(
+			"cut_facts",
+			sql`${t.version}>0 and (${t.snapshot}->>'method') is not distinct from 'Hand-drafted' and jsonb_typeof(${t.snapshot})='object'
+			and ((${t.prior} is null and ${t.reason} is null and ${t.extra} is null) or
+			(${t.prior} is not null and ${t.prior}<>${t.id} and trim(coalesce(${t.reason},''))<>'' and coalesce(${t.extra},0)>0))`,
 		),
 	],
 );

@@ -1,0 +1,97 @@
+.cut-book {
+	scroll-padding-block: 1rem;
+}
+
+.cut-book .cut-identity {
+	display: grid;
+	gap: 0.25rem;
+	border-inline-start: 0.25rem solid var(--primary);
+	padding-inline-start: 0.75rem;
+}
+
+.cut-identity strong {
+	font-size: 1.25rem;
+	line-height: 1.2;
+}
+
+.cut-identity span,
+.cut-review-header p {
+	color: var(--muted-foreground);
+}
+
+.cut-book .cut-review-header,
+.cut-review-layout,
+.cut-facts {
+	display: grid;
+	gap: 0.75rem;
+	min-width: 0;
+}
+
+.cut-review-header > button {
+	justify-self: start;
+}
+
+.cut-panel,
+.cut-evidence {
+	min-width: 0;
+	padding: 0.75rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+}
+
+.cut-evidence {
+	background: var(--muted);
+}
+
+.cut-subheading {
+	font-size: 1.1875rem;
+	font-weight: 600;
+	line-height: 1.3;
+}
+
+.cut-checklist,
+.cut-confirm {
+	border-inline-start-width: 0.25rem;
+	border-inline-start-color: var(--warning-foreground);
+}
+
+.cut-check {
+	padding-block: 0.75rem;
+	border-block-start: 1px solid var(--border);
+}
+
+.cut-check:first-of-type {
+	margin-block-start: 0.5rem;
+}
+
+.cut-check button,
+.cut-panel > .body-actions {
+	margin-block-start: 0.5rem;
+}
+
+.cut-check ul {
+	padding-inline-start: 1.25rem;
+	list-style: disc;
+}
+
+.cut-facts dt {
+	color: var(--muted-foreground);
+}
+
+.cut-facts dd {
+	font-weight: 600;
+}
+
+.cut-book .prep-row {
+	margin-block-start: 0.75rem;
+	border-block-start: 1px solid var(--border);
+	padding-block-start: 0.75rem;
+}
+
+@media (min-width: 54rem) {
+	.cut-review-layout,
+	.cut-facts {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		align-items: start;
+	}
+}

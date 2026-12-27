@@ -452,17 +452,28 @@ export function useMeasurementDialog(
 		const d = dialog.current!;
 		d.showModal();
 		const viewport = window.visualViewport;
+		let frame = 0;
 		function fit() {
 			if (!viewport || viewport.scale !== 1) return;
 			d.style.setProperty("--available", viewport.height + "px");
 			d.style.setProperty("--shift", viewport.offsetTop + "px");
-			const active = document.activeElement;
-			if (active && d.contains(active))
-				active.scrollIntoView({ block: "nearest" });
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(() => {
+				const active = document.activeElement;
+				if (!d.open || !active || !d.contains(active)) return;
+				const field = active.getBoundingClientRect();
+				const panel = d.getBoundingClientRect();
+				const top = panel.top + 8;
+				const bottom =
+					Math.min(panel.bottom, viewport.height + viewport.offsetTop) - 8;
+				if (field.bottom > bottom) d.scrollTop += field.bottom - bottom;
+				else if (field.top < top) d.scrollTop -= top - field.top;
+			});
 		}
 		fit();
 		viewport?.addEventListener("resize", fit);
 		return () => {
+			cancelAnimationFrame(frame);
 			viewport?.removeEventListener("resize", fit);
 			d.close();
 		};

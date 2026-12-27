@@ -282,7 +282,7 @@ export function PricePanel({
 		set.length > 1 &&
 		set.every((v) => named(v) && !v.estimated && v.agreed === null);
 	return (
-		<div className="quote-panel">
+		<div className="quote-panel" data-cut-destination="price" tabIndex={-1}>
 			<div className="quote-summary">
 				<strong className="workshop-value">
 					{i.agreed !== null ? (

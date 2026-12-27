@@ -41,7 +41,12 @@ export function Preparation({ job }: { job: Job }) {
 	const [open, show] = useState(false);
 	return (
 		<>
-			<Button ref={trigger} variant="outline" onClick={() => show(true)}>
+			<Button
+				ref={trigger}
+				data-cut-destination="preparation"
+				variant="outline"
+				onClick={() => show(true)}
+			>
 				Prepare measurements
 			</Button>
 			{open && (

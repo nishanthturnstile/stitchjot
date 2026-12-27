@@ -92,12 +92,18 @@ Choose **Propose target** on a confirmed dimension. Select **As measured**, **In
 
 Select the piece and open **Prepare measurements**. Compare two BODY sittings for its wearer, record what changed, and select eligible readings one at a time. Set the current marks and enter the intended design dimensions. Save changed marks before using **Record missing or stale readings**. The guide opens for the affected paths and returns to the same preparation. After a save, **Saved preparations** keeps its exact sources and **Prepare piece** shows the current checks. Incomplete work can be saved. An estimate and completed measurements both require separate cutting checks.
 
+### Record a hand-drafted cut
+
+On the selected piece, open **Review hand-drafted cut**. Resolve the listed conditions in preparation, price or Customer property. Choose the exact cloth and checked basis, verify your own markings and confirm that the required supplies are ready. Use **I cut this piece** only to record what actually happened. After an interruption, check the original cut receipt before further work. A flagged entry stays on the piece for reconciliation. **Cut history and re-cut** keeps the earlier records and offers a fresh review for a genuine re-cut.
+
 <a id="local-upgrade-through-t011"></a>
 <a id="local-upgrade-through-t012"></a>
 
 <a id="local-upgrade-through-t013"></a>
 
-### Local upgrade through T014
+<a id="local-upgrade-through-t014"></a>
+
+### Local upgrade through T015
 
 Choose the existing Compose project, preserve its secrets and volumes, stop old writers and retain a verified paired backup made with the old release. With PostgreSQL and media available, run the following from the repository root.
 
@@ -111,13 +117,13 @@ docker compose up -d --no-deps app
 curl -fsS "$APP_ORIGIN/health/ready"
 ```
 
-Export APP_ORIGIN to the configured local origin before the health check. For a first installation of the operations roles follow [provisioning](docs/implementation-plans/T004-operations.md#provision-once-per-cluster). Take a fresh encrypted pair and rehearse isolated recovery. Archives through schema 15 need their matching release.
+Export APP_ORIGIN to the configured local origin before the health check. For a first installation of the operations roles follow [provisioning](docs/implementation-plans/T004-operations.md#provision-once-per-cluster). Take a fresh encrypted pair and rehearse isolated recovery. Archives through schema 16 need their matching release.
 
-The migrator checks all seventeen journal entries against SQL timestamps and hashes. T012 applies [0012](apps/web/drizzle/0012_sitting.sql) over [0011](apps/web/drizzle/0011_property.sql). [0013](apps/web/drizzle/0013_sitting_history.sql) updates the sitting revision policy and moves the database to schema 13. T013 applies [0014](apps/web/drizzle/0014_sample.sql) and moves to schema 14. [0015](apps/web/drizzle/0015_sample_review.sql) adds design compatibility tracking and moves to schema 15. Sample revisions recorded before 0015 remain readable in history. Start a fresh assessment to use that intake with the current design. [0016](apps/web/drizzle/0016_preparation.sql) adds preparation revisions and moves to schema 16. The `stitch-v16` archive has twenty-one counts, including sample, sitting and preparation revisions, with attachments last. Investigate any mismatch before resuming writes. Never edit a deployed journal to force an upgrade.
+The migrator checks all eighteen journal entries against SQL timestamps and hashes. T012 applies [0012](apps/web/drizzle/0012_sitting.sql) over [0011](apps/web/drizzle/0011_property.sql). [0013](apps/web/drizzle/0013_sitting_history.sql) updates the sitting revision policy and moves the database to schema 13. T013 applies [0014](apps/web/drizzle/0014_sample.sql) and moves to schema 14. [0015](apps/web/drizzle/0015_sample_review.sql) adds design compatibility tracking and moves to schema 15. Sample revisions recorded before 0015 remain readable in history. Start a fresh assessment to use that intake with the current design. [0016](apps/web/drizzle/0016_preparation.sql) adds preparation revisions and moves to schema 16. [0017](apps/web/drizzle/0017_hand_cut.sql) adds hand-drafted cut history and advances to schema 17. The `stitch-v17` archive has twenty-two counts, including linked cuts, sample, sitting and preparation revisions, with attachments last. Investigate any mismatch before resuming writes. Never edit a deployed journal to force an upgrade.
 
 #### Local upgrade through T009
 
-For a historical T009 or T010 checkout, use that release's migration and recovery tools. Both pricing migrations, [0008](apps/web/drizzle/0008_pricing.sql) and [0009](apps/web/drizzle/0009_pricing_integrity.sql), report archive schema 9. T009 requires both and moves the archive to schema 10. For this checkout use the [T014 upgrade](#local-upgrade-through-t014).
+For a historical T009 or T010 checkout, use that release's migration and recovery tools. Both pricing migrations, [0008](apps/web/drizzle/0008_pricing.sql) and [0009](apps/web/drizzle/0009_pricing_integrity.sql), report archive schema 9. T009 requires both and moves the archive to schema 10. For this checkout use the [T015 upgrade](#local-upgrade-through-t015).
 
 ## Account recovery and backups
 

@@ -133,6 +133,7 @@ export function Pieces({
 										{check && (
 											<span className="piece-attention">Check details</span>
 										)}
+										{prices?.[n]?.currentCut && <small>Cut</small>}
 										{booked && !i.item && <small>New item</small>}
 										{flag && (
 											<span className="piece-attention">

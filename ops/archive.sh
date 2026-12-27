@@ -17,11 +17,11 @@ BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 DO $$
 BEGIN
  IF (SELECT count(*) FROM pg_policies
-     WHERE schemaname='public' AND tablename IN ('workspace','owner','receipt','operator_audit','person','photo_consent','work_order','order_item','item_event','usual_rate','price_quote','price_line','price_allocation','payment','customer_property','item_supply','sitting','sample_revision','preparation','attachment')
+     WHERE schemaname='public' AND tablename IN ('workspace','owner','receipt','operator_audit','person','photo_consent','work_order','order_item','item_event','usual_rate','price_quote','price_line','price_allocation','payment','customer_property','item_supply','sitting','sample_revision','preparation','garment_cut','attachment')
        AND policyname='ops_read' AND cmd='SELECT' AND permissive='PERMISSIVE'
-       AND current_user=ANY(roles) AND qual='true')<>20
+       AND current_user=ANY(roles) AND qual='true')<>21
  OR EXISTS (SELECT FROM pg_policies WHERE schemaname='public'
-       AND tablename IN ('user','workspace','owner','receipt','operator_audit','person','photo_consent','work_order','order_item','item_event','usual_rate','price_quote','price_line','price_allocation','payment','customer_property','item_supply','sitting','sample_revision','preparation','attachment')
+       AND tablename IN ('user','workspace','owner','receipt','operator_audit','person','photo_consent','work_order','order_item','item_event','usual_rate','price_quote','price_line','price_allocation','payment','customer_property','item_supply','sitting','sample_revision','preparation','garment_cut','attachment')
        AND cmd IN ('ALL','SELECT') AND permissive='RESTRICTIVE')
  OR public.archive_counts()<>public.visible_archive_counts()
  THEN RAISE EXCEPTION 'Backup visibility or counts differ'; END IF;
@@ -50,7 +50,7 @@ SQL
   ;;
  stream)
   pg_dump -Fc --snapshot="$snapshot" --strict-names --data-only --enable-row-security --inserts --no-owner --no-privileges \
-    -t public.user -t public.workspace -t public.owner -t public.receipt -t public.operator_audit -t public.person -t public.photo_consent -t public.work_order -t public.order_item -t public.item_event -t public.usual_rate -t public.price_quote -t public.price_line -t public.price_allocation -t public.payment -t public.customer_property -t public.item_supply -t public.sitting -t public.sample_revision -t public.preparation -t public.attachment |
+    -t public.user -t public.workspace -t public.owner -t public.receipt -t public.operator_audit -t public.person -t public.photo_consent -t public.work_order -t public.order_item -t public.item_event -t public.usual_rate -t public.price_quote -t public.price_line -t public.price_allocation -t public.payment -t public.customer_property -t public.item_supply -t public.sitting -t public.sample_revision -t public.preparation -t public.garment_cut -t public.attachment |
     age -R /run/secrets/recipient > "$work/studio.age"
   ;;
  restore)
@@ -61,7 +61,7 @@ SQL
   test "$actual" = "$(cat SHA256SUMS)"
   decrypt() { age -d -i /run/secrets/identity "$1"; }
   counts=$(decrypt counts.age)
-  [[ $counts =~ ^[0-9]+(,[0-9]+){20}$ ]]
+  [[ $counts =~ ^[0-9]+(,[0-9]+){21}$ ]]
   export EXPECTED_COUNTS="$counts"
   decrypt studio.age >/dev/null
   # The lock, empty check, load and validation share one connection. A
@@ -72,7 +72,7 @@ BEGIN ISOLATION LEVEL READ COMMITTED;
 SELECT pg_advisory_xact_lock(3004);
 DO $$
 BEGIN
- IF public.archive_counts()<>'0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0'
+ IF public.archive_counts()<>'0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0'
     OR EXISTS(SELECT FROM pg_roles WHERE rolname='stitch_app' AND rolcanlogin)
  THEN RAISE EXCEPTION 'Target must be isolated and empty'; END IF;
 END $$;

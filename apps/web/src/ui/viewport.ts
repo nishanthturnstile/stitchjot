@@ -17,6 +17,7 @@ export function useKeyboardClearance() {
 				!viewport ||
 				Math.abs(viewport.scale - 1) > 0.01 ||
 				!(field instanceof HTMLElement) ||
+				field.closest("dialog.body-book[open]") ||
 				!field.matches('input, textarea, select, [contenteditable="true"]')
 			) {
 				root.style.removeProperty("--keyboard-overlap");

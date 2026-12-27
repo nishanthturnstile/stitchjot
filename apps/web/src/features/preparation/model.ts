@@ -879,8 +879,8 @@ export function resolvePreparation(r: Records, i: Input, cutoffs: ChangeTimes) {
 					id === "back_overlap",
 			),
 		]);
-	const complete =
-		rule.supported &&
+	const currentBody =
+		rule.known &&
 		i.confirmed &&
 		i.closure !== "Unknown" &&
 		!i.asymmetry &&
@@ -888,19 +888,49 @@ export function resolvePreparation(r: Records, i: Input, cutoffs: ChangeTimes) {
 		(i.style !== "Straight pant" || !!rise) &&
 		!designGap(designRows.map((d) => d.key)) &&
 		!bodyWarnings.length;
-	const state = complete
-		? "Measurements complete"
-		: rule.known &&
-				(!estimateGap || sampleEstimate) &&
-				i.confirmed &&
-				i.closure !== "Unknown"
-			? "Enough to estimate"
-			: "Incomplete";
+	const sampleBasis =
+		sampleEstimate &&
+		i.confirmed &&
+		i.closure !== "Unknown" &&
+		!bodyWarnings.length;
+	const state =
+		rule.supported && currentBody
+			? "Measurements complete"
+			: rule.known &&
+					(!estimateGap || sampleEstimate) &&
+					i.confirmed &&
+					i.closure !== "Unknown"
+				? "Enough to estimate"
+				: "Incomplete";
 
 	return {
 		state,
+		currentBody,
+		sampleBasis,
 		bodyRows,
 		designRows,
+		bodyCutGaps: bodyRows
+			.filter(({ field }) => !accepted.has(field.key))
+			.map(
+				({ field, reason, eligible, stable, aged }) =>
+					field.label +
+					" · " +
+					(aged
+						? "This reading is past its remeasurement date. Retake it in preparation."
+						: eligible && !stable
+							? "Choose the current reading."
+							: reason),
+			),
+		designCutGaps: designRows
+			.filter((row) => !row.filled && !pairedDesign(row.key))
+			.map(
+				(row) =>
+					row.label +
+					" · " +
+					(row.invalid
+						? "Check the dimension."
+						: "Record the agreed dimension."),
+			),
 		sampleRows,
 		warnings: [...warnings, ...bodyWarnings],
 		notes: [

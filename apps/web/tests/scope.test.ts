@@ -1,3 +1,4 @@
+import { recordCut } from "../src/features/cuts/store.server";
 import { prepare } from "../src/features/preparation/store.server";
 import {
 	startInput,
@@ -35,7 +36,7 @@ test("scoped transactions, lost reply, forged scope, rollback and concurrent sav
 					"select count(*)::int as n from drizzle.__drizzle_migrations",
 				)
 			).rows[0].n,
-		).toBe(17);
+		).toBe(18);
 		expect((await admin.query("select 1 from owner")).rowCount).toBe(0);
 		for (const id of [a, b]) {
 			await admin.query(
@@ -1486,6 +1487,76 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 			},
 		});
 		expect(await preparation(savePrep)).toEqual(savedPrep);
+		const cut = (q: unknown, user: Identity = a) =>
+			run(pool, user, true, (c) => recordCut(c, q));
+		const cutIdentity = { order: familyId, item: pair, wearer: contact };
+		expect(await cut({ op: "open", ...cutIdentity }, b)).toEqual({
+			status: "denied",
+		});
+		expect(await cut({ op: "open", ...cutIdentity, wearer })).toEqual({
+			status: "denied",
+		});
+		expect(await cut({ op: "open", ...cutIdentity, item })).toEqual({
+			status: "denied",
+		});
+		const review = await cut({ op: "open", ...cutIdentity });
+		if (review.status !== "open") throw Error("Open cut review");
+		expect(review.history).toEqual([]);
+		expect(review.review.bases).toEqual([]);
+		const cutCommand = uuid();
+		const cutAttempt = {
+			op: "save",
+			...cutIdentity,
+			command: cutCommand,
+			token: review.token,
+			materialToken: "0".repeat(64),
+			material: uuid(),
+			basis: "SAMPLE",
+			use: "Agreed cloth",
+			day: review.review.today,
+			marks: "Synthetic marking check",
+			markings: true,
+			independentDraft: true,
+			suppliesReady: true,
+			actual: true,
+			prior: null,
+			reason: "",
+			extra: { raw: "", unit: "in" },
+		};
+		expect(await cut(cutAttempt)).toMatchObject({ status: "blocked" });
+		expect(
+			await cut({
+				op: "check",
+				...cutIdentity,
+				command: cutCommand,
+				flag: false,
+			}),
+		).toEqual({ status: "missing" });
+		const flagged = { ...cutAttempt, token: "0".repeat(64) };
+		expect(await cut({ ...flagged, independentDraft: undefined })).toEqual({
+			status: "invalid",
+		});
+		expect(await cut(flagged)).toEqual({ status: "discrepancy" });
+		expect(await cut(flagged)).toEqual({ status: "discrepancy" });
+		expect(await cut({ ...flagged, marks: "Different markings" })).toEqual({
+			status: "conflict",
+		});
+		const resolve = {
+			op: "resolve",
+			...cutIdentity,
+			attempt: cutCommand,
+			noCut: true,
+		};
+		expect(await cut(resolve, b)).toEqual({ status: "denied" });
+		expect(await cut(resolve)).toEqual({ status: "resolved" });
+		expect(await cut(resolve)).toEqual({ status: "resolved" });
+		expect(await cut({ op: "open", ...cutIdentity })).toMatchObject({
+			review: { discrepancy: false },
+			reviews: [{ attempt: cutCommand, resolved: true }],
+			history: [],
+		});
+		expect(await cut(flagged)).toEqual({ status: "discrepancy" });
+
 		const beforeReturn = await preparation(openPrep);
 		if (beforeReturn.status !== "open") throw Error("Open preparation");
 		const stalePrep = {

@@ -216,7 +216,11 @@ export function Property({
 		>
 			<div className="property-header">
 				<div>
-					<h2 tabIndex={-1} data-property-heading>
+					<h2
+						tabIndex={-1}
+						data-property-heading
+						data-cut-destination="property"
+					>
 						<Package aria-hidden /> Customer property
 					</h2>
 					<p className="client-hint">

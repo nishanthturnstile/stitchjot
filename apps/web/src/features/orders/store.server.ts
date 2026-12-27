@@ -35,7 +35,7 @@ const header = `${moneySql},o.id,o.booked is not null as booked,coalesce(o.conta
  coalesce(f.name,'') as family,coalesce(o.booking::text,'') as booking`;
 const brief = `${summarySql},'item',i.id,'position',i.position,'wearer',coalesce(i.wearer::text,''),'name',coalesce(p.name,''),
  'trial',coalesce(i.trial::text,''),'delivery',coalesce(i.delivery::text,''),
- 'job',i.job,'custom',i.custom,'hold',i.hold,'quantity',i.quantity,'setNo',i.set_no`;
+ 'job',i.job,'custom',i.custom,'hold',i.hold,'currentCut',i.current_cut,'quantity',i.quantity,'setNo',i.set_no`;
 const joins = `from work_order o join order_item i on (i.workspace,i.order_id)=(o.workspace,o.id)
  left join person f on (f.workspace,f.id)=(o.workspace,o.contact)
  left join person p on (p.workspace,p.id)=(i.workspace,i.wearer)
@@ -45,7 +45,7 @@ async function read(
 	q: Extract<RequestData, { op: "list" | "open" }>,
 ): Promise<Result> {
 	if (q.op === "open") {
-		const order = await load(c, q.id);
+		const order = await loadOrder(c, q.id);
 		return order ? { status: "opened", order } : { status: "missing" };
 	}
 	const limit = 20;
@@ -84,7 +84,7 @@ async function read(
 	};
 }
 // One statement keeps history, photo visibility and revision on one snapshot.
-async function load({ tx, workspace }: Context, id: string) {
+export async function loadOrder({ tx, workspace }: Context, id: string) {
 	const row = (
 		await tx.query<Omit<Order, "prices"> & { prices: Stored[] }>(
 			`select ${header},${ownersSql},${snapshotsSql},${historySql},coalesce(f.version,0) as "contactVersion",
@@ -167,7 +167,7 @@ function matchesIntent(q: Write, fingerprint: string) {
 }
 export async function orders(c: Context, q: RequestData): Promise<Result> {
 	if (q.op === "slip") {
-		const order = await load(c, q.id);
+		const order = await loadOrder(c, q.id);
 		if (!order) return { status: "missing" };
 		if (!order.booked) return { status: "blocked" };
 		if (!isDeepStrictEqual(q, slipRequest(order)))
@@ -214,7 +214,7 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 		);
 		return { status: "abandoned" };
 	}
-	const old = q.op !== "rate" && q.id ? await load(c, q.id) : undefined;
+	const old = q.op !== "rate" && q.id ? await loadOrder(c, q.id) : undefined;
 	if (q.op !== "rate" && q.id && !old) return { status: "missing" };
 	if (q.op !== "rate" && (old?.version ?? 0) !== q.version)
 		return { status: "conflict" };
@@ -257,7 +257,12 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 		if (q.op === "split") {
 			// Derive the partition exclusively from the locked record. No new
 			// commitment, duplicated photo, or implicit release of a hold.
-			if (target.estimated || target.quantity <= 1 || old.archived)
+			if (
+				target.currentCut ||
+				target.estimated ||
+				target.quantity <= 1 ||
+				old.archived
+			)
 				return { status: "blocked" };
 			const remaining = target.quantity - 1;
 			const child = await storePiece(
@@ -305,7 +310,7 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 		if (
 			old?.items.some(
 				(i, n) =>
-					(i.articles.length || i.supplies.length) &&
+					(i.currentCut || i.articles.length || i.supplies.length) &&
 					(old.contact !== q.contact || i.wearer !== q.items[n]?.wearer),
 			)
 		)

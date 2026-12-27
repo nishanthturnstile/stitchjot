@@ -1,5 +1,11 @@
 // Invoked only inside the two-project rehearsal. Never write browser state
 // or print the synthetic cookie, password, reset sheet or attachment.
+import {
+	fillActualCut,
+	preparePant,
+	receiveCutCloth,
+	revisePantLength,
+} from "./manual-cut.ts";
 import { createHash } from "node:crypto";
 import { chromium, expect } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -11,9 +17,109 @@ if (
 	throw Error("Disposable targets only");
 const browser = await chromium.launch();
 try {
-	const page = await browser.newPage({ baseURL });
+	const context = await browser.newContext({ baseURL });
+	const page = await context.newPage();
 	const button = (name) =>
 		page.getByRole("button", { name, exact: true }).click();
+	async function cutHistory(source) {
+		await page.getByRole("button", { name: /Straight pant.*Set 1/ }).click();
+		const book = page.getByRole("dialog");
+		if (source) {
+			await button("Resume work");
+			await button("Update Lining");
+			await page.getByLabel("Supply status").selectOption("Received");
+			await button("Save supply");
+			await receiveCutCloth(page, "Workshop cotton");
+			await preparePant(page);
+			await button("Review hand-drafted cut");
+			await fillActualCut(page, "Workshop cotton");
+			await button("Record actual cut");
+			const other = await page.context().newPage();
+			try {
+				await other.goto(page.url());
+				await other
+					.getByRole("button", { name: /Straight pant.*Set 1/ })
+					.click();
+				await other
+					.getByRole("button", { name: "Update Lining", exact: true })
+					.click();
+				await other.getByLabel("Supply status").selectOption("Still needed");
+				await other
+					.getByRole("button", { name: "Save supply", exact: true })
+					.click();
+				await expect(other.locator(".property")).toContainText(
+					"Customer · Still needed",
+				);
+				await button("I cut this piece");
+				await expect(book.getByRole("alert")).toContainText(
+					"needs reconciliation",
+				);
+				page.once("dialog", (prompt) => prompt.accept());
+				await button("I checked and no cut took place");
+				await expect(book).toContainText("Reconciled · No cut took place");
+			} finally {
+				await other.close();
+			}
+			await button("Close");
+			await page.reload();
+			await page.getByRole("button", { name: /Straight pant.*Set 1/ }).click();
+			await button("Update Lining");
+			await page.getByLabel("Supply status").selectOption("Received");
+			await button("Save supply");
+			await button("Review hand-drafted cut");
+			await fillActualCut(page, "Workshop cotton");
+			await button("Record actual cut");
+			await button("I cut this piece");
+			await expect(
+				book.getByRole("heading", { name: "Cut 1 recorded" }),
+			).toBeFocused();
+			await button("Close");
+			await revisePantLength(page, "950");
+			await button("Cut history and re-cut");
+			await fillActualCut(page, "Workshop cotton", true);
+			await button("Record actual re-cut");
+			await button("I cut this piece");
+			await expect(
+				book.getByRole("heading", { name: "Cut 2 recorded" }),
+			).toBeFocused();
+		} else {
+			await button("Cut history and re-cut");
+			await expect(book).toContainText("Reconciled · No cut took place");
+			await button("Cut history");
+			const current = book
+				.locator("details")
+				.filter({ has: page.getByText(/^Cut 2 ·/) });
+			await current.locator("summary").first().click();
+			await expect(current).toContainText("Re-cut of cut 1");
+			await expect(current).toContainText("Extra cloth ½″ in");
+			await current
+				.getByText("Readings and design used", { exact: true })
+				.click();
+			await expect(current).toContainText("Finished side length · 95 cm");
+		}
+		await book.getByText(/^Cut 1 ·/).click();
+		const original = book
+			.locator("details")
+			.filter({ has: page.getByText(/^Cut 1 ·/) });
+		await expect(original).toContainText(
+			"Checked the waist, both legs and grain",
+		);
+		await original
+			.getByText("Readings and design used", { exact: true })
+			.click();
+		await expect(original).toContainText("Finished side length · 94 cm");
+		await expect(original).toContainText("Waist tie");
+		await button("Close");
+		if (source) {
+			await button("Update Lining");
+			await page.getByLabel("Supply status").selectOption("Still needed");
+			await button("Save supply");
+			await button("Put on hold");
+			await page.getByLabel("Reason for hold").fill("Waiting for lining");
+			await button("Confirm hold");
+		}
+	}
+
 	async function sampleHistory(source) {
 		await button("Sample measurements");
 		const book = page.getByRole("dialog");
@@ -140,8 +246,7 @@ try {
 		await expect(
 			book.locator(".body-history-entry").filter({ hasText: "Tie mark B" }),
 		).toContainText("32 in");
-		await button("All sittings");
-		await book.getByRole("button", { name: /Sitting · revision 1/ }).click();
+		await button("View previous revision");
 		await expect(book).toContainText("34½″");
 		await book.getByLabel("Display unit").selectOption("cm");
 		await expect(book).toContainText("87.63 cm");
@@ -238,6 +343,7 @@ try {
 			await button("Save preparation");
 		} else {
 			await button("Saved preparations");
+			await book.getByLabel("Preparation revision").selectOption("2");
 		}
 		await expect(book).toContainText("Saved preparation · revision 2");
 		await expect(book).toContainText("35 1/8");
@@ -350,6 +456,7 @@ try {
 		await expect(page.locator(".money-balance")).toHaveText("₹1,700 due");
 		await property(process.argv[2] === "source");
 		await compareCopy();
+		await cutHistory(true);
 		const cookies = await page.context().cookies();
 		if (!cookies.length) throw Error();
 		writeFileSync(
@@ -445,14 +552,20 @@ try {
 		await expect(page.getByRole("heading", { name: /4 pieces/ })).toBeVisible();
 		await page.getByRole("button", { name: /Straight pant.*Set 1/ }).click();
 		await expect(
-			page.getByText("Placed on hold: Waiting for lining"),
+			page.getByRole("button", { name: "Resume work", exact: true }),
 		).toBeVisible();
+		await expect(
+			page
+				.locator(".order-events")
+				.getByText("Placed on hold: Waiting for lining", { exact: true }),
+		).toHaveCount(2);
 		await expect(page.locator(".property .client-photos")).toHaveCount(1);
 		await expect(
 			page.locator(".job-sheet > section:not(.property) .client-photos"),
 		).toHaveCount(0);
 		await page.locator(".quote-history summary").click();
 		await expect(page.locator(".quote-history")).toContainText("₹350");
+		await cutHistory(false);
 		await button("Orders");
 		await button("Usual rates");
 		await expect(page.locator(".rate-list")).toContainText("Cotton blouse");
@@ -469,7 +582,9 @@ try {
 		);
 	}
 } catch (error) {
-	const line = error.stack?.match(/reopen-restore.mjs:(\d+)/)?.[1];
+	const line = error.stack?.match(
+		/(?:manual-cut.ts|reopen-restore.mjs):(\d+)/,
+	)?.[0];
 	throw Error("Isolated owner access check failed at step " + line);
 } finally {
 	await browser.close();

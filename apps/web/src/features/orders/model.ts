@@ -361,6 +361,7 @@ export type Brief = Pick<
 	hold: string | null;
 	agreed: string | null;
 	estimated: { amount: string | null } | null;
+	currentCut?: string | null;
 };
 export type Row = Header & { items: Brief[] };
 export type Item = Brief &
@@ -371,7 +372,7 @@ export type Item = Brief &
 		articles: Article[];
 		supplies: Supply[];
 		events: {
-			action: (typeof operations)[number] | "add";
+			action: (typeof operations)[number] | "add" | "cut" | "recut";
 			reason: string | null;
 			at: string;
 			version: number;

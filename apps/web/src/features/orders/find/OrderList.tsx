@@ -33,12 +33,22 @@ import {
 	type Row,
 } from "../model";
 
-export function Status({ row }: { row: { booked: boolean } }) {
+export function Status({
+	row,
+}: {
+	row: { booked: boolean; items?: Row["items"]; currentCut?: string | null };
+}) {
 	const Icon = row.booked ? CircleCheck : FilePenLine;
 	return (
 		<span className="job-status" data-booked={row.booked}>
 			<Icon aria-hidden />
-			{row.booked ? "Booked" : "Draft"}
+			{row.booked
+				? row.currentCut
+					? "Cut"
+					: row.items?.some((item) => item.currentCut)
+						? "In progress"
+						: "Booked"
+				: "Draft"}
 		</span>
 	);
 }
