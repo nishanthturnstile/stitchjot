@@ -24,7 +24,7 @@ else
  # The isolated target must be empty, including unreferenced keys.
  s3 "$bucket/?list-type=2&max-keys=1" | grep -q '<KeyCount>0</KeyCount>'
 fi
-{ echo 'stitch-v17'; sha256sum studio.age counts.age; cat; } >"$tmp/expected"
+{ echo 'stitch-v19'; sha256sum studio.age counts.age; cat; } >"$tmp/expected"
 if [[ $mode == restore ]]; then
  age -d -i /run/secrets/identity manifest.age >"$tmp/actual"
  cmp "$tmp/actual" "$tmp/expected" >/dev/null

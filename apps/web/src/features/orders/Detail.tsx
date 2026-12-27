@@ -1,3 +1,15 @@
+import { cn } from "@/lib/utils";
+import { balanceLabel, totals } from "./payment/ledger";
+import {
+	bookingAfterWork,
+	canDeliver,
+	canRecordProgress,
+	closed,
+	finishing,
+	nextSteps,
+	stepLabel,
+} from "./progress/model";
+import type { ProgressTask } from "./progress/Editor";
 import { Cuts } from "../cuts/Cuts";
 import { Preparation } from "../preparation/Preparation";
 import { Samples } from "../samples/Samples";
@@ -35,6 +47,7 @@ import {
 	caption,
 	type Job,
 	jobFor,
+	services,
 	formatDay,
 	missing,
 	measurementStatus,
@@ -52,6 +65,14 @@ const actions = {
 	resume: "Resumed",
 	cut: "Hand-drafted cut recorded",
 	recut: "Hand-drafted re-cut recorded",
+	stitch: "Stitching started",
+	trial: "Trial recorded",
+	ready: "Finishing checked · Ready",
+	restitch: "Returned to stitching",
+	"retry-trial": "Returned to trial",
+	deliver: "Handed over",
+	cancel: "Cancelled",
+	repair: "Linked repair draft created",
 };
 export function Summary({
 	compact = false,
@@ -255,6 +276,7 @@ export function Detail({
 	zone,
 	begin,
 	resume,
+	progress,
 }: {
 	order: Order;
 	selected: number;
@@ -270,8 +292,22 @@ export function Detail({
 		addition?: "add" | "copy",
 	) => void;
 	resume: () => void;
+	progress?: ((task: ProgressTask) => void) | undefined;
 }) {
 	const o = jobFor(order, order.items[selected]!);
+	const done = closed(o);
+	const familyOrder = order.items.length > 1;
+	const noCut = services.some((job) => job === o.job);
+	const readyCount = order.items.filter(canDeliver).length;
+	const progressOpen = canRecordProgress(order);
+	const deliveryAction = progress && progressOpen && readyCount > 0;
+	function jump(selector: string) {
+		const target = document.querySelector<HTMLElement>(selector);
+		target?.focus({ preventScroll: true });
+		target?.scrollIntoView({ block: "start" });
+	}
+	const actionsForPiece = progressOpen ? nextSteps(o, noCut) : [];
+	const handedOver = o.events.find((e) => e.action === "deliver");
 	const outstanding = o.articles.filter((a) => a.owner && !a.returned).length;
 	const money = o.booked && (
 		<Money
@@ -308,7 +344,7 @@ export function Detail({
 									<span className="order-day">{formatDay(o.booking)}</span>
 								</p>
 							</div>
-							<Status row={o} />
+							<Status row={{ booked: o.booked, stage: order.stage }} />
 						</div>
 						{!o.booked && (
 							<div className="client-bar">
@@ -331,6 +367,30 @@ export function Detail({
 						<p className="workshop-value order-price">
 							Order · {pricingLabel(order.items)}
 						</p>
+						{o.booked && progress && (
+							<div className="piece-progress-actions order-progress-shortcuts">
+								{deliveryAction && (
+									<Button
+										data-progress="deliver"
+										onClick={() => progress("deliver")}
+									>
+										Review handover
+									</Button>
+								)}
+								<Button
+									variant="outline"
+									onClick={() => jump(".job-identity h2")}
+								>
+									Go to item {o.position}
+								</Button>
+								<Button
+									variant="outline"
+									onClick={() => jump("#order-obligations")}
+								>
+									{balanceLabel(totals(order.money))}
+								</Button>
+							</div>
+						)}
 						<Pieces
 							prices={order.items}
 							items={order.items}
@@ -365,26 +425,91 @@ export function Detail({
 					{...o}
 				>
 					<div className="piece-work">
+						{o.repairOf && (
+							<Link
+								className={cn(
+									buttonVariants({ variant: "link" }),
+									"h-auto w-fit max-w-full justify-start whitespace-normal text-left",
+								)}
+								to="/orders"
+								search={{ id: o.repairOf.order, item: o.repairOf.item }}
+							>
+								Original delivery · Item {o.repairOf.position} ·{" "}
+								{o.repairOf.job}
+							</Link>
+						)}
+						{handedOver?.day && <p>Handed over {formatDay(handedOver.day)}</p>}
+						{progressOpen && noCut && !o.progress && (
+							<p className="client-hint">This service starts with stitching.</p>
+						)}
+						{o.booked && !o.archived && !done && !progressOpen && (
+							<p className="client-hint">
+								{bookingAfterWork(order, o.booking)
+									? "Use Edit details to set the booking date on or before the first recorded work."
+									: "Progress and cancellation open on " + formatDay(o.booking) + "."}
+							</p>
+						)}
+						{progress && o.booked && !o.archived && (
+							<div className="piece-progress-actions">
+								{actionsForPiece.map((step) => (
+									<Button
+										key={step}
+										data-progress={step}
+										variant={
+											step === "trial" ||
+											step === "restitch" ||
+											step === "retry-trial"
+												? "outline"
+												: "default"
+										}
+										onClick={() => progress(step)}
+									>
+										{step === "stitch" && o.progress === "Trial"
+											? "Return to stitching"
+											: stepLabel[step]}
+									</Button>
+								))}
+								{!familyOrder && deliveryAction && (
+									<Button
+										data-progress="deliver"
+										onClick={() => progress("deliver")}
+									>
+										Review handover
+									</Button>
+								)}
+								{o.progress === "Delivered" && (
+									<Button
+										data-progress="repair"
+										variant="outline"
+										onClick={() => progress("repair")}
+									>
+										Start linked repair
+									</Button>
+								)}
+							</div>
+						)}
 						{o.booked && measurementStatus(o) && (
 							<p className="client-hint">{measurementStatus(o)}</p>
 						)}
 						<div className="piece-work-actions">
-							<Button
-								variant={
-									o.hold ||
-									(o.booked && o.agreed === null) ||
-									(ready && order.items.length === 1)
-										? "outline"
-										: "default"
-								}
-								data-return="edit"
-								data-cut-booking-fallback={!o.booked || undefined}
-								onClick={() => begin("edit")}
-							>
-								<Pencil aria-hidden data-icon="inline-start" />
-								{o.booked ? "Edit details" : "Edit draft"}
-							</Button>
-							{o.wearer && o.job && (
+							{!done && (
+								<Button
+									variant={
+										o.hold ||
+										(o.booked && o.agreed === null) ||
+										(ready && order.items.length === 1)
+											? "outline"
+											: "default"
+									}
+									data-return="edit"
+									data-cut-booking-fallback={!o.booked || undefined}
+									onClick={() => begin("edit")}
+								>
+									<Pencil aria-hidden data-icon="inline-start" />
+									{o.booked ? "Edit details" : "Edit draft"}
+								</Button>
+							)}
+							{o.wearer && o.job && (!done || o.currentCut) && (
 								<Cuts key={"cut:" + o.item + o.wearer} job={o} />
 							)}
 							{o.wearer && o.job && (
@@ -394,10 +519,10 @@ export function Detail({
 									item={o.item}
 								/>
 							)}
-							{o.booked && o.quantity === 1 && o.wearer && (
+							{!done && o.booked && o.quantity === 1 && o.wearer && (
 								<Samples key={"sample:" + o.item + o.wearer} job={o} />
 							)}
-							{o.quantity === 1 && o.wearer && o.job && (
+							{!done && o.quantity === 1 && o.wearer && o.job && (
 								<Preparation key={"prepare:" + o.item + o.wearer} job={o} />
 							)}
 							{o.booked && o.quantity === 1 && (
@@ -417,9 +542,38 @@ export function Detail({
 								</Button>
 							)}
 						</div>
+						{progress &&
+							o.booked &&
+							(o.currentCut || o.progress || (!done && !o.archived)) && (
+								<div className="piece-progress-actions">
+									{(o.currentCut || o.progress) && (
+										<Button
+											variant="outline"
+											onClick={() => jump("#piece-progress-history")}
+										>
+											View piece history
+										</Button>
+									)}
+							{progressOpen && !done && (
+										<Button
+											data-progress="cancel"
+											variant="outline"
+											onClick={() => progress("cancel")}
+										>
+											{o.quantity > 1
+												? `Cancel ${o.quantity} pieces`
+												: "Cancel piece"}
+										</Button>
+									)}
+								</div>
+							)}
 					</div>
 				</Summary>
-				{money}
+				{money && (
+					<div id="order-obligations" tabIndex={-1}>
+						{money}
+					</div>
+				)}
 				{o.booked && order.items.length > 1 && (
 					<p className="client-hint">
 						Payments cover the whole order. The item price below is this piece’s
@@ -437,7 +591,7 @@ export function Detail({
 					zone={zone}
 					begin={price}
 				/>
-				{o.quantity > 1 && (
+				{!done && o.quantity > 1 && (
 					<SplitQuantity
 						order={order}
 						key={order.version}
@@ -475,7 +629,7 @@ export function Detail({
 							Resume work
 						</Button>
 					)}
-					{o.booked && !o.hold && (
+					{o.booked && !o.hold && !done && (
 						<Button
 							variant="outline"
 							data-return="hold"
@@ -560,7 +714,7 @@ export function Detail({
 				)}
 			</section>
 			<section>
-				<h2>
+				<h2 id="piece-progress-history" tabIndex={-1}>
 					<History aria-hidden />
 					{order.items.length > 1
 						? "History · Item " + (selected + 1)
@@ -575,6 +729,18 @@ export function Detail({
 									? " · Quantity " + e.quantity
 									: ""}
 								{e.reason && ": " + e.reason}
+								{e.checks && (
+									<small className="block">
+										{finishing
+											.map((label, n) => label + " · " + e.checks![n])
+											.join(" / ")}
+									</small>
+								)}
+								{e.disposition && (
+									<small className="block">
+										{rupees(e.fee ?? "0")} retained · {e.disposition}
+									</small>
+								)}
 							</span>
 							<time dateTime={e.at}>
 								{new Date(e.at).toLocaleString("en-IN", {

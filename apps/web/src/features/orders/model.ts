@@ -1,4 +1,11 @@
 import {
+	closed,
+	cancellationInput,
+	progressInput,
+	type SavedStage,
+	type Step,
+} from "./progress/model";
+import {
 	propertyChange,
 	type Article,
 	type Supply,
@@ -102,7 +109,12 @@ export function missing(
 }
 
 export function measurementStatus(item: Brief) {
-	if (item.currentCut || !garments.some((job) => job === item.job)) return;
+	if (
+		closed(item) ||
+		item.currentCut ||
+		!garments.some((job) => job === item.job)
+	)
+		return;
 	return item.preparationStatus ?? "Measurements to prepare";
 }
 export function bookingDateErrors({
@@ -151,6 +163,7 @@ const operations = [
 	"resume",
 	"split",
 ] as const;
+const lifecycle = ["progress", "deliver", "cancel", "repair"] as const;
 export const writeReply = z.discriminatedUnion("status", [
 	z.strictObject({
 		status: z.literal("saved"),
@@ -158,6 +171,7 @@ export const writeReply = z.discriminatedUnion("status", [
 		version: z.int().positive(),
 		op: z.enum([
 			...operations,
+			...lifecycle,
 			"property",
 			"payment",
 			"photo",
@@ -188,8 +202,10 @@ export function confirmReply(input: unknown, photo: boolean, expected?: Write) {
 		((reply.op === "photo") !== photo ||
 			(expected &&
 				(reply.op !== expected.op ||
-					(expected.id && reply.id !== expected.id) ||
-					reply.version !== expected.version + 1)))
+					(expected.op === "repair"
+						? reply.version !== 1
+						: (expected.id && reply.id !== expected.id) ||
+							reply.version !== expected.version + 1))))
 	)
 		throw Error("Unexpected save acknowledgement");
 	return reply;
@@ -338,6 +354,28 @@ export const requestSchema = z.discriminatedUnion("op", [
 		version,
 		estimate: id,
 	}),
+	z.strictObject({
+		op: z.literal("progress"),
+		...existing,
+		progress: progressInput,
+	}),
+	z.strictObject({
+		op: z.literal("deliver"),
+		command: id,
+		id,
+		version,
+		pieces: z
+			.array(id)
+			.min(1)
+			.max(100)
+			.refine((items) => new Set(items).size === items.length),
+	}),
+	z.strictObject({
+		op: z.literal("cancel"),
+		...existing,
+		cancellation: cancellationInput,
+	}),
+	z.strictObject({ op: z.literal("repair"), ...existing }),
 	z.strictObject({ op: z.literal("split"), ...existing }),
 	z.strictObject({ op: z.literal("hold"), ...existing, reason }),
 	z.strictObject({ op: z.literal("resume"), ...existing }),
@@ -354,6 +392,7 @@ export type Header = {
 	contact: string;
 	booking: string;
 	booked: boolean;
+	stage?: string;
 };
 export type Brief = Pick<
 	Piece,
@@ -366,6 +405,15 @@ export type Brief = Pick<
 	agreed: string | null;
 	estimated: { amount: string | null } | null;
 	currentCut?: string | null;
+	progress?: SavedStage | null;
+	linkedRepair?: boolean;
+	retainedFee?: string | null;
+	repairOf?: {
+		order: string;
+		item: string;
+		position: number;
+		job: string;
+	} | null;
 	hasPreparation?: boolean;
 	preparationStatus?:
 		| "Incomplete"
@@ -382,7 +430,19 @@ export type Item = Brief &
 		articles: Article[];
 		supplies: Supply[];
 		events: {
-			action: (typeof operations)[number] | "add" | "cut" | "recut";
+			action:
+				| (typeof operations)[number]
+				| Step
+				| "add"
+				| "cut"
+				| "recut"
+				| "deliver"
+				| "cancel"
+				| "repair";
+			day?: string | null;
+			checks?: string[] | null;
+			fee?: string | null;
+			disposition?: string | null;
 			reason: string | null;
 			at: string;
 			version: number;
@@ -396,6 +456,7 @@ export type Order = Header & {
 	prices: Snapshot[];
 	payments: Payment[];
 	today: string;
+	firstWorkDay: string | null;
 	contactVersion: number;
 	archived: boolean;
 	items: Item[];
@@ -421,5 +482,10 @@ export type Result =
 	| { status: "unavailable"; requestId: string }
 	| {
 			status:
-				"denied" | "invalid" | "conflict" | "missing" | "blocked" | "abandoned";
+				| "denied"
+				| "invalid"
+				| "conflict"
+				| "missing"
+				| "blocked"
+				| "abandoned";
 	  };

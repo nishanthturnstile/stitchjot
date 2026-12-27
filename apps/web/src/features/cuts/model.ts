@@ -68,6 +68,7 @@ export type Choices = {
 };
 export type Review = {
 	booked: boolean;
+	progress?: string | null;
 	booking: string;
 	quantity: number;
 	garment: boolean;
@@ -248,6 +249,10 @@ export function cutConditions(r: Review, c: Choices) {
 	const issues: { text: string; step: CutStep | undefined }[] = [];
 	const add = (text: string, step?: CutStep) => issues.push({ text, step });
 
+	if (r.progress === "Delivered" || r.progress === "Cancelled")
+		add("This piece is closed. Its cut history is available.");
+	if (r.progress === "Ready")
+		add("Return this piece to stitching or trial before recording a re-cut.");
 	if (!r.booked) add("Book this garment before recording a cut.", "booking");
 	if (!r.garment) add("This service does not require a production cut.");
 	else if (!r.protocolAvailable)

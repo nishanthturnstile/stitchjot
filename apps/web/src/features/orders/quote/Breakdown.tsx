@@ -3,6 +3,7 @@ import { Button } from "@/ui/button";
 import { caption, title, type Order, type Item } from "../model";
 import {
 	calculate,
+	estimateFor,
 	paise,
 	pricingLabel,
 	rupees,
@@ -252,7 +253,9 @@ export function History({
 export type Scope = "single" | "set" | "extra";
 export function targets(order: Order, selected: number, scope: Scope) {
 	const i = order.items[selected]!;
-	return scope === "set" ? order.items.filter((v) => v.setNo === i.setNo) : [i];
+	return scope === "set"
+		? order.items.filter((v) => v.setNo === i.setNo && v.progress !== "Cancelled")
+		: [i];
 }
 export function related(order: Order, i: Item) {
 	return order.prices.filter((q) =>
@@ -272,15 +275,21 @@ export function PricePanel({
 }) {
 	const i = order.items[selected]!;
 	const history = related(order, i);
-	const pending = history.find((p) => p.state === "estimate");
+	const pending = estimateFor(order, i.item);
 	const shared = history.find((p) => p.setNo !== null);
 	const set = targets(order, selected, "set");
 	const named = (v: Item) =>
 		v.job && v.wearer && (!v.job.startsWith("Other ") || v.custom);
 	const available =
 		i.setNo &&
+		i.progress !== "Cancelled" &&
 		set.length > 1 &&
-		set.every((v) => named(v) && !v.estimated && v.agreed === null);
+		set.every(
+			(v) =>
+				named(v) &&
+				!v.estimated &&
+				v.agreed === null,
+		);
 	return (
 		<div className="quote-panel" data-cut-destination="price" tabIndex={-1}>
 			<div className="quote-summary">
@@ -290,9 +299,12 @@ export function PricePanel({
 					) : (
 						<Tag aria-hidden />
 					)}
-					{pricingLabel([i])}
+					{i.progress === "Cancelled"
+						? "Cancellation fee " + rupees(i.retainedFee ?? "0")
+						: pricingLabel([i])}
 				</strong>
 				{!order.archived &&
+					i.progress !== "Cancelled" &&
 					(named(i) ? (
 						<div className="client-actions">
 							{pending ? (
@@ -373,7 +385,7 @@ export function PricePanel({
 					Save an estimate now. Book the order before confirming the price.
 				</p>
 			)}
-			{pending && order.booked && (
+			{pending && i.progress !== "Cancelled" && order.booked && (
 				<p className="client-hint">
 					Continue the estimate to review and confirm the price.
 				</p>
@@ -381,7 +393,7 @@ export function PricePanel({
 			{history.map((p) => (
 				<History key={p.id} order={order} price={p} zone={zone} />
 			))}
-			{i.agreed !== null && (
+			{i.agreed !== null && i.progress !== "Cancelled" && (
 				<p className="client-hint">
 					This price stays on record as agreed. Quote only new work. A reduction
 					needs a separate credit.
@@ -406,7 +418,7 @@ export function initialQuote(
 ): Quote {
 	const i = order.items[selected]!;
 	const prices = related(order, i);
-	const existing = prices.find((p) => p.state === "estimate");
+	const existing = estimateFor(order, i.item);
 	if (existing) return existing.quote;
 	const extra = scope === "extra",
 		set = scope === "set";
@@ -440,10 +452,7 @@ export function Shares({ order, quote }: { order: Order; quote: Quote }) {
 	return quote.shares.map((s) => (
 		<Amount
 			key={s.item}
-			label={identity(
-				order.items.find((i) => i.item === s.item)!,
-				true,
-			)}
+			label={identity(order.items.find((i) => i.item === s.item)!, true)}
 			value={paise(s.amount)}
 		/>
 	));

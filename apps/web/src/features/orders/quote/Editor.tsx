@@ -95,7 +95,10 @@ export function QuoteEditor({
 	const [focusRequest, requestFocus] = useState<{ id: string }>();
 	const focusField = (id: string) => requestFocus({ id });
 	const heading = useRef<HTMLHeadingElement>(null);
-	const group = targets(order, selected, scope);
+	const group = initial.replaces
+		? order.items.filter((i) => initial.shares.some((s) => s.item === i.item))
+		: targets(order, selected, scope);
+	const cancelled = group.some((i) => i.progress === "Cancelled");
 	const item = order.items[selected]!;
 	const set = scope === "set",
 		extra = scope === "extra";
@@ -160,6 +163,7 @@ export function QuoteEditor({
 		focusField(id === "shares" ? "share-0" : id);
 	}
 	function submit(intent: "save" | "review" | "confirm") {
+		if (cancelled) return;
 		if (latest) return;
 		const mode = intent === "save" ? "save" : "review";
 		setCheck(mode);
@@ -566,6 +570,12 @@ export function QuoteEditor({
 							Book the order separately before confirming this price.
 						</p>
 					)}
+					{cancelled && (
+						<p className="client-hint">
+							Discard this estimate before quoting the remaining work. The
+							previous estimate stays in the saved pricing records.
+						</p>
+					)}
 					{v.replaces && (
 						<Button
 							variant="ghost"
@@ -605,13 +615,16 @@ export function QuoteEditor({
 							{form.state.isDirty && <span role="status">Unsaved changes</span>}
 							<Button
 								variant={order.booked ? "outline" : "default"}
-								disabled={!!latest}
+								disabled={!!latest || cancelled}
 								onClick={() => submit("save")}
 							>
 								Save estimate
 							</Button>
 							{order.booked && (
-								<Button disabled={!!latest} onClick={() => submit("review")}>
+								<Button
+									disabled={!!latest || cancelled}
+									onClick={() => submit("review")}
+								>
 									Review price
 								</Button>
 							)}

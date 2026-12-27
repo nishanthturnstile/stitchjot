@@ -392,6 +392,95 @@ try {
 		await button("Back to order");
 		await expect(page.locator("[data-return=slip]")).toBeFocused();
 	}
+	async function lifecycle(source) {
+		const references = process.argv[3] + "/.secrets/test-progress";
+		const reviewFinish = async () => {
+			await button("Start stitching");
+			await button("Save stitching");
+			for (const _ of [1, 2]) {
+				await button("Record trial");
+				await button("Save trial");
+			}
+			await button("Return to stitching");
+			await button("Save stitching");
+			await button("Check finishing");
+			for (const label of [
+				"Seams",
+				"Lining",
+				"Closures",
+				"Hems",
+				"Final measurements",
+				"Pressing",
+			])
+				await page
+					.getByRole("combobox", { name: label, exact: true })
+					.selectOption("Checked");
+			await button("Mark ready");
+			await button("Review handover");
+			await page.getByRole("checkbox", { name: /^Item 1 ·/ }).check();
+			await button("Confirm handover");
+			await expect(page.locator(".job-identity")).toContainText("Delivered");
+		};
+		const dates = async () => {
+			await page.getByLabel("Booking date").fill("2026-12-25");
+			await page.getByLabel("Delivery date").fill("2027-01-03");
+		};
+		if (source) {
+			await page
+				.getByRole("link", { name: "Wearer profile", exact: true })
+				.click();
+			await page.getByRole("link", { name: "New order", exact: true }).click();
+			await page.getByLabel("Garment or service").selectOption("Saree fall");
+			await dates();
+			await button("Add item");
+			await page.getByLabel("Garment or service").selectOption("Alteration");
+			await dates();
+			await button("Review booking");
+			await button("Book order");
+			await page.locator(".pieces [data-piece='0']").click();
+			const order = page.url();
+			await reviewFinish();
+			await page.locator(".pieces [data-piece='1']").click();
+			await button("Cancel piece");
+			await page
+				.getByLabel("Cancellation reason")
+				.fill("Fixture work cancelled");
+			await page.getByLabel("Agreed retained fee (₹)").fill("25");
+			await button("Confirm cancellation");
+			await expect(page.locator(".job-identity")).toContainText("Cancelled");
+			await page.locator(".pieces [data-piece='0']").click();
+			await button("Start linked repair");
+			await button("Create repair draft");
+			await expect(
+				page.getByRole("link", { name: /Original delivery/ }),
+			).toBeVisible();
+			await button("Edit draft");
+			await dates();
+			await button("Review booking");
+			await button("Book order");
+			await reviewFinish();
+			writeFileSync(references, JSON.stringify({ order, repair: page.url() }), {
+				mode: 0o600,
+				flag: "wx",
+			});
+		} else {
+			const { order, repair } = JSON.parse(readFileSync(references, "utf8"));
+			await page.goto(repair);
+			await expect(page.locator(".job-identity")).toContainText("Delivered");
+			await page.getByRole("link", { name: /Original delivery/ }).click();
+			expect(new URL(page.url()).searchParams.get("id")).toBe(
+				new URL(order).searchParams.get("id"),
+			);
+			await expect(page.locator(".job-identity")).toContainText("Delivered");
+			await expect(page.locator(".money-balance")).toContainText("₹25");
+			await expect(page.locator(".order-events").getByText("Trial recorded", { exact: true })).toHaveCount(2);
+			await page.locator(".pieces [data-piece='1']").click();
+			await expect(page.locator(".job-identity")).toContainText("Cancelled");
+			await expect(page.locator(".order-events")).toContainText(
+				"Fixture work cancelled",
+			);
+		}
+	}
 	const owner = JSON.parse(
 		readFileSync(process.argv[3] + "/.secrets/owner", "utf8"),
 	);
@@ -457,6 +546,7 @@ try {
 		await property(process.argv[2] === "source");
 		await compareCopy();
 		await cutHistory(true);
+		await lifecycle(true);
 		const cookies = await page.context().cookies();
 		if (!cookies.length) throw Error();
 		writeFileSync(
@@ -566,6 +656,7 @@ try {
 		await page.locator(".quote-history summary").click();
 		await expect(page.locator(".quote-history")).toContainText("₹350");
 		await cutHistory(false);
+		await lifecycle(false);
 		await button("Orders");
 		await button("Usual rates");
 		await expect(page.locator(".rate-list")).toContainText("Cotton blouse");

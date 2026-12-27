@@ -1524,6 +1524,7 @@ test.describe("Family orders", () => {
 			.fill("embroidery");
 		const result = page.locator(".order-ledger a");
 		await expect(result).toContainText("10. Hand embroidery");
+		await expect(result).toContainText("Matched delivery");
 		await expect(result).toContainText("10 Jan 2027");
 		await expect(result).not.toContainText("3 Jan 2027");
 		await result.press("Enter");
@@ -6299,3 +6300,577 @@ test("T014 review: a large change offers a specific new-sitting recheck", async 
 		hip.getByRole("button", { name: "Use reading · hip/seat" }),
 	).toBeEnabled();
 });
+
+async function finishPiece(page: Page, repeatTrial = false) {
+	await click(page, "Start stitching");
+	await click(page, "Save stitching");
+	if (repeatTrial) {
+		for (let n = 0; n < 2; n++) {
+			await click(page, "Record trial");
+			await click(page, "Save trial");
+		}
+		await click(page, "Return to stitching");
+		await click(page, "Save stitching");
+	}
+	await click(page, "Check finishing");
+	for (const label of [
+		"Seams",
+		"Lining",
+		"Closures",
+		"Hems",
+		"Final measurements",
+		"Pressing",
+	])
+		await page
+			.getByRole("combobox", { name: label, exact: true })
+			.selectOption(label === "Lining" ? "Not applicable" : "Checked");
+	await click(page, "Mark ready");
+	await expect(page.locator(".job-identity")).toContainText("Ready");
+}
+
+async function cutFestivalBlouse(page: Page) {
+	const dialog = page.getByRole("dialog");
+	await receiveCutCloth(page, "Festival cotton");
+	await click(page, "Sample measurements");
+	await click(page, "Assess sample");
+	await dialog.getByLabel("Does it fit now?").selectOption("Yes");
+	await dialog.getByLabel("Style", { exact: true }).fill("Darted blouse");
+	await dialog.getByLabel("Closure and position").fill("Front opening");
+	await dialog
+		.getByLabel("What to copy or change")
+		.fill("Copy checked dimensions");
+	await dialog
+		.getByRole("checkbox", { name: /I checked the condition/ })
+		.check();
+	await click(page, "Save assessment");
+	await click(page, "Record readings");
+	const measures = [
+		["sample_bust_finished/both/front", "Bust mark", "36"],
+		["sample_hem_finished/both/front", "Hem mark", "33"],
+		["sample_shoulder_span/both/back", "Shoulder joins", "15"],
+		["sample_armhole_loop/left/front", "Left armhole seam", "17"],
+		["sample_armhole_loop/right/front", "Right armhole seam", "17"],
+	] as const;
+	for (const [n, [key, mark, reading]] of measures.entries()) {
+		await dialog.getByLabel("Sample reading").selectOption(key);
+		await dialog.getByLabel(/Marked level/).fill(mark);
+		await dialog.getByLabel("Reading 1").fill(reading);
+		await click(page, "Independent repeat");
+		await dialog.getByLabel("Reading 2").fill(reading);
+		await click(
+			page,
+			n === measures.length - 1 ? "Save readings" : "Keep and choose another",
+		);
+	}
+	for (const [, mark] of measures) {
+		await dialog
+			.locator(".body-review")
+			.filter({ hasText: mark })
+			.getByRole("button", { name: "Propose target" })
+			.click();
+		await dialog.getByLabel("Copy this dimension").selectOption("As measured");
+		await click(page, "Save proposed target");
+	}
+	await click(page, "Close");
+	await click(page, "Prepare measurements");
+	await dialog.getByText("Construction and changes", { exact: true }).click();
+	await dialog
+		.getByRole("combobox", { name: "Closure", exact: true })
+		.selectOption("Full opening");
+	await dialog
+		.getByRole("combobox", { name: "Opening position", exact: true })
+		.selectOption("front");
+	await dialog
+		.getByRole("combobox", { name: "Sleeve", exact: true })
+		.selectOption("Sleeveless");
+	await dialog.getByLabel("Hem mark", { exact: true }).fill("Hem mark");
+	await dialog.getByLabel("Display unit").selectOption("mm");
+	await dialog.getByText(/^Design dimensions ·/).click();
+	for (const [label, value] of [
+		["Front neck depth", "105"],
+		["Back neck depth", "65"],
+		["Finished neck width", "155"],
+		["Front blouse length", "390"],
+		["Back blouse length", "370"],
+	])
+		await dialog.getByLabel(label!, { exact: true }).fill(value!);
+	const picked = dialog.getByRole("combobox", { name: /^Finished sample for/ });
+	await expect(picked).toHaveCount(2);
+	for (const select of await picked.all())
+		await select.selectOption({ index: 1 });
+	const dimensions = dialog.locator("details").filter({
+		has: page.getByText("Finished sample dimensions", { exact: true }),
+	});
+	await dimensions.locator("summary").click();
+	await expect(dimensions.getByRole("combobox")).toHaveCount(3);
+	for (const select of await dimensions.getByRole("combobox").all())
+		await select.selectOption({ index: 1 });
+	await dialog
+		.getByRole("checkbox", { name: /I reviewed these construction/ })
+		.check();
+	await expect(dialog).toContainText("Finished sample estimate only");
+	await click(page, "Save preparation");
+	await expect(dialog).toContainText("Saved result · Enough to estimate");
+	await click(page, "Close");
+	await click(page, "Review hand-drafted cut");
+	await expect(dialog.getByRole("combobox", { name: "Cut basis" })).toHaveValue(
+		"SAMPLE",
+	);
+	await fillActualCut(page, "Festival cotton");
+	await dialog
+		.getByLabel("Marking checks")
+		.fill("Checked neckline, matching seams and grain");
+	await dialog
+		.getByRole("checkbox", { name: /I verified my own markings/ })
+		.check();
+	await dialog.getByRole("checkbox", { name: /All required supplies/ }).check();
+	await click(page, "Record actual cut");
+	await click(page, "I cut this piece");
+	await expect(
+		dialog.getByRole("heading", { name: "Cut 1 recorded" }),
+	).toBeFocused();
+	await click(page, "Close");
+}
+
+test("T016 partial handover, independent settlements, property and linked repair", async ({
+	page,
+}) => {
+	test.setTimeout(75000);
+	await page.setViewportSize({ width: 390, height: 650 });
+	await family(page);
+	await link(page, "New order");
+	await page
+		.getByLabel("Wearer", { exact: true })
+		.selectOption({ label: "Meena (contact)" });
+	await dates(page, "Saree blouse");
+	await click(page, "Add item");
+	await page
+		.getByLabel("Wearer", { exact: true })
+		.selectOption({ label: "Meena (contact)" });
+	await dates(page, "Saree blouse");
+	await click(page, "Add item");
+	await page
+		.getByLabel("Wearer", { exact: true })
+		.selectOption({ label: "Priya" });
+	await dates(page, "Kurti");
+	await click(page, "Group into a set");
+	await page.getByLabel("Garment set").selectOption("1");
+	await click(page, "Add to Set 1");
+	await dates(page, "Straight pant");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	for (const n of [1, 2]) {
+		await pieceButton(page, n).click();
+		await click(page, "Quote item");
+		await page.locator("#line-0-rate").fill("600");
+		await click(page, "Review price");
+		await click(page, "Confirm price");
+	}
+	await pieceButton(page, 3).click();
+	await click(page, "Quote Set 1");
+	await page.locator("#line-0-rate").fill("1000");
+	await page.locator("#share-0").fill("650");
+	await page.locator("#share-1").fill("350");
+	await click(page, "Review price");
+	await click(page, "Confirm price");
+	await pieceButton(page, 1).click();
+	await click(page, "Receive article");
+	await page.getByLabel("Article type").selectOption("Sample garment");
+	await page
+		.getByLabel("Article owner")
+		.selectOption({ label: "Meena (contact) (wearer)" });
+	await page.getByLabel("Article tag").fill("Festival sample");
+	await page.getByLabel("Condition at receipt").fill("Clean");
+	await click(page, "Save receipt");
+	await reviewMoney(page, "Record payment", "500", "Festival deposit");
+	await click(page, "I received ₹500");
+	await expect(
+		page.getByRole("button", { name: "Start stitching" }),
+	).toHaveCount(0);
+	await cutFestivalBlouse(page);
+	await finishPiece(page, true);
+	await click(page, "Review handover");
+	await expect(
+		page.getByRole("heading", { name: "Review handover" }),
+	).toBeFocused();
+	await expect(page.getByText("Item 1 · Festival sample")).toBeVisible();
+	await layout(page);
+	await page.getByRole("checkbox", { name: /^Item 1 ·/ }).check();
+	await click(page, "Confirm handover");
+	await expect(page.locator(".family-heading")).toContainText(
+		"Partly delivered",
+	);
+	await expect(page.locator(".money-balance")).toHaveText("₹1,700 due");
+	await page.reload();
+	await expect(page.locator(".job-identity")).toContainText("Delivered");
+	await expect(
+		page.getByRole("button", { name: "Cancel piece", exact: true }),
+	).toHaveCount(0);
+	await pieceButton(page, 2).click();
+	await click(page, "Cancel piece");
+	await page.getByLabel("Cancellation reason").fill("Private festival change");
+	await page
+		.getByRole("combobox", { name: "Deposit disposition" })
+		.selectOption("Keep on this order");
+	await click(page, "Confirm cancellation");
+	await expect(page.locator(".job-identity")).toContainText("Cancelled");
+	await reviewMoney(page, "Record payment", "1100", "Second collection");
+	await click(page, "I received ₹1,100");
+	await reviewMoney(page, "Give credit", "100", "Courtesy credit");
+	await click(page, "Give credit of ₹100");
+	await reviewMoney(page, "Record refund", "100", "Returned separately");
+	await click(page, "I returned ₹100");
+	await expect(page.locator(".money-balance")).toHaveText("₹0 due");
+	await click(page, "Preview customer copy");
+	await expect(page.locator(".slip-text")).toContainText(
+		"Received after refunds ₹1,500",
+	);
+	await expect(page.locator(".slip-text")).toContainText("Cancelled");
+	await expect(page.locator(".slip-text")).not.toContainText(
+		"Private festival change",
+	);
+	await click(page, "Back to order");
+	await pieceButton(page, 1).click();
+	await page
+		.getByRole("article", { name: "Festival sample" })
+		.getByRole("button", { name: "Record return" })
+		.click();
+	await page.getByLabel("Condition at return").fill("Returned clean");
+	await click(page, "Review return");
+	await click(page, "Confirm return");
+	await expect(
+		page.getByRole("article", { name: "Festival sample" }),
+	).toContainText("Returned");
+	await click(page, "Start linked repair");
+	await click(page, "Create repair draft");
+	await page.setViewportSize({ width: 320, height: 640 });
+	const source = page.getByRole("link", { name: /Original delivery · Item 1/ });
+	await expect(source).toBeVisible();
+	await expect(
+		source.evaluate((element) => element.getBoundingClientRect().height),
+	).resolves.toBeGreaterThanOrEqual(48);
+	await expect(page.locator(".job-identity")).toContainText("Draft");
+	await click(page, "Edit draft");
+	await page.getByLabel("Delivery date").fill("2027-01-03");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await finishPiece(page);
+	await click(page, "Review handover");
+	await page.getByRole("checkbox", { name: /^Item 1 ·/ }).check();
+	await click(page, "Confirm handover");
+	await expect(page.locator(".job-identity")).toContainText("Delivered");
+	await source.click();
+	await expect(page.locator(".family-heading")).toContainText(
+		"Partly delivered",
+	);
+	await expect(page.locator(".money-balance")).toHaveText("₹0 due");
+});
+
+test("T016 handover reconciles after interruption and respects holds", async ({
+	page,
+}) => {
+	test.setTimeout(60000);
+	await family(page);
+	await link(page, "New order");
+	await dates(page, "Saree fall");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await finishPiece(page);
+	await click(page, "Return to stitching");
+	await page
+		.getByLabel("Reason for returning this piece")
+		.fill("Check the hem again");
+	await click(page, "Return to stitching");
+	await expect(page.locator(".job-identity")).toContainText("Stitching");
+	await click(page, "Check finishing");
+	for (const label of [
+		"Seams",
+		"Lining",
+		"Closures",
+		"Hems",
+		"Final measurements",
+		"Pressing",
+	])
+		await page
+			.getByRole("combobox", { name: label, exact: true })
+			.selectOption("Checked");
+	await click(page, "Mark ready");
+	await click(page, "Put on hold");
+	await page.getByLabel("Reason for hold").fill("Waiting for collection");
+	await click(page, "Confirm hold");
+	await expect(
+		page.getByRole("button", { name: "Review handover" }),
+	).toHaveCount(0);
+	await click(page, "Resume work");
+	await click(page, "Review handover");
+	const sends: string[] = [];
+	let release!: () => void;
+	const paused = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route("**/_serverFn/**", async (route) => {
+		const payload = route.request().postData();
+		if (!payload?.includes('"deliver"')) return route.continue();
+		sends.push(payload);
+		if (sends.length !== 1) return route.continue();
+		await paused;
+		await route.abort();
+	});
+	await page.getByRole("checkbox", { name: /^Item 1 ·/ }).check();
+	await click(page, "Confirm handover");
+	try {
+		await expect(page.locator(".client-feedback")).toContainText("Saving");
+		await expect(page.locator(".client-task")).toHaveAttribute("inert", "");
+	} finally {
+		release();
+	}
+	await expect(page.getByText(/Save not confirmed/)).toBeVisible();
+	// Let the browser send the retry with its native request headers. Drop only
+	// the reply that reaches the order client, after checking the server's receipt.
+	await page.evaluate(() => {
+		const fetchFromBrowser = window.fetch.bind(window);
+		window.fetch = async (input, init) => {
+			const body =
+				typeof init?.body === "string"
+					? init.body
+					: input instanceof Request && input.method === "POST"
+						? await input.clone().text()
+						: "";
+			const response = await fetchFromBrowser(input, init);
+			if (!body.includes('"deliver"')) return response;
+			const saved =
+				response.ok && (await response.clone().text()).includes('"saved"');
+			document.documentElement.dataset.handoverCommit = String(saved);
+			throw new TypeError("Simulated loss of the handover response");
+		};
+	});
+	await click(page, "Check and retry");
+	await expect.poll(() => sends.length).toBe(2);
+	await expect(page.locator("html")).toHaveAttribute(
+		"data-handover-commit",
+		"true",
+	);
+	await expect(page.getByText(/Save not confirmed/)).toBeVisible();
+	await page.reload();
+	await click(page, "Check previous save");
+	await expect(page.locator(".job-identity")).toContainText("Delivered");
+	expect(sends[0]).toBe(sends[1]);
+	await expect(page.getByText("Handed over", { exact: true })).toHaveCount(1);
+});
+
+test("T016 review requires deliberate handover and reloads a stale selection before set cancellation", async ({
+	page,
+	context,
+}) => {
+	test.setTimeout(90000);
+	await page.setViewportSize({ width: 320, height: 640 });
+	await family(page);
+	await click(page, "Edit wearer");
+	await page
+		.getByLabel("Name (required)")
+		.fill("Priya Narayanan ".repeat(5).trim());
+	await click(page, "Save wearer");
+	await link(page, "New order");
+	await dates(page, "Saree fall");
+	await click(page, "Group into a set");
+	await page.getByLabel("Garment set").selectOption("1");
+	await click(page, "Add to Set 1");
+	await dates(page, "Alteration");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await pieceButton(page, 1).click();
+	await click(page, "Quote Set 1");
+	await page.locator("#line-0-rate").fill("1000");
+	await page.locator("#share-0").fill("650");
+	await page.locator("#share-1").fill("350");
+	await click(page, "Review price");
+	await click(page, "Confirm price");
+	await finishPiece(page);
+	await pieceButton(page, 2).click();
+	await finishPiece(page);
+	const orderUrl = page.url();
+	const other = await context.newPage();
+	try {
+		await other.goto(orderUrl);
+		await pieceButton(other, 2).click();
+		await page.evaluate(() => scrollTo(0, 0));
+		const handover = page.getByRole("button", {
+			name: "Review handover",
+			exact: true,
+		});
+		await expect(handover).toBeInViewport();
+		await handover.press("Enter");
+		const confirmDelivery = page.getByRole("button", {
+			name: "Confirm handover",
+		});
+		await expect(confirmDelivery).toBeDisabled();
+		const one = page.getByRole("checkbox", { name: /^Item 1 ·/ });
+		const two = page.getByRole("checkbox", { name: /^Item 2 ·/ });
+		await expect(one).not.toBeChecked();
+		await expect(two).not.toBeChecked();
+		await one.focus();
+		await page.keyboard.press("Space");
+		// Option-Tab includes native checkboxes under WebKit's macOS tab settings.
+		await page.keyboard.press("Alt+Tab");
+		await expect(two).toBeFocused();
+		await page.keyboard.press("Space");
+		await expect(
+			page.getByRole("status").filter({ hasText: "2 selected" }),
+		).toBeVisible();
+
+		await click(other, "Put on hold");
+		await other.getByLabel("Reason for hold").fill("Collect next week");
+		await click(other, "Confirm hold");
+		await expect(
+			other.getByRole("button", { name: "Resume work" }),
+		).toBeVisible();
+		await expect(
+			page.getByRole("button", { name: "Review saved order" }),
+		).toBeVisible();
+		await expect(confirmDelivery).toBeDisabled();
+		await click(page, "Review saved order");
+		await expect(
+			page.getByRole("heading", { name: "Review handover" }),
+		).toBeFocused();
+		await expect(two).toHaveCount(0);
+		await expect(one).not.toBeChecked();
+		await expect(confirmDelivery).toBeDisabled();
+		await one.check();
+		await click(page, "Confirm handover");
+		await expect(page.locator(".family-heading")).toContainText(
+			"Partly delivered",
+		);
+		await page.reload();
+		await expect(pieceButton(page, 1)).toContainText("Delivered");
+		await expect(pieceButton(page, 2)).toContainText("On hold");
+
+		await pieceButton(page, 2).click();
+		await click(page, "Cancel piece");
+		await page.keyboard.press("Escape");
+		await expect(
+			page.getByRole("button", { name: "Cancel piece" }),
+		).toBeFocused();
+		await click(page, "Cancel piece");
+		const reason = page.getByRole("textbox", { name: "Cancellation reason" });
+		const fee = page.getByRole("textbox", { name: "Agreed retained fee (₹)" });
+		await fee.fill("3.333");
+		await click(page, "Confirm cancellation");
+		await expect(reason).toBeFocused();
+		await expect(reason).toHaveAttribute("aria-invalid", "true");
+		await expect(fee).toHaveAttribute("aria-invalid", "true");
+		await reason.fill(
+			"A long cancellation reason stays editable and readable. ".repeat(8),
+		);
+		await click(page, "Confirm cancellation");
+		await expect(fee).toBeFocused();
+		await fee.fill("0");
+		await expect(page.locator(".progress-balance")).toContainText("₹650 due");
+		await page.addStyleTag({ content: "html { font-size: 200%; }" });
+		await page.emulateMedia({
+			forcedColors: "active",
+			reducedMotion: "reduce",
+		});
+		await layout(page);
+		await page.setViewportSize({ width: 320, height: 330 });
+		await click(page, "Confirm cancellation");
+		await expect(page.locator(".family-heading")).toContainText("Delivered");
+		await expect(page.locator(".money-balance")).toHaveText("₹650 due");
+		await expect(pieceButton(page, 2)).toContainText("Cancelled");
+		await expect(
+			page.getByRole("button", { name: "Record payment", exact: true }),
+		).toBeVisible();
+	} finally {
+		await other.close();
+	}
+});
+
+test("T016 rejects a booking date after actual work and still saves a new promise", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 650 });
+	await family(page);
+	await link(page, "New order");
+	await dates(page, "Saree fall");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await click(page, "Start stitching");
+	await click(page, "Save stitching");
+	await click(page, "Edit details");
+	const booking = page.getByLabel("Booking date");
+	const delivery = page.getByLabel("Delivery date");
+	await booking.fill("2099-01-01");
+	await delivery.fill("2099-01-02");
+	await click(page, "Save changes");
+	await expect(booking).toHaveAttribute("aria-invalid", "true");
+	await expect(page.locator("#error-booking")).toContainText(
+		"Work was already recorded on that date.",
+	);
+	await page.getByRole("alert").getByRole("link", { name: /Work was already recorded/ }).click();
+	await expect(booking).toBeFocused();
+	await booking.fill("2026-12-25");
+	await delivery.fill("2027-01-04");
+	await click(page, "Save changes");
+	await expect(page.locator(".job-identity")).toContainText("Stitching");
+	await expect(page.getByRole("definition").filter({ hasText: /^4 Jan 2027$/ })).toBeVisible();
+	await page.reload();
+	await expect(page.locator(".job-identity")).toContainText("Stitching");
+	await expect(page.getByRole("button", { name: "Check finishing" })).toBeEnabled();
+});
+
+for (const hasEstimate of [false, true]) {
+	test(`T016 remaining set can share one price after cancellation ${hasEstimate ? "with" : "without"} a saved estimate`, async ({
+		page,
+	}) => {
+		test.setTimeout(60000);
+		await page.setViewportSize({ width: 390, height: 650 });
+		await family(page);
+		await link(page, "New order");
+		await dates(page, "Saree fall");
+		await page.getByLabel("Delivery date").fill("2027-01-02");
+		await click(page, "Group into a set");
+		await page.getByLabel("Garment set").selectOption("1");
+		await click(page, "Add to Set 1");
+		await dates(page, "Alteration");
+		await click(page, "Add to Set 1");
+		await dates(page, "Dupatta finishing");
+		await page.getByLabel("Delivery date").fill("2027-01-01");
+		await click(page, "Review booking");
+		await click(page, "Book order");
+		await pieceButton(page, 1).click();
+		if (hasEstimate) {
+			await click(page, "Quote Set 1");
+			await page.locator("#line-0-rate").fill("900");
+			await click(page, "Save estimate");
+			await expect(page.getByRole("button", { name: "Edit estimate" })).toBeVisible();
+		}
+		await pieceButton(page, 3).click();
+		await click(page, "Cancel piece");
+		if (hasEstimate)
+			await expect(page.getByText(/Cancelling will close the saved estimate/)).toBeVisible();
+		await page.getByLabel("Cancellation reason").fill("Excluded from the new set quote");
+		await click(page, "Confirm cancellation");
+		await expect(pieceButton(page, 3)).toContainText("Cancelled");
+		await pieceButton(page, 1).click();
+		await click(page, "Quote Set 1");
+		await page.locator("#line-0-rate").fill("650");
+		await page.locator("#share-0").fill("350");
+		await page.locator("#share-1").fill("300");
+		await expect(page.locator("#share-2")).toHaveCount(0);
+		await click(page, "Review price");
+		await click(page, "Confirm price");
+		await expect(page.locator(".money-balance")).toHaveText("₹650 due");
+		await page.reload();
+		await expect(pieceButton(page, 1)).toContainText("₹350");
+		await expect(pieceButton(page, 2)).toContainText("₹300");
+		await expect(pieceButton(page, 3)).toContainText("Cancelled");
+		await page.goto("/orders");
+		await page.getByRole("textbox", { name: "Search orders by name, phone or work" })
+			.fill("Dupatta finishing");
+		const row = page.getByRole("link", { name: /Dupatta finishing/ });
+		await expect(row).toContainText("Order delivery");
+		await expect(row).toContainText("Next · 2 Jan 2027");
+		await expect(row).toContainText("Item 1");
+		await row.click();
+		await expect(page.locator(".job-identity")).toContainText("Cancelled");
+	});
+}

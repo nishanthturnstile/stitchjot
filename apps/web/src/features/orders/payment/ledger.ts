@@ -142,7 +142,11 @@ export function project(
 				error:
 					"This would return more than you received. Check missing payments or mistaken refunds first.",
 			} as const;
-		if (result.credits > (result.charges ?? 0n))
+		if (
+			v.kind === "credit" &&
+			!v.original &&
+			result.credits > (result.charges ?? 0n)
+		)
 			return {
 				error: "Credit can’t exceed the agreed price less earlier credits.",
 			} as const;

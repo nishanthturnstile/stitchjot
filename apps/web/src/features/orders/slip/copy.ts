@@ -66,6 +66,9 @@ const projection = z.strictObject({
 				delivery: day,
 				trial: day.nullable(),
 				held: z.boolean(),
+				stage: z.enum(["Delivered", "Cancelled"]).nullable(),
+				actualDelivery: day.nullable(),
+				fee: amount.nullable(),
 				pending: z
 					.enum(["Price pending", "Additional price pending"])
 					.nullable(),
@@ -77,6 +80,7 @@ const projection = z.strictObject({
 			set: position.nullable(),
 			added: z.boolean(),
 			total: amount,
+			partial: z.boolean(),
 			shares: z.array(z.strictObject({ position, amount })).min(1),
 			lines: z
 				.array(
@@ -144,6 +148,11 @@ function project(order: Order) {
 	const money = totals(order.money);
 	const positions = new Map(order.items.map((i) => [i.item, i.position]));
 	const fabric = new Set<string>();
+	const cancelled = new Set(
+		order.items
+			.filter((item) => item.progress === "Cancelled")
+			.map((item) => item.position),
+	);
 	const prices = order.prices
 		.filter((p) => p.state === "confirmed")
 		.map((p) => {
@@ -166,11 +175,14 @@ function project(order: Order) {
 				shares.reduce((sum, a) => sum + a.amount, 0n) !== calculation.total
 			)
 				throw Error("Inconsistent agreement");
+			const active = shares.filter((a) => !cancelled.has(a.position));
+			const partial = active.length !== shares.length;
 			return {
 				set: p.setNo,
 				added: p.added,
-				total: calculation.total,
-				shares,
+				total: active.reduce((sum, a) => sum + a.amount, 0n),
+				shares: active,
+				partial,
 				discount: calculation.discount,
 				final: calculation.final,
 				lines: quote.lines.map((l, n) => {
@@ -195,12 +207,17 @@ function project(order: Order) {
 					};
 				}),
 			};
-		});
-	if (
-		(prices.length ? prices.reduce((sum, p) => sum + p.total, 0n) : null) !==
-		money.charges
-	)
-		throw Error("Inconsistent balance");
+		})
+		.filter((p) => p.shares.length);
+	const fees = order.items.reduce(
+		(sum, i) => sum + BigInt(i.retainedFee ?? "0"),
+		0n,
+	);
+	const activeCharges =
+		prices.length || cancelled.size
+			? prices.reduce((sum, p) => sum + p.total, fees)
+			: null;
+	if (activeCharges !== money.charges) throw Error("Inconsistent balance");
 	return projection.parse({
 		contact: who(order.contact),
 		booking: order.booking,
@@ -219,6 +236,13 @@ function project(order: Order) {
 			delivery: i.delivery,
 			trial: i.trial || null,
 			held: !!i.hold,
+			stage:
+				i.progress === "Delivered" || i.progress === "Cancelled"
+					? i.progress
+					: null,
+			actualDelivery:
+				i.events?.find((e) => e.action === "deliver")?.day ?? null,
+			fee: i.retainedFee ? BigInt(i.retainedFee) : null,
 			pending:
 				i.agreed === null
 					? "Price pending"
@@ -307,14 +331,23 @@ function format({
 				personLabel(i.wearer, "Wearer"),
 				i.set && "Set " + i.set,
 				i.held && "On hold",
+				i.stage === "Cancelled" && i.stage,
 			]
 				.filter(Boolean)
 				.join(" · "),
 		);
 		if (i.design) lines.push(i.design);
 		if (i.cloth) lines.push(i.cloth + " supplies fabric");
+		if (i.stage === "Cancelled") {
+			if (i.fee) lines.push("Agreed cancellation fee " + rupees(i.fee));
+			continue;
+		}
 		if (i.trial) lines.push("Trial " + formatDay(i.trial));
-		lines.push("Delivery " + formatDay(i.delivery));
+		lines.push(
+			i.actualDelivery
+				? "Delivered " + formatDay(i.actualDelivery)
+				: "Delivery " + formatDay(i.delivery),
+		);
 		const charges = byItem.get(i.position) ?? [];
 		for (const p of charges.filter((p) => p.shares.length === 1)) addPrice(p);
 		if (i.pending) lines.push(i.pending);
@@ -329,6 +362,14 @@ function format({
 					p.shares.map((s) => s.position).join(" + ") +
 					" together",
 			);
+		if (p.partial) {
+			lines.push(
+				(p.set
+					? "Remaining agreed price for Set " + p.set + " · "
+					: "Remaining agreed price · ") + rupees(p.total),
+			);
+			return;
+		}
 		if (p.added) lines.push("Added after booking");
 		for (const l of p.lines) {
 			const label = [

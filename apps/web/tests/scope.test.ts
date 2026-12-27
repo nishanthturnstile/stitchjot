@@ -36,7 +36,7 @@ test("scoped transactions, lost reply, forged scope, rollback and concurrent sav
 					"select count(*)::int as n from drizzle.__drizzle_migrations",
 				)
 			).rows[0].n,
-		).toBe(19);
+		).toBe(21);
 		expect((await admin.query("select 1 from owner")).rowCount).toBe(0);
 		for (const id of [a, b]) {
 			await admin.query(
@@ -3998,3 +3998,356 @@ pricingTest(
 		expect(await open(id)).toEqual(paid);
 	},
 );
+
+pricingTest(
+	"T016 keeps allocations and settlements independent and serialises terminal actions",
+	async ({ studio }) => {
+		const { act, a, b, create, open, items, book, uuid, pool, line } = studio;
+		const service = { ...items[0]!, quantity: 1, job: "Alteration" };
+		const id = await create({
+			...book,
+			command: uuid(),
+			items: [service, { ...service, job: "Saree fall" }, ...items.slice(1)],
+		});
+		const first = await open(id);
+		const [one, two, top, bottom] = first.items.map((i) => i.item) as [
+			string,
+			string,
+			string,
+			string,
+		];
+		const command = async () => ({
+			id,
+			version: (await open(id)).version,
+			command: uuid(),
+		});
+		const quote = async (shares: Quote["shares"], rate: string) =>
+			create({
+				...(await command()),
+				op: "confirm",
+				quote: {
+					shares,
+					lines: [{ ...line, quantity: "1", rate }],
+					extraFor: null,
+					replaces: null,
+					final: "",
+					discount: "",
+					reason: "",
+				},
+			});
+		await quote([{ item: one, amount: "" }], "600");
+		await quote([{ item: two, amount: "" }], "600");
+		await quote(
+			[
+				{ item: top, amount: "650" },
+				{ item: bottom, amount: "350" },
+			],
+			"1000",
+		);
+		const payment = async (
+			kind: "receipt" | "refund" | "credit",
+			amount: string,
+		) => {
+			const current = await open(id);
+			return act({
+				...(await command()),
+				op: "payment",
+				contact: current.contact,
+				contactVersion: current.contactVersion,
+				wearers: current.items.map((i) => ({
+					item: i.item,
+					revision: i.revision,
+				})),
+				payment: {
+					kind,
+					amount,
+					day: current.today,
+					method: kind === "credit" ? "" : "Cash",
+					original: null,
+					note: "Fixture settlement",
+				},
+			});
+		};
+		expect(await payment("receipt", "500")).toMatchObject({ status: "saved" });
+		const progress = async (item: string, progress: object) =>
+			act({ ...(await command()), op: "progress", item, progress });
+		expect(await progress(top, { step: "stitch" })).toMatchObject({
+			status: "blocked",
+		});
+		expect(await progress(one, { step: "stitch" })).toMatchObject({
+			status: "saved",
+		});
+		expect(
+			await progress(one, { step: "ready", checks: Array(6).fill("Checked") }),
+		).toMatchObject({ status: "saved" });
+		const handover = {
+			...(await command()),
+			op: "deliver",
+			pieces: [one, two],
+		};
+		expect(await act(handover)).toMatchObject({ status: "blocked" });
+		expect((await open(id)).items[0]?.progress).toBe("Ready");
+		const valid = { ...handover, pieces: [one] };
+		expect(await act(valid, b)).toMatchObject({ status: "missing" });
+		const delivered = await act(valid);
+		expect(delivered).toMatchObject({ status: "saved" });
+		expect(await act(valid)).toEqual(delivered);
+		expect(await act(handover)).toMatchObject({ status: "conflict" });
+		const cancel = async (item: string, fee = "0") => ({
+			...(await command()),
+			op: "cancel",
+			item,
+			cancellation: {
+				reason: "Fixture cancellation",
+				fee,
+				disposition: "Keep on this order",
+			},
+		});
+		expect(await act(await cancel(one))).toMatchObject({ status: "blocked" });
+		const cancelTwo = await cancel(two);
+		const committed = await act(cancelTwo);
+		expect(committed).toMatchObject({ status: "saved" });
+		expect(await act(cancelTwo)).toEqual(committed);
+		expect(await payment("receipt", "1100")).toMatchObject({ status: "saved" });
+		expect(await payment("credit", "100")).toMatchObject({ status: "saved" });
+		expect(await payment("refund", "100")).toMatchObject({ status: "saved" });
+		const settled = await open(id);
+		expect(settled.stage).toBe("Partly delivered");
+		expect(settled.money).toEqual({
+			charges: "160000",
+			incomplete: false,
+			received: "160000",
+			returned: "10000",
+			credits: "10000",
+		});
+		expect(await preparedCopy({ pool, a }, settled)).toContain(
+			"Settled · ₹0 due",
+		);
+		expect(await act(await cancel(bottom))).toMatchObject({ status: "saved" });
+		const reduced = await open(id);
+		expect(reduced.money.charges).toBe("125000");
+		expect(reduced.items.find((i) => i.item === top)?.agreed).toBe("65000");
+		expect(await preparedCopy({ pool, a }, reduced)).toContain(
+			"Remaining agreed price for Set 1 · ₹650",
+		);
+		expect(await act(await cancel(top, "25"))).toMatchObject({
+			status: "saved",
+		});
+		expect((await open(id)).money.charges).toBe("62500");
+		const repair = { ...(await command()), op: "repair", item: one };
+		const repairId = await create(repair);
+		expect(await create(repair)).toBe(repairId);
+		const draft = await open(repairId);
+		expect(draft.items[0]).toMatchObject({
+			wearer: first.items[0]?.wearer,
+			repairOf: { order: id, item: one },
+			job: "Alteration",
+		});
+		expect(draft.booked).toBe(false);
+		expect(draft.money.charges).toBeNull();
+		expect((await open(id)).items[0]?.progress).toBe("Delivered");
+
+		const suitId = await create({
+			...book,
+			command: uuid(),
+			items: items.slice(1),
+		});
+		const suit = await open(suitId);
+		const [left, right] = suit.items.map((i) => i.item) as [string, string];
+		await create({
+			op: "confirm",
+			id: suitId,
+			version: 1,
+			command: uuid(),
+			quote: {
+				shares: [
+					{ item: left, amount: "650" },
+					{ item: right, amount: "350" },
+				],
+				lines: [{ ...line, quantity: "1", rate: "1000" }],
+				extraFor: null,
+				replaces: null,
+				final: "",
+				discount: "",
+				reason: "",
+			},
+		});
+		await create({
+			op: "cancel",
+			id: suitId,
+			version: 2,
+			command: uuid(),
+			item: right,
+			cancellation: {
+				reason: "Drop the second piece",
+				fee: "0",
+				disposition: "No deposit",
+			},
+		});
+		expect((await open(suitId)).money).toMatchObject({
+			charges: "65000",
+			incomplete: false,
+		});
+
+		const handoverId = await create({
+			...book,
+			command: uuid(),
+			items: [service, { ...service, job: "Saree fall" }],
+		});
+		const readyWork = await open(handoverId);
+		for (const item of readyWork.items) {
+			for (const progress of [
+				{ step: "stitch" },
+				{ step: "ready", checks: Array(6).fill("Checked") },
+			])
+				await create({
+					op: "progress",
+					id: handoverId,
+					item: item.item,
+					progress,
+					command: uuid(),
+					version: (await open(handoverId)).version,
+				});
+		}
+		const ready = await open(handoverId);
+		const both = {
+			op: "deliver",
+			id: handoverId,
+			command: uuid(),
+			version: ready.version,
+			pieces: ready.items.map((i) => i.item),
+		};
+		await create({
+			op: "payment",
+			id: handoverId,
+			command: uuid(),
+			version: ready.version,
+			contact: ready.contact,
+			contactVersion: ready.contactVersion,
+			wearers: ready.items.map((i) => ({ item: i.item, revision: i.revision })),
+			payment: {
+				kind: "receipt",
+				amount: "100",
+				day: ready.today,
+				method: "Cash",
+				original: null,
+				note: "Before handover",
+			},
+		});
+		expect(await act(both)).toMatchObject({ status: "conflict" });
+		expect((await open(handoverId)).items.map((i) => i.progress)).toEqual([
+			"Ready",
+			"Ready",
+		]);
+		await create({ ...both, command: uuid(), version: ready.version + 1 });
+		const completed = await open(handoverId);
+		expect(completed.stage).toBe("Delivered");
+		for (const item of completed.items)
+			expect(item.events.find((e) => e.action === "deliver")).toMatchObject({
+				version: ready.version + 2,
+				day: ready.today,
+			});
+
+		const raceId = await create({ ...book, command: uuid(), items: [service] });
+		const race = await open(raceId);
+		const item = race.items[0]!.item;
+		const write = { id: raceId, item };
+		await create({
+			...write,
+			version: 1,
+			command: uuid(),
+			op: "progress",
+			progress: { step: "stitch" },
+		});
+		await create({
+			...write,
+			version: 2,
+			command: uuid(),
+			op: "progress",
+			progress: { step: "ready", checks: Array(6).fill("Checked") },
+		});
+		const delivery = {
+			id: raceId,
+			version: 3,
+			command: uuid(),
+			op: "deliver",
+			pieces: [item],
+		};
+		const cancellation = {
+			...write,
+			version: 3,
+			command: uuid(),
+			op: "cancel",
+			cancellation: {
+				reason: "Changed plan",
+				fee: "0",
+				disposition: "No deposit",
+			},
+		};
+		const result = await Promise.all([act(delivery), act(cancellation)]);
+		expect(result.map((r) => r.status).sort()).toEqual(["conflict", "saved"]);
+		const winner = await open(raceId);
+		expect(
+			winner.items[0]?.events.filter(
+				(e) => e.action === "deliver" || e.action === "cancel",
+			),
+		).toHaveLength(1);
+	},
+);
+
+pricingTest("T016 guards booking dates and checks every dated progress fact", async ({ studio }) => {
+	const { a, act, book, create, items, open, pool, uuid } = studio;
+	const orderId = await create({
+		...book,
+		command: uuid(),
+		items: [{ ...items[0]!, job: "Saree fall", quantity: 1 }],
+	});
+	const order = await open(orderId);
+	const item = order.items[0]!.item;
+	for (const [index, step] of ["stitch", "trial", "trial", "stitch"].entries())
+		await create({
+			op: "progress",
+			id: orderId,
+			item,
+			version: index + 1,
+			command: uuid(),
+			progress: { step },
+		});
+	const saved = await open(orderId);
+	expect(saved.firstWorkDay).toBe(saved.today);
+	const input = editable(saved);
+	const changeDate = {
+		...input,
+		op: "update",
+		id: orderId,
+		version: saved.version,
+		command: uuid(),
+		booking: "2099-01-01",
+		items: input.items.map((i) => ({ ...i, trial: "", delivery: "2099-01-02" })),
+	};
+	expect(await act(changeDate)).toMatchObject({ status: "blocked" });
+	await expect(
+		run(pool, a, true, ({ tx, workspace }) =>
+			tx.query("update work_order set booking=$3 where (workspace,id)=($1,$2)", [
+				workspace,
+				orderId,
+				changeDate.booking,
+			]),
+		),
+	).rejects.toMatchObject({ code: "23514" });
+	const rows = await run(pool, a, false, async ({ tx, workspace }) =>
+		(await tx.query(
+			`select piece_integrity_ready() as ready,
+			 piece_event_matches_history(e) as saved,
+			 piece_event_matches_history(jsonb_populate_record(e, jsonb_build_object('day',e.day-1))) as out_of_sequence,
+			 piece_event_matches_history(jsonb_populate_record(e, jsonb_build_object('day',e.day+1))) as future,
+			 piece_event_matches_history(jsonb_populate_record(e, '{"action":"deliver"}'::jsonb)) as invalid_stage
+			 from item_event e where (workspace,item,version)=($1,$2,4)`,
+			[workspace, item],
+		)).rows,
+	);
+	expect(rows).toEqual([
+		{ ready: true, saved: true, out_of_sequence: false, future: false, invalid_stage: false },
+	]);
+	expect((await open(orderId)).version).toBe(saved.version);
+});

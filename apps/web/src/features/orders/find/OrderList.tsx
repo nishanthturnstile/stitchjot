@@ -1,3 +1,4 @@
+import { closed, orderStage, pieceStage } from "../progress/model";
 import { balanceLabel, totals } from "../payment/ledger";
 import { rupees, pricingLabel } from "../quote/pricing";
 import { useEffect, useRef, useState } from "react";
@@ -37,19 +38,28 @@ import {
 export function Status({
 	row,
 }: {
-	row: { booked: boolean; items?: Row["items"]; currentCut?: string | null };
+	row: {
+		booked: boolean;
+		items?: Row["items"];
+		stage?: string | undefined;
+		currentCut?: string | null;
+		progress?: Row["items"][number]["progress"];
+	};
 }) {
 	const Icon = row.booked ? CircleCheck : FilePenLine;
 	return (
 		<span className="job-status" data-booked={row.booked}>
 			<Icon aria-hidden />
-			{row.booked
-				? row.currentCut
-					? "Cut"
-					: row.items?.some((item) => item.currentCut)
-						? "In progress"
-						: "Booked"
-				: "Draft"}
+			{!row.booked
+				? "Draft"
+				: row.items
+					? orderStage(true, row.items)
+					: row.progress || row.currentCut
+						? pieceStage({
+								progress: row.progress ?? null,
+								currentCut: row.currentCut ?? null,
+							})
+						: (row.stage ?? "Booked")}
 		</span>
 	);
 }
@@ -127,9 +137,10 @@ function Entry({
 			)
 		: [];
 	const target = matches[0] ?? held[0];
-	const candidates = matches.length ? matches : order.items;
+	const activeMatches = matches.filter((i) => !closed(i));
+	const candidates = activeMatches.length ? activeMatches : order.items;
 	const next = candidates
-		.filter((i) => i.delivery)
+		.filter((i) => !closed(i) && i.delivery)
 		.sort((a, b) => a.delivery.localeCompare(b.delivery))[0];
 	const preview = matches.length
 		? matches.slice(0, 2)
@@ -190,13 +201,23 @@ function Entry({
 				<span className="job-due" data-proposed={!row.booked}>
 					<span>
 						<span className="job-due-label">
-							{row.booked ? "Delivery" : "Proposed"}{" "}
+								{row.booked
+									? activeMatches.length
+										? "Matched delivery"
+										: matches.length
+											? "Order delivery"
+											: "Delivery"
+									: "Proposed"}{" "}
 						</span>
 						<strong>
 							{multi &&
-								candidates.length > 1 &&
+									candidates.length > 1 &&
 								(row.booked ? "Next · " : "Earliest · ")}
-							{formatDay(next?.delivery ?? "")}
+							{next
+								? formatDay(next.delivery)
+									: row.booked && order.items.every(closed)
+									? "No upcoming handover"
+									: formatDay("")}
 						</strong>
 					</span>
 					{multi && next && (
@@ -212,7 +233,20 @@ function Entry({
 					)}
 				</span>
 				<span className="job-state">
-					<Status row={row} />
+					<Status
+						row={
+							multi
+								? order
+								: {
+										booked: row.booked,
+										progress: row.progress,
+										currentCut: row.currentCut ?? null,
+									}
+						}
+					/>
+					{!multi && row.linkedRepair && (
+						<span className="client-hint">Linked repair</span>
+					)}
 					{measurements && <span className="client-hint">{measurements}</span>}
 					{row.booked && (
 						<span className="client-hint">

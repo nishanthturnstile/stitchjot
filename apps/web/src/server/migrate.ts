@@ -41,7 +41,7 @@ try {
 	if (
 		!(
 			await client.query(
-				"select version from foundation_version where version=18",
+				"select version from foundation_version where version=20 and piece_integrity_ready()",
 			)
 		).rowCount
 	)
@@ -55,7 +55,8 @@ try {
  and ${propertyAccess}
  and ${pricingAccess}
  and has_column_privilege(oid,'order_item','quantity','UPDATE')
- and has_column_privilege(oid,'order_item','set_no','UPDATE')`,
+ and has_column_privilege(oid,'order_item','set_no','UPDATE')
+ and has_column_privilege(oid,'order_item','progress','UPDATE')`,
 	);
 	if (!rows.length) throw Error();
 	await client.query("select pg_advisory_unlock(3001)");

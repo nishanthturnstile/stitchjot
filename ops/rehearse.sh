@@ -148,7 +148,7 @@ INSERT INTO item_event(workspace,item,version,action,quantity,reason)
 COMMIT;
 SQL
 family_snapshot() {
- sql -c "select md5(string_agg(o::text || (to_jsonb(i)-'sample_basis_version'-'current_cut')::text || e::text || coalesce(r::text,''), ';' order by i.id,e.version,r.command))
+ sql -c "select md5(string_agg(o::text || (to_jsonb(i)-'sample_basis_version'-'current_cut'-'progress'-'repair_of')::text || (to_jsonb(e)-'day'-'checks'-'fee'-'disposition')::text || coalesce(r::text,''), ';' order by i.id,e.version,r.command))
  from work_order o join order_item i on (i.workspace,i.order_id)=(o.workspace,o.id)
  join item_event e on (e.workspace,e.item)=(i.workspace,i.id)
  left join receipt r on (r.workspace,r.resource)=(o.workspace,o.id)"
@@ -256,13 +256,22 @@ preparation_v16=$(sql -c "select md5(string_agg(p::text,';' order by p.item,p.ve
 sitting_before=$(sql -c 'select s::text from sitting s')
 migrate_to 18 17
 property_v17=$(sql -c "select md5(string_agg(a::text,';' order by a.id)) from customer_property a")
+migrate_to 19 18
+items_v18=$(sql -c "select md5(string_agg((to_jsonb(i)-'progress'-'repair_of')::text,';' order by i.id)) from order_item i")
+events_v18=$(sql -c "select md5(string_agg((to_jsonb(e)-'day'-'checks'-'fee'-'disposition')::text,';' order by e.item,e.version)) from item_event e")
+migrate_to 20 19
+check_migration_hash 1798354029037 0019_piece_progress
 job migrate
 job migrate
+test "$items_v18" = "$(sql -c "select md5(string_agg((to_jsonb(i)-'progress'-'repair_of')::text,';' order by i.id)) from order_item i")"
+test "$events_v18" = "$(sql -c "select md5(string_agg((to_jsonb(e)-'day'-'checks'-'fee'-'disposition')::text,';' order by e.item,e.version)) from item_event e")"
+test "$(sql -c 'select count(*) from order_item where progress is not null or repair_of is not null')" = 0
+check_migration_hash 1798354029038 0020_progress_integrity
 test "$property_v17" = "$(sql -c "select md5(string_agg(a::text,';' order by a.id)) from customer_property a")"
 check_migration_hash 1798345288395 0018_studio_cloth
 check_migration_hash 1798278098130 0011_property
 check_migration_hash 1798264016273 0010_payments
-test "$(sql -c 'select version from foundation_version')" = 18
+test "$(sql -c 'select version from foundation_version where piece_integrity_ready()')" = 20
 test "$preparation_v16" = "$(sql -c "select md5(string_agg(p::text,';' order by p.item,p.version)) from preparation p")"
 test "$(sql -c 'select count(*) from garment_cut')" = 0
 check_migration_hash 1798288700658 0012_sitting
@@ -360,6 +369,14 @@ receipt_totals() {
  sql -c "select operation,count(*) from receipt group by operation order by operation"
 }
 receipts_before=$(receipt_totals)
+lifecycle_snapshot() {
+ sql -c "select md5(string_agg(i::text||e::text||m::text,';' order by i.id,e.version))
+   from order_item i join item_event e on (e.workspace,e.item)=(i.workspace,i.id)
+   join order_money m on (m.workspace,m.order_id)=(i.workspace,i.order_id)
+   where e.day is not null"
+}
+lifecycle_before=$(lifecycle_snapshot)
+test -n "$lifecycle_before"
 expected=$(snapshot)
 sql <<'SQL'
 INSERT INTO session(id,user_id,token,expires_at,updated_at) SELECT gen_random_uuid(),actor,gen_random_uuid(),now()+interval '1 day',now() FROM owner;
@@ -496,6 +513,7 @@ check_payments
 test "$payments_before" = "$(payment_snapshot)"
 test "$prices_before" = "$(price_snapshot)"
 test "$pieces_before" = "$(family_snapshot)"
+test "$lifecycle_before" = "$(lifecycle_snapshot)"
 check_prices
 test "$(sql -c "select count(*) from attachment a join person p on p.id=a.subject join person f on f.id=p.contact join photo_consent c on c.id=a.id where p.name='Priya' and f.name='Meena' and c.capture and not c.sharing and a.object='$key'")" = 1
 test "$(sql -c "select count(*) from work_order w join order_item i on i.order_id=w.id join item_event e on e.item=i.id join attachment a on a.item=i.id and a.subject=i.wearer where w.booked is not null and i.job='Churidar' and i.notes='Private' and e.action='book'")" = 1

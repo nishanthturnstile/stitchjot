@@ -1,3 +1,4 @@
+import { bookingAfterWork, closed } from "../progress/model";
 import { focusWhenVisible } from "@/ui/viewport";
 import { priceGuard } from "../quote/pricing";
 import { Quantity, GarmentSet } from "./Quantity";
@@ -125,6 +126,9 @@ export function Editor({
 		quantity: /^[0-9]+$/.test(i.quantity) ? Number(i.quantity) : 0,
 	}));
 	const values = { ...items[index]!, contact, booking };
+	const originalItem = original?.items[index];
+	const isClosed = !!originalItem && closed(originalItem);
+	const lockContact = original?.items.some((i) => closed(i) || !!i.repairOf);
 	const [person, select] = useState(original?.contact || wearer || "");
 	const [picking, pick] = useState(false);
 	const [review, setReview] = useState(startReview);
@@ -199,6 +203,16 @@ export function Editor({
 	// affect every row. A previously reported index may have been removed.
 	const [validation, report] = useState<Validation>();
 	const current = latest ?? original;
+	const lockDate =
+		current?.items.some(closed) && !bookingAfterWork(current, current.booking);
+	const firstWorkDay = current?.firstWorkDay;
+	const bookingError =
+		current?.booked && firstWorkDay &&
+		booking !== current.booking &&
+		bookingAfterWork(current, booking)
+			? "Use " + formatDay(firstWorkDay) +
+				" or earlier. Work was already recorded on that date."
+			: "";
 	const guard = current?.items.some(
 		(i, n) =>
 			(i.articles.length || i.supplies.length) &&
@@ -228,6 +242,7 @@ export function Editor({
 			issues[path] ??=
 				key === "quantity" ? "Enter a positive whole number." : error.message;
 		}
+		if (bookingError) issues.booking = bookingError;
 	}
 	const errors: Record<string, string> = {};
 	for (const [key, msg] of Object.entries(issues)) {
@@ -349,7 +364,8 @@ export function Editor({
 		}
 		const intent = { op, command: crypto.randomUUID() };
 		const parsed = parse(intent);
-		if (!parsed.success) {
+		if (!parsed.success || bookingError) {
+			if (bookingError) setReview(false);
 			report(intent);
 			requestAnimationFrame(() => summary.current?.focus());
 			return;
@@ -385,6 +401,14 @@ export function Editor({
 	function control(k: Exclude<keyof Details, "contact">) {
 		const props = {
 			id: "job-" + k,
+			disabled:
+				k === "booking"
+					? lockDate
+					: k === "wearer"
+						? !!originalItem?.repairOf || !!originalItem?.progress
+						: k === "job"
+							? !!originalItem?.progress
+							: undefined,
 			value: values[k],
 			"aria-invalid": !!errors[k],
 			"aria-describedby": errors[k] ? "error-" + k : undefined,
@@ -413,11 +437,13 @@ export function Editor({
 				{k === "job" ? (
 					<select {...props}>
 						<option value="">Choose work</option>
-						<optgroup label="Garments">
-							{garments.map((g) => (
-								<option key={g}>{g}</option>
-							))}
-						</optgroup>
+						{!originalItem?.repairOf && (
+							<optgroup label="Garments">
+								{garments.map((g) => (
+									<option key={g}>{g}</option>
+								))}
+							</optgroup>
+						)}
 						<optgroup label="Services">
 							{services.map((g) => (
 								<option key={g}>{g}</option>
@@ -425,7 +451,7 @@ export function Editor({
 						</optgroup>
 					</select>
 				) : k === "wearer" ? (
-					<select {...props} disabled={!members}>
+					<select {...props} disabled={props.disabled || !members}>
 						<option value="">Choose wearer</option>
 						{members?.map((m) => (
 							<option key={m.id} value={m.id}>
@@ -679,7 +705,12 @@ export function Editor({
 								{hint}
 							</p>
 						)}
-						<fieldset disabled={locked} className="job-who">
+						{isClosed && (
+							<p className="client-hint">
+								This piece is closed. Choose an open piece to edit its details.
+							</p>
+						)}
+						<fieldset disabled={locked || isClosed} className="job-who">
 							<legend className={person ? "sr-only" : undefined}>
 								Contact and wearer
 							</legend>
@@ -706,6 +737,7 @@ export function Editor({
 										<Button
 											type="button"
 											id="job-contact"
+											disabled={lockContact}
 											variant="outline"
 											aria-label={person ? "Change contact" : "Choose contact"}
 											aria-invalid={!!errors.contact}
@@ -746,7 +778,7 @@ export function Editor({
 							</FieldGroup>
 						</fieldset>
 
-						<fieldset disabled={locked} className="job-work">
+						<fieldset disabled={locked || isClosed} className="job-work">
 							<legend className="sr-only">Work and dates</legend>
 							<FieldGroup>
 								<div className="work-quantity" data-fixed={fixed}>
@@ -837,7 +869,7 @@ export function Editor({
 								<ChevronDown aria-hidden data-icon="inline-end" />
 							</Collapsible.Trigger>
 							<Collapsible.Panel>
-								<fieldset disabled={locked}>
+								<fieldset disabled={locked || isClosed}>
 									<legend className="sr-only">Optional details</legend>
 									<FieldGroup>
 										<div className="client-pair">

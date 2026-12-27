@@ -297,6 +297,8 @@ export const orderItem = pgTable(
 		notes: text().notNull(),
 		hold: text(),
 		currentCut: uuid("current_cut"),
+		progress: text(),
+		repairOf: uuid("repair_of"),
 		position: integer().notNull().default(1),
 		quantity: integer().notNull().default(1),
 		setNo: integer("set_no"),
@@ -308,6 +310,21 @@ export const orderItem = pgTable(
 			columns: [t.workspace, t.id, t.currentCut],
 			foreignColumns: [garmentCut.workspace, garmentCut.item, garmentCut.id],
 		}),
+		foreignKey({
+			name: "item_repair_source",
+			columns: [t.workspace, t.repairOf, t.contact, t.wearer],
+			foreignColumns: [t.workspace, t.id, t.contact, t.wearer],
+		}),
+		check(
+			"item_repair",
+			sql`${t.repairOf} is null or (${t.repairOf}<>${t.id} and ${t.contact} is not null and ${t.wearer} is not null)`,
+		),
+		check(
+			"item_progress",
+			sql`${t.progress} is null or (${t.progress} in ('Stitching','Trial','Ready','Delivered','Cancelled') and
+			(${t.progress}='Cancelled' or ${t.quantity}=1) and
+			(${t.progress} not in ('Delivered','Cancelled') or ${t.hold} is null))`,
+		),
 		foreignKey({
 			columns: [t.workspace, t.orderId],
 			foreignColumns: [workOrder.workspace, workOrder.id],
@@ -351,6 +368,10 @@ export const itemEvent = pgTable(
 		version: integer().notNull(),
 		action: text().notNull(),
 		reason: text(),
+		day: date(),
+		checks: text().array(),
+		fee: bigint({ mode: "bigint" }),
+		disposition: text(),
 		quantity: integer(),
 		at: timestamp({ withTimezone: true }).notNull().defaultNow(),
 	},
@@ -362,8 +383,24 @@ export const itemEvent = pgTable(
 		}),
 		check(
 			"item_action",
-			sql`${t.version}>0 and ${t.action} in ('draft','book','update','hold','resume','split','add','cut','recut') and (${t.action} in ('hold','recut'))=(${t.reason} is not null)`,
+			sql`${t.version}>0 and ${t.action} in ('draft','book','update','hold','resume','split','add','cut','recut','stitch','trial','ready','restitch','retry-trial','deliver','cancel','repair') and (${t.action} in ('hold','recut','restitch','retry-trial','cancel'))=(${t.reason} is not null)`,
 		),
+		check(
+			"event_lifecycle",
+			sql`(${t.day} is not null)=(${t.action} in ('stitch','trial','ready','restitch','retry-trial','deliver','cancel','repair')) and
+			(${t.checks} is not null)=(${t.action}='ready') and
+			(${t.checks} is null or (cardinality(${t.checks})=6 and array_position(${t.checks},null) is null and
+			${t.checks}<@array['Checked','Not applicable']::text[])) and
+			(${t.fee} is not null)=(${t.action}='cancel') and (${t.disposition} is not null)=(${t.action}='cancel') and
+			(${t.fee} is null or ${t.fee}>=0) and
+			(${t.disposition} is null or ${t.disposition} in ('No deposit','Keep on this order','Refund separately','Credit separately'))`,
+		),
+		uniqueIndex("item_cancel_once")
+			.on(t.workspace, t.item)
+			.where(sql`${t.action}='cancel'`),
+		uniqueIndex("item_deliver_once")
+			.on(t.workspace, t.item)
+			.where(sql`${t.action}='deliver'`),
 		// T006 history has no quantity. Split and add first appear in T007.
 		check(
 			"event_quantity",

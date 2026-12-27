@@ -2649,13 +2649,15 @@ div.job-review {
 	gap: 0.5rem;
 }
 
-.piece-work-actions {
+.piece-work-actions,
+.piece-progress-actions {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
 	gap: 0.5rem;
 }
 
-.piece-work-actions > button {
+.piece-work-actions > button,
+.piece-progress-actions > button {
 	min-width: 0;
 	height: auto;
 	padding-block: 0.5rem;
@@ -3226,4 +3228,70 @@ html[style*="--keyboard-overlap"] .orders .quote-editor .quote-footer {
 			bottom: 0;
 		}
 	}
+}
+
+.progress-fields {
+	display: grid;
+	min-width: 0;
+	gap: 0.5rem;
+}
+.progress-fields legend {
+	font-weight: 600;
+}
+.progress-choice {
+	display: flex;
+	align-items: center;
+	min-height: 3rem;
+	gap: 0.75rem;
+}
+.progress-choice input {
+	width: 1.25rem;
+	height: 1.25rem;
+	flex: none;
+	accent-color: var(--primary);
+}
+.progress-select {
+	width: 100%;
+	min-height: 3rem;
+	border: 1px solid var(--input);
+	border-radius: var(--radius);
+	background: var(--background);
+	padding-inline: 0.75rem;
+}
+.progress-select:focus-visible,
+.progress-choice input:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+
+.order-progress-shortcuts {
+	margin-block: 0.75rem;
+}
+.progress-review .client-footer {
+	position: static;
+}
+.progress-review .progress-choice {
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	padding: 0.625rem;
+	cursor: pointer;
+}
+.progress-review .progress-choice[data-selected="true"] {
+	border-color: var(--primary);
+}
+.progress-review .progress-choice:focus-within {
+	outline: 2px solid var(--ring);
+	outline-offset: 3px;
+}
+.progress-review .progress-balance {
+	inline-size: 100%;
+}
+.progress-review .progress-balance > div {
+	min-inline-size: 0;
+}
+.progress-review .progress-balance dd,
+.progress-review li,
+.progress-review .progress-choice span,
+.progress-review .client-hint {
+	overflow-wrap: anywhere;
 }

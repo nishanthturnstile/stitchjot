@@ -1,3 +1,4 @@
+import { pieceStage } from "./progress/model";
 import { pricingLabel } from "./quote/pricing";
 import type { Item } from "./model";
 import { ChevronRight, Layers, PauseCircle, Pencil, Check } from "lucide-react";
@@ -105,6 +106,11 @@ export function Pieces({
 										<span className="piece-name">
 											{name(i, n) || "Choose wearer"}
 										</span>
+										{booked && prices?.[n] && (
+											<span className="piece-set">
+												{pieceStage(prices[n]!)}
+											</span>
+										)}
 										{i.setNo && (
 											<span className="piece-set">Set {i.setNo}</span>
 										)}
@@ -124,16 +130,21 @@ export function Pieces({
 												Design · {i.design}
 											</small>
 										)}
-										{prices?.[n]?.articles.some((a) => !a.returned) && (
+										{prices?.[n]?.articles.some(
+											(a) => a.owner && !a.returned,
+										) && (
 											<small className="piece-attention">
-												{prices[n]!.articles.filter((a) => !a.returned).length}{" "}
+												{
+													prices[n]!.articles.filter(
+														(a) => a.owner && !a.returned,
+													).length
+												}{" "}
 												awaiting return
 											</small>
 										)}
 										{check && (
 											<span className="piece-attention">Check details</span>
 										)}
-										{prices?.[n]?.currentCut && <small>Cut</small>}
 										{booked && !i.item && <small>New item</small>}
 										{flag && (
 											<span className="piece-attention">

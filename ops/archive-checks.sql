@@ -6,13 +6,63 @@ DECLARE
   studios bigint := (SELECT count(*) FROM public.workspace);
   mappings bigint := (SELECT count(*) FROM public.owner);
 BEGIN
-  IF NOT EXISTS(SELECT FROM public.foundation_version WHERE version=18)
+  IF NOT EXISTS(SELECT FROM public.foundation_version WHERE version=20 AND public.piece_integrity_ready())
      OR identities<>mappings OR studios<>mappings
      OR EXISTS(SELECT FROM public.receipt r LEFT JOIN public.owner o
                ON o.actor=r.actor AND o.workspace=r.workspace WHERE o.actor IS NULL)
    OR EXISTS(SELECT FROM public.receipt r LEFT JOIN public.payment p
       ON (r.workspace,r.actor,r.command,r.resource,r.version)=(p.workspace,p.actor,p.command,p.order_id,p.version)
       WHERE r.operation='order:payment' AND p.id IS NULL)
+   OR EXISTS(SELECT FROM public.order_item i WHERE
+      i.progress IS DISTINCT FROM (SELECT public.piece_event_stage(e.action)
+       FROM public.item_event e WHERE (e.workspace,e.item)=(i.workspace,i.id)
+        AND e.day IS NOT NULL AND e.action<>'repair' ORDER BY e.version DESC LIMIT 1)
+      OR (i.repair_of IS NOT NULL AND NOT EXISTS (SELECT FROM public.order_item src
+        WHERE (src.workspace,src.id,src.contact,src.wearer)=(i.workspace,i.repair_of,i.contact,i.wearer) AND src.progress='Delivered')))
+   OR EXISTS(SELECT FROM public.item_event e WHERE e.day IS NOT NULL AND NOT public.piece_event_matches_history(e))
+   OR EXISTS(
+      WITH leaves AS (
+        SELECT a.workspace,a.order_id,a.item,a.amount,q.state,q.extra_for
+        FROM public.price_allocation a
+        JOIN public.price_quote q ON (q.workspace,q.order_id,q.id)=(a.workspace,a.order_id,a.quote)
+        JOIN public.order_item i ON (i.workspace,i.order_id,i.id)=(a.workspace,a.order_id,a.item)
+        WHERE i.progress IS DISTINCT FROM 'Cancelled' AND q.state IN ('estimate','confirmed')
+         AND NOT EXISTS(SELECT FROM public.price_quote n WHERE (n.workspace,n.order_id,n.replaces)=(q.workspace,q.order_id,q.id))
+         AND NOT EXISTS(SELECT FROM public.price_allocation n WHERE (n.workspace,n.order_id,n.quote,n.parent)=(a.workspace,a.order_id,a.quote,a.id))
+      ), coverage AS (
+        SELECT workspace,order_id,bool_or(state='estimate') AS pending,
+          count(DISTINCT item) FILTER (WHERE state='confirmed' AND extra_for IS NULL) AS covered
+        FROM leaves GROUP BY workspace,order_id
+      ), charges AS (
+        SELECT workspace,order_id,sum(amount) AS amount FROM (
+          SELECT workspace,order_id,amount FROM leaves WHERE state='confirmed'
+          UNION ALL
+          SELECT i.workspace,i.order_id,e.fee FROM public.item_event e
+          JOIN public.order_item i ON (i.workspace,i.id)=(e.workspace,e.item)
+          WHERE e.action='cancel' AND i.progress='Cancelled'
+        ) facts GROUP BY workspace,order_id
+      ), settlements AS (
+        SELECT workspace,order_id,count(*) AS entries,
+          sum(amount) FILTER (WHERE kind='receipt') AS received,
+          -sum(amount) FILTER (WHERE kind='refund') AS returned,
+          sum(amount) FILTER (WHERE kind='credit') AS credits
+        FROM public.payment GROUP BY workspace,order_id
+      )
+      SELECT FROM public.work_order w
+      LEFT JOIN public.order_money m ON (m.workspace,m.order_id)=(w.workspace,w.id)
+      LEFT JOIN charges c ON (c.workspace,c.order_id)=(w.workspace,w.id)
+      LEFT JOIN coverage v ON (v.workspace,v.order_id)=(w.workspace,w.id)
+      LEFT JOIN settlements s ON (s.workspace,s.order_id)=(w.workspace,w.id)
+      WHERE m.order_id IS NULL OR (m.charges,m.received,m.returned,m.credits,m.entries) IS DISTINCT FROM
+        (c.amount,coalesce(s.received,0),coalesce(s.returned,0),coalesce(s.credits,0),coalesce(s.entries,0))
+        OR m.incomplete IS DISTINCT FROM (coalesce(v.pending,false) OR coalesce(v.covered,0) <
+          (SELECT count(*) FROM public.order_item i WHERE (i.workspace,i.order_id)=(w.workspace,w.id)
+            AND i.progress IS DISTINCT FROM 'Cancelled'))
+   )
+   OR EXISTS(SELECT FROM public.receipt r WHERE r.operation IN ('order:progress','order:deliver','order:cancel','order:repair')
+      AND NOT EXISTS (SELECT FROM public.item_event e JOIN public.order_item i ON (i.workspace,i.id)=(e.workspace,e.item)
+        WHERE (i.workspace,i.order_id,e.version)=(r.workspace,r.resource,r.version) AND e.day IS NOT NULL
+          AND r.operation='order:'||CASE WHEN e.action IN ('deliver','cancel','repair') THEN e.action ELSE 'progress' END))
    OR EXISTS(SELECT FROM public.sitting s LEFT JOIN public.receipt r
       ON (s.workspace,s.actor,s.command,s.id,s.version)=(r.workspace,r.actor,r.command,r.resource,r.version)
       WHERE r.operation IS DISTINCT FROM 'body:save' OR (s.version>1 AND NOT EXISTS (

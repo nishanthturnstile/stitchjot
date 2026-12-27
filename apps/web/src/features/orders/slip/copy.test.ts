@@ -22,6 +22,7 @@ function booking(): Order {
 		booked: true,
 		booking: "2026-12-24",
 		today: "2026-12-26",
+		firstWorkDay: null,
 		contact: crypto.randomUUID(),
 		contactVersion: 1,
 		family: "Meena Surname",

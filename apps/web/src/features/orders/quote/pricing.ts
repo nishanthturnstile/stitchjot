@@ -1,6 +1,14 @@
 import { z } from "zod";
 import type { Brief, Item, Order, Piece } from "../model";
 
+export function estimateFor(order: Order, item: string) {
+	return order.prices.find(
+		(p) =>
+			p.state === "estimate" &&
+			p.allocations.some((a) => a.active && a.item === item),
+	);
+}
+
 export const categories = [
 	"Stitching",
 	"Fabric",

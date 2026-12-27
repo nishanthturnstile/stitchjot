@@ -6,6 +6,7 @@ import { Input } from "@/ui/input";
 import { afterWorkspaceVisible } from "@/ui/viewport";
 import { useMeasurementDialog } from "../measurements/Measurements";
 import { formatDay, title, type Job } from "../orders/model";
+import { closed } from "../orders/progress/model";
 import { rupees } from "../orders/quote/pricing";
 import { BasisEvidence, CutHistory } from "./History";
 import { cutAction } from "./api";
@@ -40,7 +41,9 @@ export function Cuts({ job }: { job: Job }) {
 				{pendingCut(workspace, job.item, job.wearer)
 					? "Check pending cut entry"
 					: job.currentCut
-						? "Cut history and re-cut"
+						? closed(job)
+							? "Cut history"
+							: "Cut history and re-cut"
 						: "Review hand-drafted cut"}
 			</Button>
 			{open && (

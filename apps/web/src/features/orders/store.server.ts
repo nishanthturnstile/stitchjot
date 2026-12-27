@@ -1,3 +1,5 @@
+import { bookingAfterWork, closed, orderStage } from "./progress/model";
+import { createRepair, recordProgress } from "./progress/store.server";
 import {
 	propertySql,
 	ownersSql,
@@ -32,13 +34,15 @@ import {
 	type Write,
 	type Piece,
 	type Brief,
+	services,
 } from "./model";
 
 const header = `${moneySql},o.id,o.booked is not null as booked,coalesce(o.contact::text,'') as contact,
  coalesce(f.name,'') as family,coalesce(o.booking::text,'') as booking`;
 const brief = `${summarySql},'item',i.id,'position',i.position,'wearer',coalesce(i.wearer::text,''),'name',coalesce(p.name,''),
  'trial',coalesce(i.trial::text,''),'delivery',coalesce(i.delivery::text,''),
- 'job',i.job,'custom',i.custom,'hold',i.hold,'currentCut',i.current_cut,'quantity',i.quantity,'setNo',i.set_no,
+ 'job',i.job,'custom',i.custom,'hold',i.hold,'currentCut',i.current_cut,'progress',i.progress,'linkedRepair',i.repair_of is not null,'quantity',i.quantity,'setNo',i.set_no,
+ 'retainedFee',(select e.fee::text from item_event e where (e.workspace,e.item)=(i.workspace,i.id) and e.action='cancel'),
  'hasPreparation',exists(select from preparation ready where (ready.workspace,ready.item,ready.wearer)=(i.workspace,i.id,i.wearer))`;
 const joins = `from work_order o join order_item i on (i.workspace,i.order_id)=(o.workspace,o.id)
  left join person f on (f.workspace,f.id)=(o.workspace,o.contact)
@@ -46,7 +50,12 @@ const joins = `from work_order o join order_item i on (i.workspace,i.order_id)=(
  where o.workspace=$1`;
 async function annotatePreparation(c: Context, items: Brief[]) {
 	for (const item of items) {
-		if (item.currentCut || !item.hasPreparation || item.quantity !== 1)
+		if (
+			closed(item) ||
+			item.currentCut ||
+			!item.hasPreparation ||
+			item.quantity !== 1
+		)
 			continue;
 		const book = await prepare(c, {
 			op: "open",
@@ -100,6 +109,7 @@ async function read(
 	);
 	const visible = rows.slice(0, limit);
 	for (const row of visible) {
+		row.stage = orderStage(row.booked, row.items);
 		if (row.booked) await annotatePreparation(c, row.items.slice(0, 2));
 	}
 	return {
@@ -113,19 +123,28 @@ export async function loadOrder({ tx, workspace }: Context, id: string) {
 	const row = (
 		await tx.query<Omit<Order, "prices"> & { prices: Stored[] }>(
 			`select ${header},${ownersSql},${snapshotsSql},${historySql},coalesce(f.version,0) as "contactVersion",
- (select (clock_timestamp() at time zone zone)::date::text from workspace where id=o.workspace) as today,o.version,coalesce(f.phone,'') as phone,f.archived is not null as archived,
+ (select (now() at time zone zone)::date::text from workspace where id=o.workspace) as today,
+ first_work_day(o.workspace,o.id)::text as "firstWorkDay",o.version,coalesce(f.phone,'') as phone,f.archived is not null as archived,
  json_agg(json_build_object(${brief},
+ 'repairOf',(select json_build_object('order',src.order_id,'item',src.id,'position',src.position,'job',src.job)
+ from order_item src where (src.workspace,src.id)=(i.workspace,i.repair_of)),
  'occasion',i.occasion,'design',i.design,'fit',i.fit,'cloth',i.cloth,'instructions',i.instructions,'notes',i.notes,
  'minor',coalesce(p.minor,false),'revision',coalesce(p.version,0),
  ${propertySql},'photos',array(select a.id from attachment a where a.workspace=i.workspace and a.article is null and a.item=i.id and a.subject=i.wearer and a.active and not p.minor order by a.saved desc),
- 'events',coalesce((select json_agg(json_build_object('action',e.action,'reason',e.reason,'at',e.at,'version',e.version,'quantity',e.quantity) order by e.version desc)
+ 'events',coalesce((select json_agg(json_build_object('action',e.action,'reason',e.reason,'at',e.at,'version',e.version,'quantity',e.quantity,'day',e.day,'checks',e.checks,'fee',e.fee::text,'disposition',e.disposition) order by e.version desc)
  from item_event e where e.workspace=i.workspace and e.item=i.id),'[]'::json)
  ) order by i.position) as items
  ${joins} and o.id=$2 group by o.workspace,o.id,f.workspace,f.id`,
 			[workspace, id],
 		)
 	).rows[0];
-	return row && { ...row, prices: row.prices.map(snapshot) };
+	return (
+		row && {
+			...row,
+			stage: orderStage(row.booked, row.items),
+			prices: row.prices.map(snapshot),
+		}
+	);
 }
 
 async function storePiece(
@@ -174,6 +193,14 @@ async function storePiece(
 }
 function digest(q: Write, legacy = false) {
 	let intent: object = q;
+	if (q.op === "cancel")
+		intent = {
+			...q,
+			cancellation: {
+				...q.cancellation,
+				fee: String(paise(q.cancellation.fee)),
+			},
+		};
 	if (q.op === "payment" && !legacy) {
 		const { amount, ...entry } = q.payment;
 		intent = {
@@ -243,8 +270,13 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 	if (q.op !== "rate" && q.id && !old) return { status: "missing" };
 	if (q.op !== "rate" && (old?.version ?? 0) !== q.version)
 		return { status: "conflict" };
-	const id = q.id ?? crypto.randomUUID(),
+	let id = q.id ?? crypto.randomUUID(),
 		version = q.version + 1;
+	const advanceOrder = () =>
+		tx.query(
+			"update work_order set version=$3,saved=now() where workspace=$1 and id=$2",
+			[workspace, id, version],
+		);
 	const event = async (
 		item: string,
 		action: Write["op"] | "add",
@@ -258,6 +290,18 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 	};
 	if (q.op === "rate") {
 		if (!(await saveRate(c, q, id))) return { status: "conflict" };
+	} else if (q.op === "progress" || q.op === "deliver" || q.op === "cancel") {
+		if (!old) return { status: "missing" };
+		const status = await recordProgress(c, old, q);
+		if (status) return { status };
+		await advanceOrder();
+	} else if (q.op === "repair") {
+		const source = old?.items.find((i) => i.item === q.item);
+		if (!old || !source) return { status: "missing" };
+		if (source.progress !== "Delivered" || old.archived)
+			return { status: "blocked" };
+		id = await createRepair(c, old, source);
+		version = 1;
 	} else if (
 		q.op === "property" ||
 		q.op === "payment" ||
@@ -272,18 +316,17 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 			const failure = await recordPayment(c, old, q);
 			if (failure) return { status: failure };
 		} else if (!(await savePrice(c, old, q))) return { status: "blocked" };
-		await tx.query(
-			"update work_order set version=$3,saved=now() where workspace=$1 and id=$2",
-			[workspace, id, version],
-		);
+		await advanceOrder();
 	} else if ("item" in q) {
 		const target = old?.items.find((i) => i.item === q.item);
 		if (!old || !target) return { status: "missing" };
+		if (closed(target)) return { status: "blocked" };
 		if (q.op === "split") {
 			// Derive the partition exclusively from the locked record. No new
 			// commitment, duplicated photo, or implicit release of a hold.
 			if (
 				target.currentCut ||
+				target.progress ||
 				target.estimated ||
 				target.quantity <= 1 ||
 				old.archived
@@ -315,12 +358,14 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 			);
 			await event(q.item, q.op, target.quantity, reason);
 		}
-		await tx.query(
-			"update work_order set version=$3,saved=now() where workspace=$1 and id=$2",
-			[workspace, id, version],
-		);
+		await advanceOrder();
 	} else {
 		if (!!old?.booked !== (q.op === "update")) return { status: "blocked" };
+		const bookingChanged = !!old?.booked && old.booking !== q.booking;
+		if (bookingChanged && bookingAfterWork(old, q.booking))
+			return { status: "blocked" };
+		const correctingBooking =
+			bookingChanged && bookingAfterWork(old, old.booking);
 		const before = old ? editable(old).items : [];
 		// Existing rows stay in stable order. Never infer deletion from omission.
 		if (
@@ -335,8 +380,17 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 		if (
 			old?.items.some(
 				(i, n) =>
-					(i.currentCut || i.articles.length || i.supplies.length) &&
-					(old.contact !== q.contact || i.wearer !== q.items[n]?.wearer),
+					((i.currentCut ||
+						i.progress ||
+						i.repairOf ||
+						i.articles.length ||
+						i.supplies.length) &&
+						(old.contact !== q.contact || i.wearer !== q.items[n]?.wearer)) ||
+					(i.repairOf && !services.some((job) => job === q.items[n]?.job)) ||
+					(i.progress && i.job !== q.items[n]?.job) ||
+					(closed(i) &&
+						((bookingChanged && !correctingBooking) ||
+							!isDeepStrictEqual(before[n], q.items[n]))),
 			)
 		)
 			return { status: "blocked" };

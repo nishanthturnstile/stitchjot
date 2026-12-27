@@ -15,11 +15,12 @@ import {
 // Scalar subqueries leave each item in the ledger exactly once, even for
 // additional work, multiple lines and historical allocations.
 export const summarySql = `
- 'agreed',(select sum(s.amount)::text from current_share s where
- (s.workspace,s.order_id,s.item)=(i.workspace,i.order_id,i.id) and s.state='confirmed'),
- 'estimated',(select json_build_object('amount',case when q.total is not null then s.amount::text end)
+ 'agreed',case when i.progress='Cancelled' then coalesce((select e.fee::text from item_event e
+ where (e.workspace,e.item)=(i.workspace,i.id) and e.action='cancel'),'0') else (select sum(s.amount)::text from current_share s where
+ (s.workspace,s.order_id,s.item)=(i.workspace,i.order_id,i.id) and s.state='confirmed') end,
+ 'estimated',case when i.progress='Cancelled' then null else (select json_build_object('amount',case when q.total is not null then s.amount::text end)
  from current_share s join price_quote q on (q.workspace,q.order_id,q.id)=(s.workspace,s.order_id,s.quote) where
- (s.workspace,s.order_id,s.item)=(i.workspace,i.order_id,i.id) and s.state='estimate')`;
+ (s.workspace,s.order_id,s.item)=(i.workspace,i.order_id,i.id) and s.state='estimate') end`;
 export const snapshotsSql = `array(select json_build_object(
  'id',q.id,'state',q.state,'version',q.version,'setNo',q.set_no,'at',q.at,'added',q.added,
  'total',q.total::text,'extraFor',q.extra_for,'discount',q.discount::text,'final',q.final::text,'reason',q.reason,
@@ -108,11 +109,22 @@ export async function saveRate(
 	return r.rowCount === 1;
 }
 type PricingWrite = Extract<Write, { op: "estimate" | "confirm" | "discard" }>;
-export async function savePrice(
+export async function discardEstimate(
 	{ tx, workspace }: Context,
+	order: Order,
+	estimate: string,
+) {
+	await tx.query(
+		"insert into price_quote(workspace,order_id,id,version,state,replaces,added,reason) values($1,$2,$3,$4,'discarded',$5,false,'')",
+		[workspace, order.id, crypto.randomUUID(), order.version + 1, estimate],
+	);
+}
+export async function savePrice(
+	c: Context,
 	order: Order,
 	q: PricingWrite,
 ) {
+	const { tx, workspace } = c;
 	if (order.archived) return false;
 	const confirmed = q.op === "confirm";
 	const id = crypto.randomUUID(),
@@ -123,10 +135,7 @@ export async function savePrice(
 			!order.prices.some((p) => p.id === q.estimate && p.state === "estimate")
 		)
 			return false;
-		await tx.query(
-			"insert into price_quote(workspace,order_id,id,version,state,replaces,added,reason) values($1,$2,$3,$4,'discarded',$5,false,'')",
-			[...key, q.estimate],
-		);
+		await discardEstimate(c, order, q.estimate);
 		return true;
 	}
 	const input = q.quote;
@@ -139,6 +148,7 @@ export async function savePrice(
 		targets.some(
 			(i, n) =>
 				i.item !== shares[n]?.item ||
+				i.progress === "Cancelled" ||
 				!i.wearer ||
 				!i.job ||
 				(i.job.startsWith("Other ") && !i.custom),
@@ -151,7 +161,9 @@ export async function savePrice(
 		targets.length > 1 &&
 		(!setNo ||
 			targets.some((i) => i.setNo !== setNo) ||
-			order.items.filter((i) => i.setNo === setNo).length !== targets.length)
+			order.items.filter(
+				(i) => i.setNo === setNo && i.progress !== "Cancelled",
+			).length !== targets.length)
 	)
 		return false;
 	if (!setNo && shares[0]!.amount !== "") return false;

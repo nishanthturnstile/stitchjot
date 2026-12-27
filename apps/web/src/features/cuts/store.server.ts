@@ -170,6 +170,7 @@ export async function recordCut(c: Context, input: unknown): Promise<Result> {
 	);
 	const review: Review = {
 		booked: order.booked,
+		progress: item.progress ?? null,
 		booking: order.booking,
 		garment: garments.some((g) => g === item.job),
 		protocolAvailable: Object.hasOwn(styles, item.job),

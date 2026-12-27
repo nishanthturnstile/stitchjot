@@ -91,9 +91,9 @@ export async function receiveCutCloth(
 	const click = (name: string) => cutButton(page, name);
 	await click("Receive article");
 	await page.getByLabel("Article type").selectOption("Cloth");
-	await page
-		.getByLabel("Article owner")
-		.selectOption({ label: "Meena (contact)" });
+	const owner = page.getByRole("combobox", { name: "Article owner" });
+	const meena = owner.getByRole("option", { name: /^Meena \(contact\)/ });
+	await owner.selectOption((await meena.getAttribute("value"))!);
 	await page.getByLabel("Article tag").fill(tag);
 	await page.getByLabel("Condition at receipt").fill("Intact");
 	if (received) await page.getByLabel("Received date").fill(received);

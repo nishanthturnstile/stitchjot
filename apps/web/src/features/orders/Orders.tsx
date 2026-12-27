@@ -1,3 +1,4 @@
+import { ProgressEditor, type ProgressTask } from "./progress/Editor";
 import { pendingCut } from "../cuts/pending";
 import { pendingPreparation } from "../preparation/pending";
 import { pendingReceipt } from "../samples/pending";
@@ -49,8 +50,10 @@ type Attempt = {
 };
 type Task = {
 	property?: Edit;
+	progress?: ProgressTask;
 	action:
 		| "property"
+		| "progress"
 		| "edit"
 		| "review"
 		| "photo"
@@ -75,6 +78,10 @@ const savedLabels: Record<string, string> = {
 	rate: "Usual rate saved",
 	book: "Order booked",
 	discard: "Estimate discarded",
+	progress: "Piece progress saved",
+	deliver: "Handover recorded",
+	cancel: "Cancellation recorded",
+	repair: "Repair draft saved",
 };
 
 // Native focus scrolling cannot see sticky siblings. Recheck after the first
@@ -104,11 +111,13 @@ export function Orders({
 	id,
 	create,
 	wearer,
+	item,
 	open,
 }: {
 	id: string | undefined;
 	create: boolean;
 	wearer: string | undefined;
+	item?: string | undefined;
 	open: (id?: string) => Promise<void>;
 }) {
 	const { workspace, zone } = useWorkspace()!;
@@ -130,10 +139,12 @@ export function Orders({
 	// It contains opaque IDs only and is read by the originating workspace.
 	const paymentKey = "pending-payment:" + workspace;
 	const propertyKey = "pending-property:" + workspace;
+	const progressKey = "pending-progress:" + workspace;
 	const [pending, hold] = useState(
 		() =>
 			sessionStorage.getItem(paymentKey) ??
 			sessionStorage.getItem(propertyKey) ??
+			sessionStorage.getItem(progressKey) ??
 			sessionStorage.getItem(key),
 	);
 	const paymentPending = pending?.startsWith("payment:");
@@ -192,7 +203,7 @@ export function Orders({
 			record?.items.find((i) => i.wearer === wearer)?.item);
 	// After reload, bring an unresolved receipt back to its own piece.
 	const initialItem =
-		profileItem ||
+		(item && record?.items.some((i) => i.item === item) ? item : profileItem) ||
 		(!choice
 			? record?.items.find(
 					(i) =>
@@ -203,7 +214,13 @@ export function Orders({
 			: undefined);
 	const selected = Math.max(
 		0,
-		record?.items.findIndex((i) => i.item === (choice ?? initialItem)) ?? 0,
+		record?.items.findIndex(
+			(i) =>
+				i.item ===
+				(choice && record?.items.some((i) => i.item === choice)
+					? choice
+					: initialItem),
+		) ?? 0,
 	);
 	const order = record && jobFor(record, record.items[selected]!);
 	const focused =
@@ -408,7 +425,12 @@ export function Orders({
 					) ??
 					(pay &&
 						document.querySelector<HTMLElement>('[data-return="payment"]')));
-			target?.focus();
+			(active?.progress
+				? (document.querySelector<HTMLElement>(
+						'[data-progress="' + active.progress + '"]',
+					) ?? target)
+				: target
+			)?.focus();
 		});
 		if (id) void query.refetch();
 	}
@@ -453,7 +475,20 @@ export function Orders({
 		const property = next
 			? next.write?.op === "property"
 			: pending?.startsWith("property:");
-		const pendingKey = payment ? paymentKey : property ? propertyKey : key;
+		const op = next?.write?.op;
+		const lifecycle = next
+			? op === "progress" ||
+				op === "deliver" ||
+				op === "cancel" ||
+				op === "repair"
+			: pending?.startsWith("progress:");
+		const pendingKey = payment
+			? paymentKey
+			: property
+				? propertyKey
+				: lifecycle
+					? progressKey
+					: key;
 		if (next) {
 			attempt.current = next;
 			const item =
@@ -462,18 +497,28 @@ export function Orders({
 					: next.write && "items" in next.write && next.index !== undefined
 						? next.write.items[next.index]?.item
 						: next.write &&
-							  ("quote" in next.write ||
+								("quote" in next.write ||
 									next.write.op === "discard" ||
-									next.write.op === "payment")
+									next.write.op === "payment" ||
+									next.write.op === "deliver")
 							? focused?.item
 							: photo
 								? order?.item
 								: undefined;
 			const token = [
-				photo ? "photo" : payment ? "payment" : property ? "property" : "order",
+				photo
+					? "photo"
+					: payment
+						? "payment"
+						: property
+							? "property"
+							: lifecycle
+								? "progress"
+								: "order",
 				command,
 				id,
 				item,
+				...(lifecycle ? [op] : []),
 			].join(":");
 			sessionStorage.setItem(pendingKey, token);
 			hold(token);
@@ -522,6 +567,11 @@ export function Orders({
 					r.id !== pending?.split(":")[2])
 			)
 				throw Error("Unexpected order acknowledgement");
+			if (!intent && lifecycle && r.status === "saved") {
+				const [, , source, , operation] = pending?.split(":") ?? [];
+				if (operation !== r.op || (operation !== "repair" && source !== r.id))
+					throw Error("Unexpected piece progress acknowledgement");
+			}
 			sessionStorage.removeItem(pendingKey);
 			hold(null);
 			attempt.current = null;
@@ -631,7 +681,9 @@ export function Orders({
 					propertyRefreshFailed
 						? "Save confirmed. Refresh the order to see the updated property."
 						: !next
-							? "Save confirmed. Showing the latest record."
+							? lifecycle && savedLabels[r.op]
+								? savedLabels[r.op] + ". Save confirmed."
+								: "Save confirmed. Showing the latest record."
 							: (propertyLabel ?? savedLabels[r.op] ?? "Saved") +
 								" at " +
 								new Date().toLocaleTimeString("en-IN", {
@@ -707,7 +759,9 @@ export function Orders({
 				(photo
 					? "Photo save not confirmed. The order is still saved."
 					: "Save not confirmed.") +
-					" Reconnect and check before trying again." +
+					(lifecycle
+						? " Check the previous save before making another change."
+						: " Reconnect and check before trying again.") +
 					failureReference(e),
 			);
 		} finally {
@@ -912,6 +966,15 @@ export function Orders({
 								<Button onClick={cancel}>Use saved details</Button>
 							)}
 						</>
+					) : active?.action === "progress" && active.progress && focused ? (
+						<ProgressEditor
+							initial={active.original}
+							current={query.isError ? undefined : record}
+							item={focused.item}
+							task={active.progress}
+							save={(write) => save(write, active.index)}
+							cancel={cancel}
+						/>
 					) : active?.action === "property" && focused && active.property ? (
 						<PropertyEditor
 							job={focused}
@@ -1092,6 +1155,20 @@ export function Orders({
 									scope,
 								});
 							}}
+							progress={
+								query.isError
+									? undefined
+									: (progress) => {
+											clear();
+											setTask({
+												action: "progress",
+												original: record,
+												index: selected,
+												progress,
+											});
+											void query.refetch();
+										}
+							}
 							{...{ zone, begin }}
 							resume={() =>
 								save({
