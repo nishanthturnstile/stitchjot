@@ -548,6 +548,28 @@ try {
 		await page.getByLabel("Password", { exact: true }).fill(password);
 		await button("Sign in");
 	};
+	const planning = async (source) => {
+		const nav = page.getByRole("navigation");
+		const file = process.argv[3] + "/.secrets/test-overview";
+		await nav.getByText("Settings", { exact: true }).click();
+		const capacity = page.getByLabel("Weekly capacity in pieces");
+		const buffer = page.getByLabel("Delivery buffer in days");
+		if (source) {
+			await capacity.fill("12");
+			await buffer.fill("3");
+			await button("Save");
+			await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
+		}
+		await expect(capacity).toHaveValue("12");
+		await expect(buffer).toHaveValue("3");
+		await nav.getByText("Dashboard", { exact: true }).click();
+		await expect(page.getByText(/Capacity 12/)).toBeVisible();
+		const monthly = page.getByRole("region", { name: "Monthly figures" });
+		await expect(monthly).toBeVisible();
+		const figures = await monthly.innerText();
+		if (source) writeFileSync(file, figures, { mode: 0o600, flag: "wx" });
+		else expect(figures).toBe(readFileSync(file, "utf8"));
+	};
 	if (process.argv[2] === "source") {
 		await login(owner.password);
 		await page.getByRole("navigation").waitFor();
@@ -606,6 +628,7 @@ try {
 		await cutHistory(true);
 		await fitting(true);
 		await lifecycle(true);
+		await planning(true);
 		const cookies = await page.context().cookies();
 		if (!cookies.length) throw Error();
 		writeFileSync(
@@ -633,6 +656,7 @@ try {
 		await button("Reset password");
 		await button("Return to sign in");
 		await login(password);
+		await planning(false);
 		await page.getByRole("navigation").getByText("Clients").click();
 		await page.getByRole("option", { name: /Priya/ }).click();
 		const img = page.getByAltText("Private reference for Priya");

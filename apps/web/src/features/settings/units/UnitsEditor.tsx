@@ -6,20 +6,43 @@ import { Button } from "@/ui/button";
 import { Spinner } from "@/ui/spinner";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
 import { Input } from "@/ui/input";
-import { settings, lookup, save, read } from "../../studio/workspace/api";
-import { command, labels, type Command, type Saved } from "./model";
+import { afterWorkspaceVisible } from "@/ui/viewport";
+import { settings, lookup, save, read, stopSettingsSave } from "../../studio/workspace/api";
+import { command, deliveryBufferDays, labels, weeklyCapacity, type Command, type Saved } from "./model";
 import { lost } from "../../access/session/Workspace";
+import { overviewChanged } from "../../overview/updates";
 const pending = "pending-unit";
-export function UnitsEditor({ saved }: { saved: Saved }) {
+const deadline = () => AbortSignal.timeout(12000);
+const fields = (saved: Saved) => ({
+	unit: saved.unit,
+	freeFix: String(saved.freeFixDays ?? ""),
+	capacity: String(saved.weeklyCapacity ?? ""),
+	buffer: String(saved.deliveryBufferDays),
+});
+export function UnitsEditor({ saved, focusPlanning }: { saved: Saved; focusPlanning?: boolean }) {
 	const client = useQueryClient();
 	const [base, setBase] = useState(saved);
 	const [state, set] = useState(
 		sessionStorage.getItem(pending) ? "Check save" : "",
 	);
 	const attempt = useRef<Command | null>(null);
+	const mounted = useRef(true);
+	const stopping = useRef(false);
+	const heading = useRef<HTMLHeadingElement>(null);
+	const planning = useRef<HTMLLegendElement>(null);
+	useEffect(() => {
+		mounted.current = true;
+		return () => { mounted.current = false; };
+	}, []);
+	useEffect(() => afterWorkspaceVisible(() => {
+		const target = focusPlanning ? planning.current : heading.current;
+		target?.focus({ preventScroll: true });
+		if (focusPlanning) target?.scrollIntoView({ block: "start" });
+	}), [focusPlanning]);
 	const form = useForm({
-		defaultValues: { unit: saved.unit, freeFix: String(saved.freeFixDays ?? "") },
+		defaultValues: fields(saved),
 		onSubmit: async ({ value }) => {
+			if (stopping.current) return;
 			const previous = sessionStorage.getItem(pending);
 			if (
 				!previous &&
@@ -31,6 +54,16 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 				set("Enter free-fix days as a whole number, or leave the field blank.");
 				return;
 			}
+			const capacity = value.capacity === "" ? null : Number(value.capacity);
+			const buffer = Number(value.buffer);
+			if (capacity !== null && (!/^\d+$/.test(value.capacity) || !weeklyCapacity.safeParse(capacity).success)) {
+				set("Enter a weekly capacity from 1 to 100,000 pieces, or leave it blank.");
+				return;
+			}
+			if (!/^\d+$/.test(value.buffer) || !deliveryBufferDays.safeParse(buffer).success) {
+				set("Enter a delivery buffer from 0 to 36,500 whole days.");
+				return;
+			}
 			const request =
 				attempt.current ??
 				(previous
@@ -40,7 +73,11 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 							version: base.version,
 							unit: value.unit,
 							freeFixDays: days,
+							weeklyCapacity: capacity,
+							deliveryBufferDays: buffer,
 						}));
+			const id = request?.id ?? previous;
+			if (!id) return;
 			if (request) {
 				attempt.current = request;
 				sessionStorage.setItem(pending, request.id);
@@ -48,39 +85,11 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 			set("Saving…");
 			try {
 				// A retry may be following a committed write whose reply was lost.
-				const receipt = previous ? await lookup({ data: previous }) : null;
-				const response =
-					receipt && receipt.status !== "missing"
-						? receipt
-						: request
-							? await save({ data: request })
-							: receipt!;
-
-				if (response.status === "denied") {
-					lost();
-					return;
-				}
-				if (response.status === "unavailable" || response.status === "missing")
-					throw Error();
-				if (response.current.workspace !== saved.workspace) {
-					lost();
-					return;
-				}
-				sessionStorage.removeItem(pending);
-				attempt.current = null;
-				client.setQueryData(settings(saved.workspace).queryKey, response);
-				setBase(response.current);
-				if (response.status === "conflict") {
-					set("Conflict");
-					return;
-				}
-				form.reset({ unit: response.current.unit, freeFix: String(response.current.freeFixDays ?? "") });
-				set(
-					response.committed === response.current.version
-						? "Saved"
-						: "Saved earlier. Showing the latest choice.",
-				);
-				const latest = await read().catch(() => ({
+				let result = previous ? await lookup({ data: previous, signal: deadline() }) : undefined;
+				if (request && (!result || result.status === "missing"))
+					result = await save({ data: request, signal: deadline() });
+				if (!result || !settle(result, id) || result.status !== "saved") return;
+				const latest = await read({ signal: deadline() }).catch(() => ({
 					status: "unavailable" as const,
 				}));
 				if (
@@ -91,10 +100,53 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 				else if ("current" in latest)
 					client.setQueryData(settings(saved.workspace).queryKey, latest);
 			} catch {
-				set("Save not confirmed");
+				if (mounted.current && sessionStorage.getItem(pending) === id) set("Save not confirmed");
 			}
 		},
 	});
+	function settle(result: Awaited<ReturnType<typeof save>>, id: string, stop = false): boolean {
+		if (sessionStorage.getItem(pending) !== id) return false;
+		if (result.status === "denied" || ("current" in result && result.current.workspace !== saved.workspace)) {
+			lost();
+			return false;
+		}
+		if (result.status === "missing" || result.status === "unavailable" ||
+			result.status === "read" || (stop && result.status === "conflict"))
+			throw Error();
+		if (result.status === "saved") overviewChanged(client, saved.workspace);
+
+		// If the owner left Settings, the mounted editor will reconcile this ID.
+		if (!mounted.current) return false;
+		sessionStorage.removeItem(pending);
+		attempt.current = null;
+		client.setQueryData(settings(saved.workspace).queryKey, result);
+		setBase(result.current);
+		if (result.status === "conflict") {
+			set("Conflict");
+			return true;
+		}
+		form.reset(fields(result.current));
+		if (result.status === "abandoned") set("Pending save stopped. Showing the saved settings.");
+		else if (stop) set("Save was already recorded. Showing the saved settings.");
+		else set(result.committed === result.current.version
+			? "Saved"
+			: "Saved earlier. Showing the latest choice.");
+		return true;
+	}
+	async function stopPending() {
+		const id = sessionStorage.getItem(pending);
+		if (!id || stopping.current || form.state.isSubmitting) return;
+		stopping.current = true;
+		set("Stopping save…");
+		try {
+			settle(await stopSettingsSave({ data: id, signal: deadline() }), id, true);
+		} catch {
+			if (mounted.current && sessionStorage.getItem(pending) === id)
+				set("Stop not confirmed");
+		} finally {
+			stopping.current = false;
+		}
+	}
 	useEffect(() => {
 		if (
 			!form.state.isDirty &&
@@ -104,15 +156,16 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 			saved.version > base.version
 		) {
 			setBase(saved);
-			form.reset({ unit: saved.unit, freeFix: String(saved.freeFixDays ?? "") });
+			form.reset(fields(saved));
 			set("");
 		}
 	}, [saved, base, form, state]);
-	const uncertain = ["Check save", "Save not confirmed"].includes(state);
+	const uncertain = ["Check save", "Save not confirmed", "Stop not confirmed"].includes(state);
+	const locked = uncertain || state === "Saving…" || state === "Stopping save…";
 	return (
 		<section>
-			<h1>Settings</h1>
-			<p>Choose the units you use when measuring.</p>
+			<h1 ref={heading} tabIndex={-1}>Settings</h1>
+			<p>Set up your measurement, fitting and planning preferences.</p>
 			<form
 				onSubmit={(e) => {
 					e.preventDefault();
@@ -126,7 +179,7 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 							<RadioGroup
 								aria-labelledby="units"
 								value={f.state.value ?? ""}
-								disabled={uncertain || state === "Saving…"}
+								disabled={locked}
 								onValueChange={(v) => {
 									f.handleChange(v as Command["unit"]);
 									set("Unsaved");
@@ -150,7 +203,7 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 							<Input
 								inputMode="numeric"
 								value={field.state.value}
-								disabled={uncertain || state === "Saving…"}
+								disabled={locked}
 								aria-describedby="free-fix-help"
 								onChange={(e) => {
 									field.handleChange(e.target.value);
@@ -164,11 +217,55 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 						</label>
 					)}
 				</form.Field>
+				<fieldset>
+					<legend ref={planning} tabIndex={-1}>Work planning</legend>
+					<form.Field name="capacity">
+						{(field) => (
+							<label className="grid gap-2">
+								Weekly capacity in pieces
+								<Input
+									inputMode="numeric"
+									value={field.state.value}
+									disabled={locked}
+									aria-describedby="capacity-help"
+									onChange={(e) => {
+										field.handleChange(e.target.value);
+										set("Unsaved");
+									}}
+								/>
+								<span className="client-hint" id="capacity-help">
+									Count Monday to Sunday. Leave blank to track work without a limit.
+								</span>
+							</label>
+						)}
+					</form.Field>
+					<form.Field name="buffer">
+						{(field) => (
+							<label className="grid gap-2">
+								Delivery buffer in days
+								<Input
+									inputMode="numeric"
+									value={field.state.value}
+									disabled={locked}
+									aria-describedby="buffer-help"
+									onChange={(e) => {
+										field.handleChange(e.target.value);
+										set("Unsaved");
+									}}
+								/>
+								<span className="client-hint" id="buffer-help">
+									Number of calendar days to finish before a promise. Enter 0 to plan for the promised day.
+								</span>
+							</label>
+						)}
+					</form.Field>
+				</fieldset>
 				<div role="status">
 					{state === "Conflict" ? (
 						<>
-							Changed elsewhere. Saved: {saved.unit && labels[saved.unit]}. Your
-							choice is still selected.
+							Changed elsewhere. Saved: {base.unit && labels[base.unit]}, capacity{" "}
+							{base.weeklyCapacity ?? "unset"}, {base.deliveryBufferDays} buffer days.
+							Your edits are still here.
 						</>
 					) : state === "Saved" ? (
 						<>
@@ -209,17 +306,21 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 						</Button>
 					)}
 				</form.Subscribe>
-				{(state === "Conflict" || (uncertain && !attempt.current)) && (
+				{uncertain && (
+					<Button type="button" variant="outline" onClick={() => void stopPending()}>
+						Stop pending save
+					</Button>
+				)}
+				{state === "Conflict" && (
 					<Button
+						type="button"
 						variant="outline"
 						onClick={() => {
-							sessionStorage.removeItem(pending);
-							form.reset({ unit: saved.unit, freeFix: String(saved.freeFixDays ?? "") });
-							setBase(saved);
+							form.reset(fields(base));
 							set("");
 						}}
 					>
-						{uncertain ? "Dismiss and review" : "Use saved choice"}
+						Use saved choice
 					</Button>
 				)}
 			</form>

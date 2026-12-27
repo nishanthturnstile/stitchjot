@@ -15,6 +15,7 @@ import { QuoteEditor } from "./quote/Editor";
 import { Rates } from "./quote/Rates";
 import type { Scope } from "./quote/Breakdown";
 import { afterWorkspaceVisible } from "@/ui/viewport";
+import { overviewChanged } from "../overview/updates";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker, useRouter } from "@tanstack/react-router";
@@ -120,12 +121,14 @@ export function Orders({
 	create,
 	wearer,
 	item,
+	destination,
 	open,
 }: {
 	id: string | undefined;
 	create: boolean;
 	wearer: string | undefined;
 	item?: string | undefined;
+	destination?: string | undefined;
 	open: (id?: string) => Promise<void>;
 }) {
 	const { workspace, zone, unit } = useWorkspace()!;
@@ -162,6 +165,7 @@ export function Orders({
 	const working = useRef(false);
 	const origin = useRef<string | undefined>(undefined);
 	const listTop = useRef(0);
+	const followed = useRef<string>(undefined);
 	const router = useRouter();
 	const propertyResult = useRef<
 		{ attribute: "record" | "supply"; value: string } | undefined
@@ -382,10 +386,28 @@ export function Orders({
 				row.scrollIntoView({ block: "nearest" });
 			});
 		}
+		if (!destination) followed.current = undefined;
+		const address = id + "/" + destination;
+		if (destination && address !== followed.current && order && !active && !locked) {
+			return afterWorkspaceVisible(() => {
+				followed.current = address;
+				const target = destination === "payments"
+					? document.getElementById("order-obligations")
+					: destination === "item"
+						? document.querySelector<HTMLElement>(".job-identity h2, .job-identity h1")
+						: document.querySelector<HTMLElement>('[data-property-record="' + CSS.escape(destination) + '"]');
+				const history = target?.closest<HTMLDetailsElement>("[data-property-history]");
+				if (history) history.open = true;
+				const heading = target ?? document.querySelector<HTMLElement>(".orders .client-profile h1");
+				heading?.focus({ preventScroll: true });
+				heading?.scrollIntoView({ block: "start" });
+			});
+		}
 		document.querySelector<HTMLElement>(".orders > :not([hidden]) h1")?.focus();
 	}, [
 		id,
 		create,
+		destination,
 		active,
 		manage,
 		order?.id,
@@ -601,6 +623,7 @@ export function Orders({
 				void cache.invalidateQueries({
 					queryKey: [workspace, "orders", "list"],
 				});
+				overviewChanged(cache, workspace);
 				if (photo || r.op === "payment")
 					void cache.invalidateQueries({ queryKey: [workspace, "clients"] });
 				working.current = false;
@@ -1093,6 +1116,12 @@ export function Orders({
 							startIndex={active?.index ?? 0}
 							addition={active?.addition}
 							startReview={active?.action === "review"}
+							refreshOrder={id ? async () => {
+								const next = await query.refetch();
+								if (next.isError || !next.data) return false;
+								compare(next.data);
+								return true;
+							} : undefined}
 							{...{ latest, workspace, zone, wearer, cancel, save, locked }}
 							dirty={mark}
 						/>

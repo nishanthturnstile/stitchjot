@@ -6,7 +6,7 @@ DECLARE
   studios bigint := (SELECT count(*) FROM public.workspace);
   mappings bigint := (SELECT count(*) FROM public.owner);
 BEGIN
-  IF NOT EXISTS(SELECT FROM public.foundation_version WHERE version=21 AND public.piece_integrity_ready() AND public.fitting_integrity_ready())
+  IF NOT EXISTS(SELECT FROM public.foundation_version WHERE version=22 AND public.piece_integrity_ready() AND public.fitting_integrity_ready())
      OR identities<>mappings OR studios<>mappings
      OR EXISTS(SELECT FROM public.receipt r LEFT JOIN public.owner o
                ON o.actor=r.actor AND o.workspace=r.workspace WHERE o.actor IS NULL)

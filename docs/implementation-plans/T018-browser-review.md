@@ -1,0 +1,35 @@
+# T018 · Overview and planning browser review
+
+[REQ-015](../core/02-requirements.md#req-015--decide-what-to-work-on-today) · [Prompt 1 verification](T018-verification.md)
+
+## Findings and retests
+
+| Browser state | Finding | Change and observed retest |
+| --- | --- | --- |
+| Dashboard, five mixed family items, 390 × 680 and 390 × 350 | The weekly settings card preceded urgent work. Rows repeated unchanged booked work in the work-in-progress list. A Ready item still showed a missed sewing target. Monthly figures began about 2,960 CSS px down the page. | Moved overdue and due-today work and trials ahead of the planning summary. The work-in-progress list shows started or blocked work. Ready still appears under due work and pickups, with the sewing warning cleared. A header link focuses Monthly figures. |
+| Dashboard → Orders, delivered balance and sample, 390 × 680 | Open payments arrived at the order heading. Record payment was 2,357 CSS px below the top of the viewport. The sample link selected its piece but left the owner at the top of the order. Back returned to the top of Overview and lost focus. | Links now focus the payment section, exact receipt, or exact work item. Record payment appeared 190 CSS px from the top. Back restored the originating payment link and row position. The chosen reporting month survived the return. |
+| Dashboard → Settings | Planning settings opened above several unrelated fields with no focus at the work planning section. | The link focuses the Work planning legend and keeps the saved capacity in view. Two tabs confirmed that a stale save displays the acknowledged capacity from the other tab and preserves the edit for review. |
+| Orders → Edit details, 390 × 350, unsplit quantity three | A date quick choice left the forecast below the viewport, and reverting to the saved date removed it. A stale response offered the same forecast retry with the old order version. | The forecast sits with the date fields and leads booking review. On the same quick choice its top moved from 494 to 117 CSS px in the viewport. An unchanged date still shows the baseline once. Reviewing saved changes refreshes the order, keeps the proposed date and requests confirmation. Retrying a failed forecast also preserves the form. |
+| Dashboard, a failed month request after a successful report | A single month request error replaced the whole Overview. | The daily queues and last loaded figures remain readable. The warning identifies the displayed month as the last loaded one, and retry replaces it with the requested month once acknowledged. |
+| Dashboard, long names and ₹12,34,467.88, 390 px at 200% text | The long footer links expanded the document to 612 CSS px and bottom navigation labels split inside words. | Links wrap within the page and compact navigation uses a labelled menu. The document stayed 390 CSS px wide. Enter opened the menu and Escape returned focus to its summary. Standard navigation remained available at 320, 390, 768 and 1440 CSS px at default text size. |
+
+## Workflow coverage
+
+- Followed overdue, due-today, upcoming, trial, measurement, stitching and pickup rows in a synthetic family order. Resuming a held trial item removed its blocker while keeping its appointment and delivery promise. Handover, payment and property return each cleared their own queue.
+- Checked an unsplit quantity, a multi-piece booking, a fifth piece in a four-piece week, and same-date, same-week and cross-week rescheduling. The preview did not move the saved promise before confirmation. Both engines exercised stale settings, a missed acknowledgement, a failed forecast, a stale order and a failed monthly read.
+- Reconciled prior-month booked value and current-month cash. A fully cancelled order reported zero bookings, ₹25.37 in retained value and the original ₹100 receipt. A ₹74.63 cash refund reduced net receipts to ₹25.37 and cleared the outstanding balance. The T016 and payment cases covered set pricing, partial delivery, non-cash credit and customer-copy privacy. The T017 cases covered linked repair and repeat work.
+- Confirmed sign-out and Back in shared Chromium Preview. The browser showed sign-in and disclosed no Overview rows. Ran all three T018 scenarios in both browser engines at phone and desktop widths, and checked the short viewport, 200% text, long names, paise and keyboard focus.
+
+## Handoff
+
+Chromium passed 17 selected browser cases and WebKit passed 16. Typecheck, lint, 93 unit tests, 19 PostgreSQL integration tests, the production Compose build and `git diff --check` passed. The schema 22 upgrade and paired restore rehearsal passed again, including saved planning settings and the recomputed monthly report. Physical phones, native share destinations and screen-reader speech remain outside the browser evidence.
+
+Prompt 3 starts from `91a7fcf1e9ddd808b564f54b5181625d97c2d0a4` with the uncommitted T018 implementation and this browser refinement applied in the working tree. Use [overview.spec.ts](../../apps/web/tests/overview.spec.ts), the [Overview](../../apps/web/src/features/studio/dashboard/Dashboard.tsx) and the [forecast](../../apps/web/src/features/overview/Forecast.tsx) as entry points. The regression selection included the T016–T017 order journeys, studio setup, the M01 refund and credit case, and the S01 and S04 customer-copy cases where supported.
+
+## Prompt 3 fixes and retest
+
+- A pending settings save can be stopped only after [the server checks its receipt](../../apps/web/src/features/studio/workspace/store.server.ts) under the workspace write lock. Both browser engines delayed the original save, stopped it, then released it and observed an abandoned response. Reload preserved the old capacity. When the save had committed before its acknowledgement was lost, the same action recovered the committed capacity.
+- [Overview subscriptions](../../apps/web/src/features/overview/updates.ts) refresh open forecasts and summaries across tabs after an acknowledgement. With four pieces booked, reducing capacity from four to two changed the fifth proposal from one to three over capacity. Booking and cancelling an item from a second tab also changed the open forecast. While the refresh was delayed, the browser showed a checking state and kept confirmation disabled.
+- The [month controls](../../apps/web/src/features/studio/dashboard/Dashboard.tsx) kept focus while the report loaded and announced the displayed period. Two consecutive Enter presses on Previous month moved from December to November and October in shared Preview. Both engines checked focus through a delayed read.
+
+The final regression selection passed 18 cases in Chromium and 17 in WebKit. Shared Preview covered 320, 390, 768 and 1440 CSS px, 390 × 350, 200% text, and sign-out with Back. Typecheck, lint, 93 unit tests, 19 scoped integration tests, the production Compose build and the schema 22 upgrade and paired restore passed. The receipt marker uses the existing schema and archive. T019 is eligible for its own implementation command.

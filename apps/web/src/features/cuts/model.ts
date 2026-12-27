@@ -161,7 +161,7 @@ export function clothLength(material: Material) {
 	return a ? (clothDimension(a.length, a.unit) ?? 0) : 0;
 }
 
-function clothIssues(material: Material) {
+export function clothIssues(material: Material) {
 	const issues: { text: string; step: "cloth" | "property" }[] = [];
 	const a = material.assessment;
 	if (material.returned)
@@ -230,6 +230,28 @@ export function quotedSupplies(prices: Snapshot[], item: string) {
 	);
 }
 
+export function supplyIssues(supplies: Supply[], requirements: RequiredSupply[]) {
+	const issues: string[] = [];
+	for (const required of requirements) {
+		const supply = supplies.find(
+			(s) => s.name.toLowerCase() === required.name.toLowerCase(),
+		);
+		if (required.mayExclude && supply?.state === "Not needed") continue;
+		if (supply?.provider === required.provider && supply.state !== "Not needed")
+			continue;
+		issues.push(
+			required.mayExclude
+				? "Set or shared quote: record " + required.name + " from " + required.provider +
+					" for this piece, or mark it Not needed here."
+				: "Record required " + required.name + " from " + required.provider + " for this piece.",
+		);
+	}
+	for (const supply of supplies)
+		if (supply.state === "Still needed")
+			issues.push("Record receipt of required " + supply.name + " from " + supply.provider + ".");
+	return issues;
+}
+
 export type CutStep =
 	| "booking"
 	| "split"
@@ -282,38 +304,8 @@ export function cutConditions(r: Review, c: Choices) {
 			"Choose a current confirmed measurement or checked sample basis.",
 			"basis",
 		);
-	for (const required of r.requiredSupplies) {
-		const supply = r.supplies.find(
-			(s) => s.name.toLowerCase() === required.name.toLowerCase(),
-		);
-		if (required.mayExclude && supply?.state === "Not needed") continue;
-		if (supply?.provider === required.provider && supply.state !== "Not needed")
-			continue;
-		add(
-			required.mayExclude
-				? "Set or shared quote: record " +
-						required.name +
-						" from " +
-						required.provider +
-						" for this piece, or mark it Not needed here."
-				: "Record required " +
-						required.name +
-						" from " +
-						required.provider +
-						" for this piece.",
-			"property",
-		);
-	}
-	for (const supply of r.supplies)
-		if (supply.state === "Still needed")
-			add(
-				"Record receipt of required " +
-					supply.name +
-					" from " +
-					supply.provider +
-					".",
-				"property",
-			);
+	for (const issue of supplyIssues(r.supplies, r.requiredSupplies))
+		add(issue, "property");
 	const material = r.materials.find((m) => m.id === c.material);
 	if (!material) {
 		const issues = r.materials.map(clothIssues);

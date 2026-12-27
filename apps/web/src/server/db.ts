@@ -16,7 +16,7 @@ export const auth = identity(drizzle(pool), schema, origin(), secret("auth"));
 export async function ready() {
 	try {
 		const { rows } =
-			await pool.query(`select version from foundation_version where version=21 and piece_integrity_ready() and fitting_integrity_ready() and
+			await pool.query(`select version from foundation_version where version=22 and piece_integrity_ready() and fitting_integrity_ready() and
  (select count(*) from pg_class where oid in ('workspace'::regclass,'receipt'::regclass,'owner'::regclass,'recovery_code'::regclass,'person'::regclass,'attachment'::regclass,'photo_consent'::regclass,'upload_attempt'::regclass,'work_order'::regclass,'order_item'::regclass,'item_event'::regclass) and relrowsecurity and relforcerowsecurity)=11
  and not exists (select position,quantity,set_no,progress,repair_of from order_item limit 0)
  and (select count(*) from pg_class where oid in ('sitting'::regclass,'sample_revision'::regclass,'preparation'::regclass,'garment_cut'::regclass) and relrowsecurity and relforcerowsecurity

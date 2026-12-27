@@ -468,13 +468,56 @@
 		position: fixed;
 		z-index: 10;
 		inset: auto 0 0;
-		display: grid;
-		grid-template-columns: minmax(0, 1.25fr) repeat(4, minmax(0, 1fr));
 		background: var(--sidebar);
 		border-top: 1px solid var(--border);
 		padding: 0.5rem var(--edge-right) calc(0.5rem + var(--bottom-reserve))
 			var(--edge-left);
+		container: workspace-navigation / inline-size;
+	}
+	.workspace-nav-links {
+		display: grid;
+		grid-template-columns: minmax(0, 1.25fr) repeat(4, minmax(0, 1fr));
 		gap: 0.125rem;
+	}
+	.workspace-nav-menu {
+		display: none;
+	}
+	@container workspace-navigation (width < 17rem) {
+		.workspace-nav-links {
+			display: none;
+		}
+		.workspace-nav-menu {
+			display: block;
+		}
+		.workspace-nav-menu summary {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			gap: 0.5rem;
+			min-height: 3rem;
+			font-weight: 650;
+			cursor: pointer;
+			border-radius: 0.75rem;
+		}
+		.workspace-nav-menu summary::-webkit-details-marker {
+			display: none;
+		}
+		.workspace-nav-menu > div {
+			position: absolute;
+			inset: auto var(--edge-right) 100% var(--edge-left);
+			overflow-y: auto;
+			max-height: 60dvh;
+			padding: 0.375rem;
+			background: var(--sidebar);
+			border: 1px solid var(--border);
+			border-radius: 0.75rem;
+		}
+		.workspace-nav-menu a {
+			flex-direction: row;
+			justify-content: flex-start;
+			gap: 0.5rem;
+			padding-inline: 0.5rem;
+		}
 	}
 	.workspace-nav a {
 		flex-direction: column;
@@ -3294,4 +3337,116 @@ html[style*="--keyboard-overlap"] .orders .quote-editor .quote-footer {
 .progress-review .progress-choice span,
 .progress-review .client-hint {
 	overflow-wrap: anywhere;
+}
+
+@layer components {
+	.overview {
+		display: grid;
+		gap: 1.25rem;
+		padding-bottom: 1.5rem;
+	}
+	.overview-header,
+	.overview-week,
+	.overview-month-header {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+	}
+	.overview .overview-header h1 {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	.overview-week,
+	.overview-section,
+	.promise-preview {
+		min-width: 0;
+		background: var(--card);
+		border: 1px solid var(--border);
+		border-radius: 0.875rem;
+		padding: clamp(0.875rem, 3vw, 1.25rem);
+		overflow-wrap: anywhere;
+	}
+	.overview h2,
+	.promise-preview h2 {
+		font-size: 1.125rem;
+		font-weight: 650;
+	}
+	.overview-section > p {
+		margin-top: 0.375rem;
+	}
+	.overview-list {
+		margin-top: 0.625rem;
+	}
+	.overview-list > li + li {
+		border-top: 1px solid var(--border);
+	}
+	.overview-list a {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		min-height: 3rem;
+		padding-block: 0.625rem;
+	}
+	.overview-list a > span:last-child {
+		color: var(--primary);
+		text-decoration: underline;
+		text-underline-offset: 0.15em;
+	}
+	.overview-record {
+		display: grid;
+		gap: 0.125rem;
+		min-width: 0;
+	}
+	.overview-record > span > strong {
+		font-weight: 650;
+	}
+	.overview-week {
+		font-variant-numeric: tabular-nums;
+	}
+	#overview-monthly,
+	#order-obligations,
+	[data-property-record] {
+		scroll-margin-top: 1rem;
+	}
+	.overview-figures,
+	.forecast-weeks {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+		gap: 0.75rem;
+		margin-top: 0.75rem;
+	}
+	.overview-figures div,
+	.forecast-weeks li {
+		border: 1px solid var(--border);
+		border-radius: 0.5rem;
+		padding: 0.75rem;
+	}
+	.overview-figures dd {
+		font-size: 1.25rem;
+		font-weight: 650;
+		font-variant-numeric: tabular-nums;
+	}
+	.forecast-dates {
+		display: grid;
+		gap: 0.5rem;
+		margin-top: 0.75rem;
+	}
+	@media (max-width: 30rem) {
+		.overview-list a {
+			align-items: flex-start;
+			flex-direction: column;
+			gap: 0.25rem;
+		}
+	}
+}
+
+.overview :is(.client-actions, .overview-week) > a {
+	max-inline-size: 100%;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	height: auto;
+	padding-block: 0.5rem;
 }

@@ -261,19 +261,24 @@ items_v18=$(sql -c "select md5(string_agg((to_jsonb(i)-'progress'-'repair_of')::
 events_v18=$(sql -c "select md5(string_agg((to_jsonb(e)-'day'-'checks'-'fee'-'disposition')::text,';' order by e.item,e.version)) from item_event e")
 migrate_to 20 19
 migrate_to 21 20
+migrate_to 22 21
+workspace_v21=$(sql -c "select (to_jsonb(w))::text from workspace w order by id")
 check_migration_hash 1798354029037 0019_piece_progress
 job migrate
 job migrate
+test "$workspace_v21" = "$(sql -c "select (to_jsonb(w)-'weekly_capacity'-'delivery_buffer_days')::text from workspace w order by id")"
+test "$(sql -c 'select bool_and(weekly_capacity is null and delivery_buffer_days=0) from workspace')" = t
 test "$items_v18" = "$(sql -c "select md5(string_agg((to_jsonb(i)-'progress'-'repair_of')::text,';' order by i.id)) from order_item i")"
 test "$events_v18" = "$(sql -c "select md5(string_agg((to_jsonb(e)-'day'-'checks'-'fee'-'disposition')::text,';' order by e.item,e.version)) from item_event e")"
 test "$(sql -c 'select count(*) from order_item where progress is not null or repair_of is not null')" = 0
 check_migration_hash 1798354029038 0020_progress_integrity
 check_migration_hash 1798361174917 0021_fitting_and_repeat
+check_migration_hash 1798373233424 0022_overview_planning
 test "$property_v17" = "$(sql -c "select md5(string_agg(a::text,';' order by a.id)) from customer_property a")"
 check_migration_hash 1798345288395 0018_studio_cloth
 check_migration_hash 1798278098130 0011_property
 check_migration_hash 1798264016273 0010_payments
-test "$(sql -c 'select version from foundation_version where piece_integrity_ready() and fitting_integrity_ready()')" = 21
+test "$(sql -c 'select version from foundation_version where piece_integrity_ready() and fitting_integrity_ready()')" = 22
 test "$preparation_v16" = "$(sql -c "select md5(string_agg(p::text,';' order by p.item,p.version)) from preparation p")"
 test "$(sql -c 'select count(*) from garment_cut')" = 0
 check_migration_hash 1798288700658 0012_sitting

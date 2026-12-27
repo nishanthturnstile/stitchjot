@@ -74,7 +74,7 @@ function Profile({ initial }: { initial: Saved }) {
 					lost();
 					return;
 				}
-				if (!result || !("current" in result) || result.status === "missing")
+				if (!result || !("current" in result) || result.status === "missing" || result.status === "abandoned")
 					throw Error();
 				if (result.current.workspace !== initial.workspace) {
 					lost();

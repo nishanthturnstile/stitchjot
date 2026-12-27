@@ -12,6 +12,9 @@ export const lookup = createServerFn({ method: "POST" })
 export const save = createServerFn({ method: "POST" })
 	.validator(command)
 	.handler(({ data }) => import("./access.server").then((m) => m.access(data)));
+export const stopSettingsSave = createServerFn({ method: "POST" })
+	.validator(z.uuid())
+	.handler(({ data }) => import("./access.server").then((m) => m.access({ stop: data })));
 export const settings = (workspace: string) =>
 	queryOptions({
 		queryKey: ["workspace", workspace],

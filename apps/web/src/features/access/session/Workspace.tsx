@@ -7,6 +7,7 @@ import { LogOut } from "lucide-react";
 import { Button } from "@/ui/button";
 import { auth } from "./client";
 import { read, settings } from "../../studio/workspace/api";
+import { subscribeToOverview } from "../../overview/updates";
 import { Brand } from "@/ui/Brand";
 import { Navigation } from "./Navigation";
 const pending = "pending-unit";
@@ -30,6 +31,9 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 	const [locked, lock] = useState(localStorage.getItem("signing-out") !== null);
 	const [waiting, wait] = useState(false);
 	const [blocked, block] = useState(false);
+	useEffect(() => {
+		if (ready && !locked) return subscribeToOverview(query, entry);
+	}, [entry, locked, query, ready]);
 	async function logout() {
 		lock(true);
 		wait(true);

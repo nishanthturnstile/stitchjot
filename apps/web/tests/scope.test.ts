@@ -1,4 +1,6 @@
 import { recordCut } from "../src/features/cuts/store.server";
+import { forecast, overview } from "../src/features/overview/store.server";
+import { shiftDay, weekOf } from "../src/features/overview/model";
 import { prepare } from "../src/features/preparation/store.server";
 import {
 	startInput,
@@ -36,7 +38,7 @@ test("scoped transactions, lost reply, forged scope, rollback and concurrent sav
 					"select count(*)::int as n from drizzle.__drizzle_migrations",
 				)
 			).rows[0].n,
-		).toBe(22);
+		).toBe(23);
 		expect((await admin.query("select 1 from owner")).rowCount).toBe(0);
 		for (const id of [a, b]) {
 			await admin.query(
@@ -4069,6 +4071,11 @@ pricingTest(
 			});
 		};
 		expect(await payment("receipt", "500")).toMatchObject({ status: "saved" });
+		const festival = await run(pool, a, false, (c) => overview(c, first.booking.slice(0, 7)));
+		expect(festival).toMatchObject({
+			monthly: { orders: 1, value: "220000" },
+			collections: [{ order: id, money: { charges: "220000", received: "50000" } }],
+		});
 		const progress = async (item: string, progress: object) =>
 			act({ ...(await command()), op: "progress", item, progress });
 		expect(await progress(top, { step: "stitch" })).toMatchObject({
@@ -4120,6 +4127,10 @@ pricingTest(
 			returned: "10000",
 			credits: "10000",
 		});
+		const afterDelivery = await run(pool, a, false, (c) =>
+			overview(c, settled.booking.slice(0, 7)),
+		);
+		expect(afterDelivery).toMatchObject({ monthly: { orders: 1, value: "160000" }, collections: [] });
 		expect(await preparedCopy({ pool, a }, settled)).toContain(
 			"Settled · ₹0 due",
 		);
@@ -4409,4 +4420,66 @@ pricingTest("T017 saves scoped service fittings, corrections and feedback withou
 		(await tx.query("select bool_and(fitting_integrity(f)) valid from fitting f where workspace=$1", [workspace])).rows[0],
 	);
 	expect(integrity).toEqual({ valid: true });
+});
+
+pricingTest("T018 derives scoped capacity and month totals from the saved stages and ledger", async ({ studio }) => {
+	const { pool, a, b, open, book, items, create, uuid, initial, line, price } = studio;
+	const currentMonth = initial.today.slice(0, 7);
+	const booking = shiftDay(currentMonth + "-01", -2);
+	const delivery = shiftDay(weekOf(initial.today), 9);
+	const planning = { id: uuid(), version: 0, unit: "cm" as const, weeklyCapacity: 4, deliveryBufferDays: 2 };
+	const settings = await scoped(pool, a.actor, planning);
+	expect(settings).toMatchObject({ status: "saved", committed: 1 });
+	expect(await scoped(pool, a.actor, planning)).toEqual(settings);
+	expect(await scoped(pool, a.actor, { ...planning, weeklyCapacity: 5 })).toMatchObject({ status: "conflict" });
+	expect(await scoped(pool, a.actor, { ...planning, id: uuid(), weeklyCapacity: 5 }))
+		.toMatchObject({ status: "conflict", current: { weeklyCapacity: 4 } });
+	expect(await scoped(pool, a.actor, { stop: planning.id })).toEqual(settings);
+	const delayed = { ...planning, id: uuid(), version: 1, weeklyCapacity: 17, deliveryBufferDays: 3 };
+	expect(await scoped(pool, a.actor, delayed.id)).toMatchObject({ status: "missing" });
+	const stopped = await scoped(pool, a.actor, { stop: delayed.id });
+	expect(stopped).toMatchObject({
+		status: "abandoned",
+		committed: null,
+		current: { version: 1, weeklyCapacity: 4, deliveryBufferDays: 2 },
+	});
+	expect(await scoped(pool, a.actor, { stop: delayed.id })).toEqual(stopped);
+	expect(await scoped(pool, a.actor, delayed)).toEqual(stopped);
+	expect(await scoped(pool, a.actor, delayed.id)).toEqual(stopped);
+	expect(await scoped(pool, b.actor, delayed.id)).toMatchObject({ status: "missing" });
+
+	const id = await create({
+		...book, booking, command: uuid(),
+		items: [{ ...items[0]!, quantity: 1, job: "Alteration", delivery }],
+	});
+	const first = await open(id);
+	const item = first.items[0]!.item;
+	const request = { op: "forecast" as const, order: id, version: first.version,
+		pieces: [{ item, delivery, quantity: 1 }] };
+	expect(await run(pool, b, false, (c) => forecast(c, request))).toEqual({ status: "missing" });
+	expect(await run(pool, a, false, (c) => forecast(c, request))).toMatchObject({
+		status: "forecast", weeklyCapacity: 4, deliveryBufferDays: 2,
+		weeks: [{ week: weekOf(delivery), current: 1, projected: 1 }],
+	});
+	expect(await open(id)).toEqual(first);
+
+	await create({ op: "confirm", id, version: first.version, command: uuid(),
+		quote: { ...price, shares: [{ item, amount: "" }], lines: [{ ...line, quantity: "1", rate: "600" }] },
+	});
+	await create(paymentFor(await open(id), "500", { day: initial.today }));
+	const now = await run(pool, a, false, (c) => overview(c, currentMonth));
+	expect(now).toMatchObject({ monthly: { orders: 0, value: "0", net: "50000" } });
+	const before = await run(pool, a, false, (c) => overview(c, booking.slice(0, 7)));
+	expect(before).toMatchObject({ monthly: { orders: 1, value: "60000", net: "0" } });
+
+	await create({ op: "cancel", id, item, version: (await open(id)).version, command: uuid(),
+		cancellation: { reason: "Cancelled after preparation", fee: "25", disposition: "Refund separately" },
+	});
+	await create(paymentFor(await open(id), "10", { kind: "refund", day: initial.today, note: "Partial cash refund" }));
+	const cancelled = await run(pool, a, false, (c) => overview(c, booking.slice(0, 7)));
+	expect(cancelled).toMatchObject({ work: [], monthly: { orders: 0, value: "2500", net: "0" } });
+	expect(await run(pool, a, false, (c) => overview(c, currentMonth))).toMatchObject({ monthly: { net: "49000" } });
+	expect(await run(pool, b, false, (c) => overview(c, currentMonth))).toMatchObject({
+		weeklyCapacity: null, collections: [], monthly: { orders: 0, value: "0", net: "0" },
+	});
 });

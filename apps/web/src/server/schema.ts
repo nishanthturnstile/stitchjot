@@ -26,6 +26,8 @@ export const workspace = pgTable(
 		securityVersion: integer("security_version").default(0).notNull(),
 		zone: text().default("Asia/Kolkata").notNull(),
 		freeFixDays: integer("free_fix_days"),
+		weeklyCapacity: integer("weekly_capacity"),
+		deliveryBufferDays: integer("delivery_buffer_days").default(0).notNull(),
 		unit: text(),
 		studio: text(),
 		tailor: text(),
@@ -37,6 +39,8 @@ export const workspace = pgTable(
 		check("valid_unit", sql`${t.unit} in ('in','cm')`),
 		check("valid_version", sql`${t.version} >= 0`),
 		check("valid_free_fix", sql`${t.freeFixDays} >= 0`),
+		check("valid_weekly_capacity", sql`${t.weeklyCapacity} between 1 and 100000`),
+		check("valid_delivery_buffer", sql`${t.deliveryBufferDays} between 0 and 36500`),
 	],
 );
 export const owner = pgTable("owner", {

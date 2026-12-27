@@ -1,9 +1,7 @@
-import type { Setup } from "../profile/model";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { auth, pool } from "@/server/db";
-import { scoped } from "./store.server";
-import type { Command } from "../../settings/units/model";
-export async function access(request?: Command | Setup | string) {
+import { scoped, type WorkspaceRequest } from "./store.server";
+export async function access(request?: WorkspaceRequest) {
 	try {
 		const session = await auth.api.getSession({ headers: getRequestHeaders() });
 		if (!session) return { status: "denied" } as const;

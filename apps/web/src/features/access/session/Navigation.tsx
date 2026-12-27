@@ -7,6 +7,7 @@ import {
 	Settings,
 	UsersRound,
 	UserRound,
+	Menu,
 } from "lucide-react";
 import { Brand } from "@/ui/Brand";
 import {
@@ -65,12 +66,33 @@ export const Navigation = memo(function Navigation() {
 	if (!sidebar)
 		return (
 			<nav aria-label="Workspace" className="workspace-nav">
-				{destinations.map(({ to, label, icon: Icon }) => (
-					<Link key={to} to={to} preload={false}>
-						<Icon aria-hidden />
-						{label}
-					</Link>
-				))}
+				<div className="workspace-nav-links">
+					{destinations.map(({ to, label, icon: Icon }) => (
+						<Link key={to} to={to} preload={false}>
+							<Icon aria-hidden />
+							{label}
+						</Link>
+					))}
+				</div>
+				<details className="workspace-nav-menu" onKeyDown={(event) => {
+					if (event.key !== "Escape" || !event.currentTarget.open) return;
+					event.currentTarget.open = false;
+					event.currentTarget.querySelector("summary")?.focus();
+					event.stopPropagation();
+				}}>
+					<summary><Menu aria-hidden /> Workspace menu</summary>
+					<div>
+						{destinations.map(({ to, label, icon: Icon }) => (
+							<Link key={to} to={to} preload={false} onClick={(event) => {
+								const menu = event.currentTarget.closest("details");
+								if (menu) menu.open = false;
+							}}>
+								<Icon aria-hidden />
+								{label}
+							</Link>
+						))}
+					</div>
+				</details>
 			</nav>
 		);
 	return (

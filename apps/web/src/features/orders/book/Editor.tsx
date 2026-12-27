@@ -36,6 +36,8 @@ import { failureReference } from "../../clients/model";
 import { lost } from "../../access/session/Workspace";
 import { Monogram } from "../../clients/Monogram";
 import { Collapsible } from "@base-ui/react/collapsible";
+import { Forecast, useForecast } from "../../overview/Forecast";
+import { planningRequest } from "../../overview/model";
 import { orderDeadline } from "../api";
 import { Review, Compare } from "./Review";
 import {
@@ -83,6 +85,7 @@ export function Editor({
 	dirty,
 	save,
 	locked,
+	refreshOrder,
 }: {
 	backStep: Ref<() => boolean>;
 	original: Order | undefined;
@@ -97,6 +100,7 @@ export function Editor({
 	dirty: () => void;
 	save: (q: Write, index: number) => void;
 	locked: boolean;
+	refreshOrder?: (() => Promise<boolean>) | undefined;
 }) {
 	const [initial] = useState(() =>
 		original
@@ -203,6 +207,28 @@ export function Editor({
 	// affect every row. A previously reported index may have been removed.
 	const [validation, report] = useState<Validation>();
 	const current = latest ?? original;
+	const changedDates = current?.booked
+		? items.filter((piece) =>
+			!piece.item || current.items.find((saved) => saved.item === piece.item)?.delivery !== piece.delivery)
+		: [];
+	const proposed = current?.booked
+		? changedDates.length ? changedDates : isClosed ? [] : [values]
+		: items;
+	const forecastInput = planningRequest.safeParse({
+		op: "forecast",
+		order: current?.id ?? null,
+		version: current?.version ?? 0,
+		pieces: proposed.map(({ item, delivery, quantity }) => ({ item, delivery, quantity })),
+	});
+	const forecastRequest = (review || current?.booked && !adding) &&
+		proposed.some((piece) => piece.delivery) &&
+		forecastInput.success && forecastInput.data.op === "forecast"
+		? forecastInput.data
+		: null;
+	const forecast = useForecast(workspace, forecastRequest);
+	const checkingForecast = !!forecastRequest && (forecast.isPending || forecast.isFetching) &&
+		(review || changedDates.length > 0);
+	const forecastPanel = forecastRequest && <Forecast request={forecastRequest} query={forecast} refreshOrder={refreshOrder} />;
 	const lockDate =
 		current?.items.some(closed) && !bookingAfterWork(current, current.booking);
 	const firstWorkDay = current?.firstWorkDay;
@@ -588,6 +614,7 @@ export function Editor({
 				)}
 				{review ? (
 					<>
+						{forecastPanel}
 						<Review
 							edit={(n) => {
 								setReview(false);
@@ -609,6 +636,7 @@ export function Editor({
 							<Button
 								disabled={
 									locked ||
+									checkingForecast ||
 									waiting ||
 									items.some((i) => !wearerName(i)) ||
 									family?.archived ||
@@ -843,6 +871,7 @@ export function Editor({
 										Use {formatDay(priorDelivery)} for this item
 									</Button>
 								)}
+								{forecastPanel}
 								<GarmentSet
 									key={index}
 									{...{ items, values, patch, errors }}
@@ -956,7 +985,7 @@ export function Editor({
 							)}
 							<Button
 								type="button"
-								disabled={locked || waiting || !canApply || family?.archived}
+								disabled={locked || checkingForecast || waiting || !canApply || family?.archived}
 								onClick={() => validate(original?.booked ? "update" : "book")}
 							>
 								{adding
