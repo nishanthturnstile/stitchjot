@@ -6,7 +6,7 @@ import { Property, type Edit } from "./property/Property";
 import { Money, type Action } from "./payment/Money";
 import { PricePanel, splitMessage, type Scope } from "./quote/Breakdown";
 import { pricingLabel, partition, rupees } from "./quote/pricing";
-import { useState, useRef } from "react";
+import { useState, useRef, type ReactNode } from "react";
 import { Notes, hasNotes } from "./Notes";
 import { Pieces } from "./Pieces";
 import { Link } from "@tanstack/react-router";
@@ -37,6 +37,7 @@ import {
 	jobFor,
 	formatDay,
 	missing,
+	measurementStatus,
 	title,
 	type Details,
 	type Order,
@@ -60,6 +61,7 @@ export function Summary({
 	phone,
 	mode,
 	order,
+	children,
 }: {
 	compact?: boolean;
 	data: Details;
@@ -68,6 +70,7 @@ export function Summary({
 	phone: string;
 	mode: "detail" | "review" | "compare";
 	order?: Job;
+	children?: ReactNode;
 }) {
 	const Heading = mode === "detail" && !compact ? "h1" : "h2";
 	const pending = missing(data);
@@ -97,6 +100,7 @@ export function Summary({
 				</div>
 				{order && <Status row={order} />}
 			</div>
+			{children}
 			<dl className="job-calendar">
 				<div>
 					<dt>
@@ -268,6 +272,7 @@ export function Detail({
 	resume: () => void;
 }) {
 	const o = jobFor(order, order.items[selected]!);
+	const outstanding = o.articles.filter((a) => a.owner && !a.returned).length;
 	const money = o.booked && (
 		<Money
 			order={order}
@@ -326,7 +331,6 @@ export function Detail({
 						<p className="workshop-value order-price">
 							Order · {pricingLabel(order.items)}
 						</p>
-						{money}
 						<Pieces
 							prices={order.items}
 							items={order.items}
@@ -359,35 +363,69 @@ export function Detail({
 					order={o}
 					mode="detail"
 					{...o}
-				/>
-				{o.booked && o.quantity === 1 && (
-					<Button
-						className="property-shortcut"
-						variant="outline"
-						onClick={() => {
-							const heading = document.querySelector<HTMLElement>(
-								"[data-property-heading]",
-							);
-							heading?.focus({ preventScroll: true });
-							heading?.scrollIntoView({ block: "start" });
-						}}
-					>
-						Customer property
-						{o.articles.some((a) => !a.returned) &&
-							" · " +
-								o.articles.filter((a) => !a.returned).length +
-								" awaiting return"}
-					</Button>
+				>
+					<div className="piece-work">
+						{o.booked && measurementStatus(o) && (
+							<p className="client-hint">{measurementStatus(o)}</p>
+						)}
+						<div className="piece-work-actions">
+							<Button
+								variant={
+									o.hold ||
+									(o.booked && o.agreed === null) ||
+									(ready && order.items.length === 1)
+										? "outline"
+										: "default"
+								}
+								data-return="edit"
+								data-cut-booking-fallback={!o.booked || undefined}
+								onClick={() => begin("edit")}
+							>
+								<Pencil aria-hidden data-icon="inline-start" />
+								{o.booked ? "Edit details" : "Edit draft"}
+							</Button>
+							{o.wearer && o.job && (
+								<Cuts key={"cut:" + o.item + o.wearer} job={o} />
+							)}
+							{o.wearer && o.job && (
+								<Measurements
+									key={"body:" + o.item + o.wearer}
+									wearer={o.wearer}
+									item={o.item}
+								/>
+							)}
+							{o.booked && o.quantity === 1 && o.wearer && (
+								<Samples key={"sample:" + o.item + o.wearer} job={o} />
+							)}
+							{o.quantity === 1 && o.wearer && o.job && (
+								<Preparation key={"prepare:" + o.item + o.wearer} job={o} />
+							)}
+							{o.booked && o.quantity === 1 && (
+								<Button
+									className="property-shortcut"
+									variant="outline"
+									onClick={() => {
+										const heading = document.querySelector<HTMLElement>(
+											"[data-property-heading]",
+										);
+										heading?.focus({ preventScroll: true });
+										heading?.scrollIntoView({ block: "start" });
+									}}
+								>
+									Customer property
+									{outstanding > 0 && " · " + outstanding + " awaiting return"}
+								</Button>
+							)}
+						</div>
+					</div>
+				</Summary>
+				{money}
+				{o.booked && order.items.length > 1 && (
+					<p className="client-hint">
+						Payments cover the whole order. The item price below is this piece’s
+						share.
+					</p>
 				)}
-				{o.booked &&
-					(order.items.length === 1 ? (
-						money
-					) : (
-						<p className="client-hint">
-							Payments cover the whole order. The item price below is this
-							piece’s share.
-						</p>
-					))}
 				{!o.booked && (
 					<p className="client-hint">
 						Book this draft to preview a customer copy.
@@ -437,21 +475,6 @@ export function Detail({
 							Resume work
 						</Button>
 					)}
-					<Button
-						variant={
-							o.hold ||
-							(o.booked && o.agreed === null) ||
-							(ready && order.items.length === 1)
-								? "outline"
-								: "default"
-						}
-						data-return="edit"
-						data-cut-booking-fallback={!o.booked || undefined}
-						onClick={() => begin("edit")}
-					>
-						<Pencil aria-hidden data-icon="inline-start" />
-						{o.booked ? "Edit details" : "Edit draft"}
-					</Button>
 					{o.booked && !o.hold && (
 						<Button
 							variant="outline"
@@ -461,23 +484,6 @@ export function Detail({
 							<Pause aria-hidden data-icon="inline-start" />
 							Put on hold
 						</Button>
-					)}
-					{o.currentCut && <p className="piece-attention">Cut recorded</p>}
-					{o.wearer && o.job && (
-						<Cuts key={"cut:" + o.item + o.wearer} job={o} />
-					)}
-					{o.wearer && o.job && (
-						<Measurements
-							key={"body:" + o.item + o.wearer}
-							wearer={o.wearer}
-							item={o.item}
-						/>
-					)}
-					{o.booked && o.quantity === 1 && o.wearer && (
-						<Samples key={"sample:" + o.item + o.wearer} job={o} />
-					)}
-					{o.quantity === 1 && o.wearer && o.job && (
-						<Preparation key={"prepare:" + o.item + o.wearer} job={o} />
 					)}
 					{o.wearer && (
 						<Link

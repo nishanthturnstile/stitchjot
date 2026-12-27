@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker, useRouteContext } from "@tanstack/react-router";
 import { Button } from "@/ui/button";
 import { Editor, Summary } from "../measurements/Editor";
@@ -74,9 +74,9 @@ const messages: Record<string, string> = {
 	offline: "Offline. Keep this screen open and reconnect to save.",
 };
 type Attempt =
-	| { kind: "save"; data: Write }
-	| { kind: "reading"; data: Reading };
+	{ kind: "save"; data: Write } | { kind: "reading"; data: Reading };
 function PreparationDialog({ job, close }: { job: Job; close: () => void }) {
+	const cache = useQueryClient();
 	const workspace = useRouteContext({
 		from: "/_workspace",
 		select: (c) => c.entry,
@@ -294,6 +294,7 @@ function PreparationDialog({ job, close }: { job: Job; close: () => void }) {
 					setNotice("Readings saved. Review and select them for this piece.");
 				}
 				await query.refetch();
+				void cache.invalidateQueries({ queryKey: [workspace, "orders"] });
 			} else {
 				if (result.status === "stale") {
 					if (book && saved?.kind === "save") setDraft(saved.data.input);
@@ -338,6 +339,8 @@ function PreparationDialog({ job, close }: { job: Job; close: () => void }) {
 		decision?.bodyRows.filter(
 			(row) => !row.eligible || row.chosen?.kind === "SAMPLE",
 		) ?? [];
+	const readyToSelect =
+		decision?.bodyRows.filter((row) => row.eligible && !row.chosen).length ?? 0;
 	const shown = revision ?? book?.history[0];
 	return (
 		<dialog
@@ -618,6 +621,9 @@ function PreparationDialog({ job, close }: { job: Job; close: () => void }) {
 												: "BODY paths need"}{" "}
 											a reading
 										</span>
+										{readyToSelect > 0 && (
+											<span>{readyToSelect} ready to select</span>
+										)}
 									</p>
 								</section>
 								{previousBasis && (

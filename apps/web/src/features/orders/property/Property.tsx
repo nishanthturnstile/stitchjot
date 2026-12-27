@@ -7,6 +7,7 @@ import "./property.css";
 
 export type Edit =
 	| { action: "receive" }
+	| { action: "stock" }
 	| { action: "assess" | "return" | "photo"; article: Article }
 	| { action: "supply"; supply?: Supply };
 
@@ -65,16 +66,29 @@ function Receipt({
 				<div>
 					<h4>{tag}</h4>
 					<p>
-						{kind} <span className="property-owner">Owner · {owner?.name}</span>
+						{kind}{" "}
+						<span className="property-owner">
+							Owner · {owner?.name ?? "Tailor"}
+						</span>
 					</p>
 				</div>
 				<strong className={returned ? "property-returned" : "property-pending"}>
-					{returned ? "Returned" : "Return pending"}
+					{!article.owner
+						? "Studio stock"
+						: returned
+							? "Returned"
+							: "Return pending"}
 				</strong>
 			</div>
 			<dl className="property-facts">
 				<div>
-					<dt>{returned ? "Received" : "In hand since"}</dt>
+					<dt>
+						{!article.owner
+							? "Allocated"
+							: returned
+								? "Received"
+								: "In hand since"}
+					</dt>
 					<dd>
 						<time dateTime={received}>{formatDay(received)}</time> · {condition}
 					</dd>
@@ -163,14 +177,16 @@ function Receipt({
 			)}
 			{edit && !returned && (
 				<div className="client-actions property-actions">
-					<Button
-						variant="outline"
-						data-property-trigger={"return-" + id}
-						onClick={() => edit({ action: "return", article })}
-					>
-						<Undo2 aria-hidden data-icon="inline-start" />
-						Record return
-					</Button>
+					{article.owner && (
+						<Button
+							variant="outline"
+							data-property-trigger={"return-" + id}
+							onClick={() => edit({ action: "return", article })}
+						>
+							<Undo2 aria-hidden data-icon="inline-start" />
+							Record return
+						</Button>
+					)}
 					{material && (
 						<Button
 							variant="outline"
@@ -203,9 +219,10 @@ export function Property({
 	job: Job;
 	edit?: ((e: Edit) => void) | undefined;
 }) {
-	const inHand = job.articles.filter((a) => !a.returned);
+	const inHand = job.articles.filter((a) => a.owner && !a.returned);
+	const stock = job.articles.filter((a) => !a.owner);
 	const returned = job.articles
-		.filter((a) => a.returned)
+		.filter((a) => a.owner && a.returned)
 		.sort((a, b) => (b.returned ?? "").localeCompare(a.returned ?? ""));
 	const stillNeeded = job.supplies.filter((s) => s.state === "Still needed");
 	const otherSupplies = job.supplies.filter((s) => s.state !== "Still needed");
@@ -280,6 +297,23 @@ export function Property({
 									))}
 								</div>
 							</details>
+						)}
+						{(stock.length > 0 || (edit && !job.archived)) && (
+							<>
+								<h3>Studio cloth</h3>
+								{stock.map((article) => (
+									<Receipt key={article.id} {...{ article, job, edit }} />
+								))}
+								{edit && !job.archived && (
+									<Button
+										variant="outline"
+										data-property-trigger="stock"
+										onClick={() => edit({ action: "stock" })}
+									>
+										Add studio cloth
+									</Button>
+								)}
+							</>
 						)}
 					</div>
 					<div className="property-supplies">

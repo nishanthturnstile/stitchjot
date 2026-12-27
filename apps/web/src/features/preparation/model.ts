@@ -184,7 +184,7 @@ export type SavedInput = {
 	input: Input;
 	cutoffs: ChangeTimes;
 	selected: Record<string, Source>;
-	state: string;
+	state: "Incomplete" | "Enough to estimate" | "Measurements complete";
 	shopDay: string;
 	checks: string[];
 	design: Record<string, number>;
@@ -376,6 +376,26 @@ export function newest(rows: HistorySitting[]) {
 	);
 }
 
+function chosenBody(
+	candidate: BodySource,
+	ref: string | undefined,
+	revisions: readonly HistorySitting[],
+) {
+	if (ref === candidate.ref) return candidate;
+	if (!ref) return;
+	const key = observationKey(candidate.fact);
+	const current = JSON.stringify(candidate.fact);
+	// Append-only sitting revisions carry the unchanged entries forward.
+	// Keep the original reference only while that exact entry is continuous.
+	for (const row of revisions) {
+		const fact = row.observations.find((f) => observationKey(f) === key);
+		if (JSON.stringify(fact) !== current) break;
+		if (JSON.stringify([row.id, row.version, key]) === ref)
+			return { ...candidate, ref, version: row.version };
+		if (row.target === key) break;
+	}
+}
+
 const sampleSlots: Record<string, string> = {
 	sample_bust_finished: "bust_full",
 	sample_hem_finished: "blouse_hem_round",
@@ -496,6 +516,14 @@ export function resolvePreparation(r: Records, i: Input, cutoffs: ChangeTimes) {
 	const beginnings = new Map(
 		r.sittings.filter((s) => s.version === 1).map((s) => [s.id, s.saved]),
 	);
+	const revisions = new Map<string, HistorySitting[]>();
+	for (const sitting of r.sittings) {
+		const rows = revisions.get(sitting.id) ?? [];
+		rows.push(sitting);
+		revisions.set(sitting.id, rows);
+	}
+	for (const rows of revisions.values())
+		rows.sort((a, b) => b.version - a.version);
 	const samples = sampleCandidates(r, i, cutoffs);
 	const selected: Record<string, Source> = Object.create(null);
 	const design: Record<string, number> = Object.create(null);
@@ -564,6 +592,7 @@ export function resolvePreparation(r: Records, i: Input, cutoffs: ChangeTimes) {
 					: "No compatible reading.";
 			let eligible = false;
 			let aged = false;
+			let recheck: BodySource | undefined;
 			const stable =
 				ageMonths(
 					id,
@@ -611,10 +640,11 @@ export function resolvePreparation(r: Records, i: Input, cutoffs: ChangeTimes) {
 				else if (
 					delta >= 25.4 * scale ||
 					(field.limit < 8 && delta > 2 * field.limit * scale)
-				)
+				) {
+					recheck = previous;
 					reason =
-						"A comparable reading changed beyond the remeasurement threshold.";
-				else if (aged)
+						"Recheck this path in a new sitting. The recent change exceeds the remeasurement threshold.";
+				} else if (aged)
 					reason =
 						"Past the remeasurement date. Available for a labelled estimate only.";
 				else {
@@ -623,13 +653,17 @@ export function resolvePreparation(r: Records, i: Input, cutoffs: ChangeTimes) {
 						? "Reconfirm this stable reading for this piece."
 						: "Available to select.";
 				}
-				const chosen = i.selected[field.key] === candidate.ref;
+				const chosen = chosenBody(
+					candidate,
+					i.selected[field.key],
+					revisions.get(candidate.sitting) ?? [],
+				);
 				if (
 					chosen &&
 					eligible &&
-					(!stable || i.reconfirmed.includes(candidate.ref))
+					(!stable || i.reconfirmed.includes(chosen.ref))
 				) {
-					selected[field.key] = candidate;
+					selected[field.key] = chosen;
 					accepted.add(field.key);
 					estimate.add(field.key);
 					taken.push(candidate.fact);
@@ -637,9 +671,9 @@ export function resolvePreparation(r: Records, i: Input, cutoffs: ChangeTimes) {
 					chosen &&
 					aged &&
 					reason.startsWith("Past ") &&
-					i.estimateOnly.includes(candidate.ref)
+					i.estimateOnly.includes(chosen.ref)
 				) {
-					selected[field.key] = candidate;
+					selected[field.key] = chosen;
 					estimate.add(field.key);
 				}
 				if (delta >= 12.7 * scale)
@@ -660,6 +694,7 @@ export function resolvePreparation(r: Records, i: Input, cutoffs: ChangeTimes) {
 				levels,
 				desired,
 				reason,
+				recheck,
 				eligible,
 				stable,
 				aged: aged && reason.startsWith("Past "),
@@ -893,13 +928,13 @@ export function resolvePreparation(r: Records, i: Input, cutoffs: ChangeTimes) {
 		i.confirmed &&
 		i.closure !== "Unknown" &&
 		!bodyWarnings.length;
-	const state =
+	const state: SavedInput["state"] =
 		rule.supported && currentBody
 			? "Measurements complete"
 			: rule.known &&
-					(!estimateGap || sampleEstimate) &&
-					i.confirmed &&
-					i.closure !== "Unknown"
+				  (!estimateGap || sampleEstimate) &&
+				  i.confirmed &&
+				  i.closure !== "Unknown"
 				? "Enough to estimate"
 				: "Incomplete";
 
@@ -958,4 +993,18 @@ export function resolvePreparation(r: Records, i: Input, cutoffs: ChangeTimes) {
 		design,
 		rise,
 	};
+}
+
+export function currentPreparation(book: Book) {
+	const row = book.history[0];
+	if (!row || row.version !== book.version || row.basis !== book.basis) return;
+	const decision = resolvePreparation(
+		book,
+		{ ...row.data.input, changed: [] },
+		row.data.cutoffs,
+	);
+	const valid = Object.entries(row.data.input.selected).every(
+		([key, ref]) => decision.selected[key]?.ref === ref,
+	);
+	return { row, decision, valid };
 }

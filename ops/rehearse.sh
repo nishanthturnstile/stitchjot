@@ -254,11 +254,15 @@ migrate_to 16 15
 migrate_to 17 16
 preparation_v16=$(sql -c "select md5(string_agg(p::text,';' order by p.item,p.version)) from preparation p")
 sitting_before=$(sql -c 'select s::text from sitting s')
+migrate_to 18 17
+property_v17=$(sql -c "select md5(string_agg(a::text,';' order by a.id)) from customer_property a")
 job migrate
 job migrate
+test "$property_v17" = "$(sql -c "select md5(string_agg(a::text,';' order by a.id)) from customer_property a")"
+check_migration_hash 1798345288395 0018_studio_cloth
 check_migration_hash 1798278098130 0011_property
 check_migration_hash 1798264016273 0010_payments
-test "$(sql -c 'select version from foundation_version')" = 17
+test "$(sql -c 'select version from foundation_version')" = 18
 test "$preparation_v16" = "$(sql -c "select md5(string_agg(p::text,';' order by p.item,p.version)) from preparation p")"
 test "$(sql -c 'select count(*) from garment_cut')" = 0
 check_migration_hash 1798288700658 0012_sitting

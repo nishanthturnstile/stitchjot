@@ -6,6 +6,10 @@ export const ownersSql = `(select coalesce(json_agg(json_build_object('id',m.id,
  from person m where m.workspace=o.workspace and m.family=o.contact) as owners`;
 export const propertySql = `
  'articles',array(select json_build_object('id',a.id,'owner',a.owner,'kind',a.kind,'tag',a.tag,'condition',a.condition,'received',a.received,'receivedVersion',a.version,'assessment',a.assessment,'returned',a.returned,'outcome',a.outcome,
+ 'lastCut',(select max(c.day) from garment_cut c where (c.workspace,c.item)=(a.workspace,a.item) and
+ (c.material=a.id or (a.kind='Sample garment' and exists (
+ select from jsonb_each(c.snapshot->'prepared'->'selected') evidence
+ where evidence.value->>'kind'='SAMPLE' and evidence.value->>'article'=a.id::text)))),
  'photos',array(select x.id from attachment x join person subject on (subject.workspace,subject.id)=(x.workspace,x.subject)
  where (x.workspace,x.item,x.article,x.subject)=(a.workspace,a.item,a.id,a.owner) and x.active and not subject.minor and p.minor is false order by x.saved desc))
  from customer_property a where (a.workspace,a.item)=(i.workspace,i.id) order by a.returned is not null,a.version desc),
@@ -20,10 +24,13 @@ export async function recordProperty(
 	if (!i || !order.booked || i.quantity !== 1) return "blocked";
 	const d = q.change;
 	const link = [workspace, i.item, order.contact, i.wearer];
-	if (d.action === "receive") {
-		const owner = order.owners.find((o) => o.id === d.owner);
-		if (!owner || order.archived) return "blocked";
-		if (owner.version !== d.ownerVersion) return "conflict";
+	if (d.action === "receive" || d.action === "stock") {
+		if (order.archived) return "blocked";
+		if (d.action === "receive") {
+			const owner = order.owners.find((o) => o.id === d.owner);
+			if (!owner) return "blocked";
+			if (owner.version !== d.ownerVersion) return "conflict";
+		}
 		if (d.received > order.today || tagIssue(i.articles, d.tag, d.received))
 			return "invalid";
 		const result = await tx.query(
@@ -32,8 +39,8 @@ export async function recordProperty(
 			[
 				...link,
 				crypto.randomUUID(),
-				owner.id,
-				d.kind,
+				d.action === "receive" ? d.owner : null,
+				d.action === "receive" ? d.kind : "Cloth",
 				d.tag,
 				d.received,
 				d.condition,
@@ -56,7 +63,13 @@ export async function recordProperty(
 		if (!a || a.returned) return "blocked";
 		const key = [workspace, i.item, a.id];
 		if (d.action === "return") {
-			if (d.returned < a.received || d.returned > order.today) return "invalid";
+			if (!a.owner) return "blocked";
+			if (
+				d.returned < a.received ||
+				d.returned > order.today ||
+				(a.lastCut && d.returned < a.lastCut)
+			)
+				return "invalid";
 			await tx.query(
 				"update customer_property set returned=$4,outcome=$5 where workspace=$1 and item=$2 and id=$3 and returned is null",
 				[...key, d.returned, d.outcome],

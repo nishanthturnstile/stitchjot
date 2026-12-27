@@ -127,6 +127,13 @@
 			"when": 1798338007246,
 			"tag": "0017_hand_cut",
 			"breakpoints": true
+		},
+		{
+			"idx": 18,
+			"version": "7",
+			"when": 1798345288395,
+			"tag": "0018_studio_cloth",
+			"breakpoints": true
 		}
 	]
 }

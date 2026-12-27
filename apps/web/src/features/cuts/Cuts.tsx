@@ -694,6 +694,7 @@ function ReviewForm({
 												? "Returned"
 												: (m.assessment?.suitability ?? "Unchecked")}{" "}
 											· {formatDay(m.received)}
+											{m.owner === null && " · Studio stock"}
 										</option>
 									))}
 								</select>

@@ -26,9 +26,10 @@ export function useKeyboardClearance() {
 			const overlap = Math.max(0, root.clientHeight - viewport.height);
 			if (overlap < 1) {
 				root.style.removeProperty("--keyboard-overlap");
-				return;
+				if (!field.closest("[data-reveal-focus]")) return;
+			} else {
+				root.style.setProperty("--keyboard-overlap", overlap + "px");
 			}
-			root.style.setProperty("--keyboard-overlap", overlap + "px");
 			const rect = field.getBoundingClientRect();
 			// At unit scale iOS standalone can report scrollY as offsetTop after
 			// rotation. The rect already reflects that scroll; do not subtract twice.

@@ -86,6 +86,7 @@ export async function receiveCutCloth(
 	page: Page,
 	tag: string,
 	suitable = true,
+	received?: string,
 ) {
 	const click = (name: string) => cutButton(page, name);
 	await click("Receive article");
@@ -95,6 +96,7 @@ export async function receiveCutCloth(
 		.selectOption({ label: "Meena (contact)" });
 	await page.getByLabel("Article tag").fill(tag);
 	await page.getByLabel("Condition at receipt").fill("Intact");
+	if (received) await page.getByLabel("Received date").fill(received);
 	await click("Save receipt");
 	await page
 		.getByRole("article", { name: tag, exact: true })

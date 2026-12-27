@@ -585,7 +585,7 @@ export const property = pgTable(
 	{
 		...propertyLink(),
 		id: uuid().notNull(),
-		owner: uuid().notNull(),
+		owner: uuid(),
 		kind: text().notNull(),
 		tag: text().notNull(),
 		received: date().notNull(),
@@ -625,6 +625,10 @@ export const property = pgTable(
 		check(
 			"article_return",
 			sql`(${t.returned} is null)=(${t.outcome} is null) and ${t.returned}>=${t.received} and length(trim(${t.outcome})) between 1 and 300`,
+		),
+		check(
+			"studio_cloth",
+			sql`${t.owner} is not null or (${t.kind}='Cloth' and ${t.returned} is null)`,
 		),
 	],
 );

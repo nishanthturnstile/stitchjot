@@ -21,6 +21,8 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { digits } from "../clients/model";
 import type { Context } from "../clients/store.server";
+import { currentPreparation } from "../preparation/model";
+import { prepare } from "../preparation/store.server";
 import {
 	editable,
 	type RequestData,
@@ -29,23 +31,42 @@ import {
 	type Order,
 	type Write,
 	type Piece,
+	type Brief,
 } from "./model";
 
 const header = `${moneySql},o.id,o.booked is not null as booked,coalesce(o.contact::text,'') as contact,
  coalesce(f.name,'') as family,coalesce(o.booking::text,'') as booking`;
 const brief = `${summarySql},'item',i.id,'position',i.position,'wearer',coalesce(i.wearer::text,''),'name',coalesce(p.name,''),
  'trial',coalesce(i.trial::text,''),'delivery',coalesce(i.delivery::text,''),
- 'job',i.job,'custom',i.custom,'hold',i.hold,'currentCut',i.current_cut,'quantity',i.quantity,'setNo',i.set_no`;
+ 'job',i.job,'custom',i.custom,'hold',i.hold,'currentCut',i.current_cut,'quantity',i.quantity,'setNo',i.set_no,
+ 'hasPreparation',exists(select from preparation ready where (ready.workspace,ready.item,ready.wearer)=(i.workspace,i.id,i.wearer))`;
 const joins = `from work_order o join order_item i on (i.workspace,i.order_id)=(o.workspace,o.id)
  left join person f on (f.workspace,f.id)=(o.workspace,o.contact)
  left join person p on (p.workspace,p.id)=(i.workspace,i.wearer)
  where o.workspace=$1`;
+async function annotatePreparation(c: Context, items: Brief[]) {
+	for (const item of items) {
+		if (item.currentCut || !item.hasPreparation || item.quantity !== 1)
+			continue;
+		const book = await prepare(c, {
+			op: "open",
+			item: item.item,
+			wearer: item.wearer,
+		});
+		const current =
+			book.status === "open" ? currentPreparation(book) : undefined;
+		item.preparationStatus = current?.valid
+			? current.decision.state
+			: "Review measurements";
+	}
+}
 async function read(
 	c: Context,
 	q: Extract<RequestData, { op: "list" | "open" }>,
 ): Promise<Result> {
 	if (q.op === "open") {
 		const order = await loadOrder(c, q.id);
+		if (order?.booked) await annotatePreparation(c, order.items);
 		return order ? { status: "opened", order } : { status: "missing" };
 	}
 	const limit = 20;
@@ -77,9 +98,13 @@ async function read(
 			phone,
 		],
 	);
+	const visible = rows.slice(0, limit);
+	for (const row of visible) {
+		if (row.booked) await annotatePreparation(c, row.items.slice(0, 2));
+	}
 	return {
 		status: "listed",
-		rows: rows.slice(0, limit),
+		rows: visible,
 		more: rows.length > limit,
 	};
 }

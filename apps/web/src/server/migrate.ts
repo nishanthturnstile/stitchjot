@@ -41,7 +41,7 @@ try {
 	if (
 		!(
 			await client.query(
-				"select version from foundation_version where version=17",
+				"select version from foundation_version where version=18",
 			)
 		).rowCount
 	)

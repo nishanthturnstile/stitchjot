@@ -36,7 +36,7 @@ test("scoped transactions, lost reply, forged scope, rollback and concurrent sav
 					"select count(*)::int as n from drizzle.__drizzle_migrations",
 				)
 			).rows[0].n,
-		).toBe(18);
+		).toBe(19);
 		expect((await admin.query("select 1 from owner")).rowCount).toBe(0);
 		for (const id of [a, b]) {
 			await admin.query(
@@ -1585,7 +1585,18 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 			status: "saved",
 			row: { version: 5, proposals: [] },
 		});
-		expect(await reopen()).toEqual(beforeSample);
+		expect(await reopen()).toEqual({
+			...beforeSample,
+			items: beforeSample.items.map((piece) =>
+				piece.item === pair
+					? {
+							...piece,
+							hasPreparation: true,
+							preparationStatus: "Review measurements",
+						}
+					: piece,
+			),
+		});
 		const contest = { ...copy, command: uuid(), version: 5 };
 		const [r1, r2, competing] = await Promise.all([
 			act(giveBack),

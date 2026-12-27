@@ -462,7 +462,7 @@ export function Orders({
 					: next.write && "items" in next.write && next.index !== undefined
 						? next.write.items[next.index]?.item
 						: next.write &&
-								("quote" in next.write ||
+							  ("quote" in next.write ||
 									next.write.op === "discard" ||
 									next.write.op === "payment")
 							? focused?.item
@@ -576,7 +576,7 @@ export function Orders({
 						if (!result.isError) {
 							const item = result.data?.items[intent?.index ?? selected];
 							const row =
-								change?.action === "receive"
+								change?.action === "receive" || change?.action === "stock"
 									? item?.articles.find((a) => a.receivedVersion === r.version)
 											?.id
 									: change && "article" in change
@@ -621,6 +621,7 @@ export function Orders({
 					intent?.write?.op === "property"
 						? {
 								receive: "Receipt saved",
+								stock: "Studio cloth saved",
 								return: "Return recorded",
 								assess: "Material check saved",
 								supply: "Supply saved",

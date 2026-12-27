@@ -27,6 +27,7 @@ import { orderAction, orderDeadline } from "../api";
 import {
 	filters,
 	formatDay,
+	measurementStatus,
 	missing,
 	caption,
 	count,
@@ -135,6 +136,8 @@ function Entry({
 		: order.items.slice(0, 2);
 	const who = wearer ? row.name : row.family;
 	const absent = multi ? [] : missing(row);
+	const measurements =
+		row.booked && !multi ? measurementStatus(row) : undefined;
 	return (
 		<li>
 			<Link
@@ -210,6 +213,7 @@ function Entry({
 				</span>
 				<span className="job-state">
 					<Status row={row} />
+					{measurements && <span className="client-hint">{measurements}</span>}
 					{row.booked && (
 						<span className="client-hint">
 							#{row.id.slice(0, 8)} · {formatDay(row.booking)}

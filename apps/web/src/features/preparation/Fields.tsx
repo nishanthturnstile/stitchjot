@@ -496,6 +496,14 @@ export function BodyRows({
 						{chosen?.kind === "SAMPLE" && (
 							<SampleEvidence source={chosen} unit={unit} />
 						)}
+						{row.recheck && candidate && (
+							<p>
+								Previous · {display(row.recheck.fact.result!, unit)} (
+								{formatDay(row.recheck.day)}){" · "}Current ·{" "}
+								{display(candidate.fact.result!, unit)} (
+								{formatDay(candidate.day)})
+							</p>
+						)}
 						<p
 							className={
 								!row.eligible || row.notRetaken
@@ -508,6 +516,9 @@ export function BodyRows({
 								: row.reason}
 							{chosen?.kind === "SAMPLE" &&
 								" Sample selected for the finished target. Take the BODY reading for this check."}
+							{input.selected[field.key] &&
+								!chosen &&
+								" The previous selection needs review."}
 							{row.reason.startsWith("No compatible") &&
 								markFor(field.id) === "hem" &&
 								" Changing the hem requires a round taken at the new mark."}
@@ -546,7 +557,8 @@ export function BodyRows({
 							)}
 							{(!row.eligible || !chosen || chosen.kind === "SAMPLE") && (
 								<Button variant="outline" onClick={() => guide([field.key])}>
-									Take reading · {label.toLowerCase()}
+									{row.recheck ? "Recheck in a new sitting" : "Take reading"} ·{" "}
+									{label.toLowerCase()}
 								</Button>
 							)}
 						</div>

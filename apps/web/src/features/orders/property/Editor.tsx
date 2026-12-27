@@ -17,6 +17,7 @@ import { Property, PropertyContext, type Edit } from "./Property";
 
 const titles = {
 	receive: "Receive article",
+	stock: "Add studio cloth",
 	return: "Record return",
 	assess: "Check material",
 	supply: "Track supply",
@@ -133,18 +134,20 @@ export function PropertyEditor({
 							received,
 							condition,
 						}
-					: action === "supply"
-						? {
-								action,
-								supply: {
-									name,
-									provider: state === "Not needed" ? "" : provider,
-									state,
-								},
-							}
-						: action === "return"
-							? { action, article: article?.id, returned, outcome }
-							: { action, article: article?.id, assessment },
+					: action === "stock"
+						? { action, tag, received, condition }
+						: action === "supply"
+							? {
+									action,
+									supply: {
+										name,
+										provider: state === "Not needed" ? "" : provider,
+										state,
+									},
+								}
+							: action === "return"
+								? { action, article: article?.id, returned, outcome }
+								: { action, article: article?.id, assessment },
 			);
 			const issues: Record<string, string> = {};
 			for (const e of parsed.error?.issues ?? []) {
@@ -156,9 +159,10 @@ export function PropertyEditor({
 							? "Choose an article type."
 							: e.message;
 			}
-			if (action === "receive") {
+			if (action === "receive" || action === "stock") {
 				const problem = tagIssue(job.articles, tag, received);
 				if (problem) issues.tag = problem;
+				if (received > job.today) issues.received = "Choose today or earlier.";
 			}
 			if (
 				action === "supply" &&
@@ -168,13 +172,16 @@ export function PropertyEditor({
 				)
 			)
 				issues.name = "Use Update on the existing supply.";
-			if (action === "receive" && received > job.today)
-				issues.received = "Choose today or earlier.";
 			if (
 				action === "return" &&
 				(returned > job.today || returned < article!.received)
 			)
 				issues.returned = "Choose a date from receipt through today.";
+			if (action === "return" && article?.lastCut && returned < article.lastCut)
+				issues.returned =
+					"Return date cannot be before the recorded cut on " +
+					formatDay(article.lastCut) +
+					". Review Cut history if the dates disagree.";
 			report(issues);
 			if (!parsed.success || Object.keys(issues).length) {
 				if (
@@ -240,7 +247,11 @@ export function PropertyEditor({
 					<Input
 						{...props}
 						type="date"
-						min={article?.received}
+						min={
+							key === "returned"
+								? (article?.lastCut ?? article?.received)
+								: undefined
+						}
 						max={job.today}
 					/>
 				) : (
@@ -265,7 +276,8 @@ export function PropertyEditor({
 				<strong>
 					{article.tag} · {article.kind}
 					<span className="property-owner">
-						Owner · {job.owners.find((o) => o.id === article.owner)?.name}
+						Owner ·{" "}
+						{job.owners.find((o) => o.id === article.owner)?.name ?? "Tailor"}
 					</span>
 				</strong>
 			)}
@@ -310,6 +322,7 @@ export function PropertyEditor({
 			) : (
 				<form
 					className="client-editor property-form"
+					data-reveal-focus
 					noValidate
 					onSubmit={(e) => {
 						e.preventDefault();
@@ -331,6 +344,13 @@ export function PropertyEditor({
 							<p className="client-hint">
 								You can check material and add a permitted photo after saving.
 							</p>
+						</>
+					)}
+					{edit.action === "stock" && (
+						<>
+							{control("tag", "Cloth tag")}
+							{control("received", "Date allocated")}
+							{control("condition", "Cloth condition")}
 						</>
 					)}
 					{edit.action === "return" && (
@@ -401,11 +421,13 @@ export function PropertyEditor({
 						<Button type="submit" disabled={locked || !!latest}>
 							{edit.action === "return"
 								? "Review return"
-								: edit.action === "receive"
-									? "Save receipt"
-									: edit.action === "assess"
-										? "Save assessment"
-										: "Save supply"}
+								: edit.action === "stock"
+									? "Save studio cloth"
+									: edit.action === "receive"
+										? "Save receipt"
+										: edit.action === "assess"
+											? "Save assessment"
+											: "Save supply"}
 						</Button>
 					</div>
 				</form>

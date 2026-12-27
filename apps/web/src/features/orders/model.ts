@@ -98,8 +98,12 @@ export function missing(
 	for (const k of ["contact", "wearer", "job", "booking", "delivery"] as const)
 		if (!d[k]) result.push(labels[k].toLowerCase());
 	if (customJob(d.job) && !d.custom) result.push("name of work");
-	if (garments.some((v) => v === d.job)) result.push("measurements");
 	return result;
+}
+
+export function measurementStatus(item: Brief) {
+	if (item.currentCut || !garments.some((job) => job === item.job)) return;
+	return item.preparationStatus ?? "Measurements to prepare";
 }
 export function bookingDateErrors({
 	booking,
@@ -362,6 +366,12 @@ export type Brief = Pick<
 	agreed: string | null;
 	estimated: { amount: string | null } | null;
 	currentCut?: string | null;
+	hasPreparation?: boolean;
+	preparationStatus?:
+		| "Incomplete"
+		| "Enough to estimate"
+		| "Measurements complete"
+		| "Review measurements";
 };
 export type Row = Header & { items: Brief[] };
 export type Item = Brief &
@@ -411,10 +421,5 @@ export type Result =
 	| { status: "unavailable"; requestId: string }
 	| {
 			status:
-				| "denied"
-				| "invalid"
-				| "conflict"
-				| "missing"
-				| "blocked"
-				| "abandoned";
+				"denied" | "invalid" | "conflict" | "missing" | "blocked" | "abandoned";
 	  };

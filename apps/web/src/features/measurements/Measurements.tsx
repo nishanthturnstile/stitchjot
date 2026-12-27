@@ -1,6 +1,6 @@
 import { formatDay } from "../orders/model";
 import { Ruler, ChevronRight } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker, useRouteContext } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/ui/button";
@@ -49,6 +49,7 @@ export function Measurements(props: Props) {
 	);
 }
 function Book({ wearer, item, close }: Props & { close: () => void }) {
+	const cache = useQueryClient();
 	const workspace = useRouteContext({
 		from: "/_workspace",
 		select: (c) => c.entry,
@@ -182,6 +183,7 @@ function Book({ wearer, item, close }: Props & { close: () => void }) {
 				start(undefined);
 				say("Saved");
 				await history.refetch();
+				void cache.invalidateQueries({ queryKey: [workspace, "orders"] });
 			} else {
 				if (result.status === "stale") {
 					const refreshed = await history.refetch();
@@ -453,27 +455,50 @@ export function useMeasurementDialog(
 		d.showModal();
 		const viewport = window.visualViewport;
 		let frame = 0;
-		function fit() {
-			if (!viewport || viewport.scale !== 1) return;
-			d.style.setProperty("--available", viewport.height + "px");
-			d.style.setProperty("--shift", viewport.offsetTop + "px");
+		function revealFocus() {
 			cancelAnimationFrame(frame);
 			frame = requestAnimationFrame(() => {
 				const active = document.activeElement;
 				if (!d.open || !active || !d.contains(active)) return;
 				const field = active.getBoundingClientRect();
 				const panel = d.getBoundingClientRect();
-				const top = panel.top + 8;
+				const context = d.querySelector(".body-context.pinned");
+				const covered =
+					context && !context.contains(active)
+						? context.getBoundingClientRect().bottom
+						: panel.top;
+				const top = Math.max(panel.top, covered) + 8;
 				const bottom =
-					Math.min(panel.bottom, viewport.height + viewport.offsetTop) - 8;
-				if (field.bottom > bottom) d.scrollTop += field.bottom - bottom;
-				else if (field.top < top) d.scrollTop -= top - field.top;
+					Math.min(
+						panel.bottom,
+						viewport
+							? viewport.height + viewport.offsetTop
+							: window.innerHeight,
+					) - 8;
+				if (field.top < top || field.height > bottom - top)
+					d.scrollTop += field.top - top;
+				else if (field.bottom > bottom) d.scrollTop += field.bottom - bottom;
 			});
 		}
+		function fit() {
+			if (!viewport || viewport.scale !== 1) return;
+			d.style.setProperty("--available", viewport.height + "px");
+			d.style.setProperty("--shift", viewport.offsetTop + "px");
+			revealFocus();
+		}
+		function revealKeyboardFocus(event: FocusEvent) {
+			if (
+				event.target instanceof HTMLElement &&
+				event.target.matches(":focus-visible")
+			)
+				revealFocus();
+		}
 		fit();
+		d.addEventListener("focusin", revealKeyboardFocus);
 		viewport?.addEventListener("resize", fit);
 		return () => {
 			cancelAnimationFrame(frame);
+			d.removeEventListener("focusin", revealKeyboardFocus);
 			viewport?.removeEventListener("resize", fit);
 			d.close();
 		};

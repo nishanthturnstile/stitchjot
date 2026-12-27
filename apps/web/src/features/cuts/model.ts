@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { parse, units, type Unit } from "../measurements/model";
 import type { SavedInput } from "../preparation/model";
-import type { Article, Supply } from "../orders/property/model";
+import {
+	clothDimension,
+	type Article,
+	type Supply,
+} from "../orders/property/model";
 import { material, type Snapshot } from "../orders/quote/pricing";
 
 const day = z.iso.date().refine((d) => !d.startsWith("0000"));
@@ -51,7 +55,7 @@ export const request = z.discriminatedUnion("op", [
 
 export type Request = z.infer<typeof request>;
 export type Write = Extract<Request, { op: "save" }>;
-export type Material = Omit<Article, "photos">;
+export type Material = Omit<Article, "photos" | "lastCut">;
 export type Choices = {
 	material: string;
 	basis: "" | Write["basis"];
@@ -153,11 +157,38 @@ export type Result =
 
 export function clothLength(material: Material) {
 	const a = material.assessment;
-	if (!a) return 0;
-	return (
-		(parse(a.length, a.unit === "m" ? "cm" : a.unit) ?? 0) *
-		(a.unit === "m" ? 100 : 1)
-	);
+	return a ? (clothDimension(a.length, a.unit) ?? 0) : 0;
+}
+
+function clothIssues(material: Material) {
+	const issues: { text: string; step: "cloth" | "property" }[] = [];
+	const a = material.assessment;
+	if (material.returned)
+		issues.push({
+			text: "Choose cloth still in hand. " + material.tag + " was returned.",
+			step: "cloth",
+		});
+	if (
+		a?.suitability !== "Suitable" ||
+		!clothLength(material) ||
+		!clothDimension(a.width, a.unit)
+	)
+		issues.push({
+			text:
+				"Measure and confirm suitable cloth in Customer property. " +
+				material.tag +
+				" · " +
+				(a?.suitability ?? "Unchecked") +
+				(a?.reason ? " · " + a.reason : "") +
+				".",
+			step: "property",
+		});
+	if (material.kind === "Saree" && a?.detach !== "Granted")
+		issues.push({
+			text: "Record the owner’s permission to detach this saree piece.",
+			step: "property",
+		});
+	return issues;
 }
 
 export function quotedSupplies(prices: Snapshot[], item: string) {
@@ -279,35 +310,18 @@ export function cutConditions(r: Review, c: Choices) {
 				"property",
 			);
 	const material = r.materials.find((m) => m.id === c.material);
-	if (!material)
-		add(
-			"Choose the assessed cloth for this piece in Customer property.",
-			r.materials.length ? "cloth" : "property",
-		);
-	else {
-		if (material.returned)
+	if (!material) {
+		const issues = r.materials.map(clothIssues);
+		if (issues.length && issues.every((group) => group.length)) {
+			for (const text of new Set(issues.flat().map((issue) => issue.text)))
+				add(text, "property");
+		} else
 			add(
-				"Choose cloth still in hand. " + material.tag + " was returned.",
-				"cloth",
+				"Choose the assessed cloth for this piece in Customer property.",
+				r.materials.length ? "cloth" : "property",
 			);
-		if (
-			material.assessment?.suitability !== "Suitable" ||
-			!clothLength(material) ||
-			!material.assessment.width
-		)
-			add(
-				"Measure and confirm suitable cloth in Customer property. " +
-					material.tag +
-					" · " +
-					(material.assessment?.suitability ?? "Unchecked") +
-					".",
-				"property",
-			);
-		if (material.kind === "Saree" && material.assessment?.detach !== "Granted")
-			add(
-				"Record the owner’s permission to detach this saree piece.",
-				"property",
-			);
+	} else {
+		for (const { text, step } of clothIssues(material)) add(text, step);
 		if (!c.use)
 			add(
 				"Confirm whether the chosen cloth is the agreed material or a substitute.",

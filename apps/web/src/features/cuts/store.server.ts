@@ -4,7 +4,7 @@ import { styles } from "../measurements/dictionary";
 import { parse } from "../measurements/model";
 import { garments, title } from "../orders/model";
 import { loadOrder } from "../orders/store.server";
-import { resolvePreparation } from "../preparation/model";
+import { currentPreparation } from "../preparation/model";
 import { prepare } from "../preparation/store.server";
 import {
 	blockers,
@@ -112,26 +112,11 @@ export async function recordCut(c: Context, input: unknown): Promise<Result> {
 			: undefined;
 	const records = book?.status === "open" ? book : undefined;
 	const prepared = records?.history[0];
-	const linked =
-		prepared &&
-		records &&
-		prepared.version === records.version &&
-		prepared.basis === records.basis;
-	const decision =
-		linked &&
-		resolvePreparation(
-			records,
-			{ ...prepared.data.input, changed: [] },
-			prepared.data.cutoffs,
-		);
-	const valid =
-		decision &&
-		Object.entries(prepared.data.input.selected).every(
-			([key, ref]) => decision.selected[key]?.ref === ref,
-		);
+	const linked = records && currentPreparation(records);
+	const { decision, valid } = linked ?? {};
 	const bases: Write["basis"][] = [];
-	if (valid && decision.currentBody) bases.push("BODY");
-	if (valid && decision.sampleBasis) bases.push("SAMPLE");
+	if (valid && decision?.currentBody) bases.push("BODY");
+	if (valid && decision?.sampleBasis) bases.push("SAMPLE");
 	const measurementIssues = !decision
 		? ["Save a preparation for the current wearer and piece design."]
 		: [
@@ -173,8 +158,10 @@ export async function recordCut(c: Context, input: unknown): Promise<Result> {
 			.map(({ id, amount }) => ({ id, amount })),
 	}));
 	const attempts = await reviews();
-	const ownerName = (owner: string) =>
-		order.owners.find((p) => p.id === owner)?.name ?? "";
+	const ownerName = (owner: string | null) =>
+		owner === null
+			? "Tailor"
+			: (order.owners.find((p) => p.id === owner)?.name ?? "");
 	const materialTokens = Object.fromEntries(
 		materials.map((material) => [
 			material.id,
@@ -215,7 +202,7 @@ export async function recordCut(c: Context, input: unknown): Promise<Result> {
 		q.order,
 		q.item,
 		q.wearer,
-		linked ? [prepared.version, prepared.basis] : null,
+		linked ? [linked.row.version, linked.row.basis] : null,
 		[item.name, title(item), item.design, item.fit, item.instructions],
 		prices,
 		readiness,
@@ -234,7 +221,7 @@ export async function recordCut(c: Context, input: unknown): Promise<Result> {
 			position: item.position,
 			design: item.design,
 			fit: item.fit,
-			prepared: linked ? prepared.data : null,
+			prepared: linked?.row.data ?? null,
 		};
 	if (!q.independentDraft || !q.materialToken) return { status: "invalid" };
 	const material = materials.find((m) => m.id === q.material);
@@ -263,7 +250,7 @@ export async function recordCut(c: Context, input: unknown): Promise<Result> {
 		design: item.design,
 		fit: item.fit,
 		instructions: item.instructions,
-		prepared: prepared.data,
+		prepared: linked.row.data,
 		material,
 		ownerName: ownerName(material.owner),
 		use: q.use,
@@ -285,8 +272,8 @@ export async function recordCut(c: Context, input: unknown): Promise<Result> {
 			[
 				...cluster,
 				id,
-				prepared.version,
-				prepared.basis,
+				linked.row.version,
+				linked.row.basis,
 				q.material,
 				q.prior,
 				current ? q.reason : null,

@@ -1,5 +1,5 @@
 import { pendingKey, pendingReceipt } from "./pending";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker, useRouteContext } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/ui/button";
@@ -55,6 +55,7 @@ function Book({
 	receipts: Job["articles"];
 	close: () => void;
 }) {
+	const cache = useQueryClient();
 	const workspace = useRouteContext({
 		from: "/_workspace",
 		select: (c) => c.entry,
@@ -183,6 +184,7 @@ function Book({
 				start(undefined);
 				say("Saved");
 				await history.refetch();
+				void cache.invalidateQueries({ queryKey: [workspace, "orders"] });
 				return;
 			}
 			if (result.status === "returned" || result.status === "stale")

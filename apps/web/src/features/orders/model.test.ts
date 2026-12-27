@@ -77,7 +77,7 @@ test("B01 draft never needs the commitment fields, booking needs all five", () =
 		expect(valid({ ...book, ...single(partial) })).toBe(false);
 	}
 	expect(valid(book)).toBe(true);
-	expect(missing(details)).toEqual(["measurements"]);
+	expect(missing(details)).toEqual([]);
 	expect(title(details)).toBe("Churidar");
 	expect(missing({ ...details, job: "Saree fall" })).toEqual([]);
 	expect(
