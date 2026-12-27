@@ -2,7 +2,8 @@ import { formatDay } from "../orders/model";
 import { Ruler, ChevronRight } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker, useRouteContext } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { WorkspaceVisible } from "../access/session/visibility";
 import { Button } from "@/ui/button";
 import { Editor, Summary, Warnings } from "./Editor";
 import { unsupported } from "./dictionary";
@@ -450,9 +451,18 @@ function Book({ wearer, item, close }: Props & { close: () => void }) {
 export function useMeasurementDialog(
 	dialog: React.RefObject<HTMLDialogElement | null>,
 ) {
+	const visible = useContext(WorkspaceVisible);
+	const lastFocus = useRef<HTMLElement | null>(null);
+	useLayoutEffect(() => {
+		if (!visible) return;
+		const d = dialog.current!;
+		const previous = lastFocus.current;
+		d.showModal();
+		if (previous && d.contains(previous)) previous.focus({ preventScroll: true });
+		return () => d.close();
+	}, [dialog, visible]);
 	useEffect(() => {
 		const d = dialog.current!;
-		d.showModal();
 		const viewport = window.visualViewport;
 		let frame = 0;
 		function revealFocus() {
@@ -487,11 +497,9 @@ export function useMeasurementDialog(
 			revealFocus();
 		}
 		function revealKeyboardFocus(event: FocusEvent) {
-			if (
-				event.target instanceof HTMLElement &&
-				event.target.matches(":focus-visible")
-			)
-				revealFocus();
+			if (!(event.target instanceof HTMLElement)) return;
+			lastFocus.current = event.target;
+			if (event.target.matches(":focus-visible")) revealFocus();
 		}
 		fit();
 		d.addEventListener("focusin", revealKeyboardFocus);
@@ -500,7 +508,6 @@ export function useMeasurementDialog(
 			cancelAnimationFrame(frame);
 			d.removeEventListener("focusin", revealKeyboardFocus);
 			viewport?.removeEventListener("resize", fit);
-			d.close();
 		};
 	}, [dialog]);
 }

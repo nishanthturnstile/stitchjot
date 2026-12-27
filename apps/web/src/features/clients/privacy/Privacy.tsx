@@ -16,7 +16,7 @@ export function Privacy({
 	person: Person;
 	archived: boolean;
 	invalidated: "changed" | "missing" | undefined;
-	onChanged: () => void;
+	onChanged: (status: "done" | "pending") => void;
 	onUncertain: () => void;
 }) {
 	const [photos, includePhotos] = useState(false);
@@ -130,7 +130,7 @@ export function Privacy({
 				)
 			)
 				sessionStorage.removeItem(pendingErasure);
-			if (next.status === "done" || next.status === "pending") onChanged();
+			if (next.status === "done" || next.status === "pending") onChanged(next.status);
 			if (next.status === "unavailable") onUncertain();
 		} catch {
 			showResult("unavailable");
@@ -311,7 +311,7 @@ export function ErasureRecovery({
 	initial,
 	confirmedCommand,
 }: {
-	onChanged: () => void;
+	onChanged: (status: "done") => void;
 	initial?: "pending" | undefined;
 	confirmedCommand?: string | undefined;
 }) {
@@ -340,7 +340,7 @@ export function ErasureRecovery({
 			if (result.status === "done" || result.status === "stopped") {
 				if (sessionStorage.getItem(pendingErasure) === command)
 					sessionStorage.removeItem(pendingErasure);
-				if (result.status === "done") onChanged();
+				if (result.status === "done") onChanged("done");
 			}
 		} catch {
 			set({ command, status: "unavailable" });

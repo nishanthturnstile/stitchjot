@@ -11,9 +11,14 @@ export async function status() {
 	try {
 		const user = await identify(getRequestHeaders());
 		if (!user) return { status: "denied" } as const;
-		return await run(pool, user, false, async ({ tx, workspace, actor }) => ({
-			status: "available" as const, ...await pendingErasures(tx, workspace, actor),
-		}), "erasure-recovery");
+		return await run(pool, user, false, async ({ tx, workspace, actor }) => {
+			const pending = await pendingErasures(tx, workspace, actor);
+			const { rows: [redaction] } = await tx.query<{ count: string }>(
+				"select count(*) from person where workspace=$1 and erased",
+				[workspace],
+			);
+			return { status: "available" as const, ...pending, redactions: redaction!.count };
+		}, "erasure-recovery");
 	} catch {
 		return { status: "unavailable" } as const;
 	}

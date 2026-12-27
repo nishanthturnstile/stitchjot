@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
-import { useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { pendingSheet } from "../recovery/pending";
 import { Outlet, useRouter } from "@tanstack/react-router";
 import { LogOut } from "lucide-react";
@@ -13,7 +13,47 @@ import { Navigation } from "./Navigation";
 import { pendingErasure } from "../../clients/privacy/request";
 import { erasureQueue } from "../../clients/privacy/api";
 import { ErasureRecovery } from "../../clients/privacy/Privacy";
+import { announceErasure, erasureUpdateKey } from "../../clients/privacy/updates";
+import { WorkspaceVisible } from "./visibility";
+
 const pending = "pending-unit";
+
+function discardPrivateQueries(query: QueryClient, workspace: string) {
+	const filter = {
+		queryKey: [workspace],
+		predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+			queryKey[1] !== "erasure-status",
+	};
+	void query.cancelQueries(filter);
+	query.removeQueries(filter);
+}
+
+function AccessRetry({
+	message,
+	label,
+	retry,
+	children,
+}: {
+	message: string;
+	label: string;
+	retry: () => void;
+	children?: ReactNode;
+}) {
+	const button = useRef<HTMLButtonElement>(null);
+	useLayoutEffect(() => {
+		button.current?.focus();
+	}, []);
+	return (
+		<main className="access-page">
+			<section className="space-y-3">
+				<p role="status">{message}</p>
+				<Button ref={button} onClick={retry}>{label}</Button>
+				{children}
+			</section>
+		</main>
+	);
+}
+
 function clear() {
 	pendingSheet.clear();
 	sessionStorage.removeItem(pending);
@@ -36,17 +76,53 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 	const [waiting, wait] = useState(false);
 	const [blocked, block] = useState(false);
 	const [recovered, acknowledgeRecovery] = useState(false);
+	const [viewedRedactions, viewRedactions] = useState<string>();
+	const [refresh, setRefresh] = useState<"idle" | "checking" | "failed">("idle");
 	const privacy = useQuery(erasureQueue(entry, ready && !locked));
 	const recovery = privacy.data?.status === "available" ? privacy.data : undefined;
+	const outdated = recovery !== undefined && viewedRedactions !== undefined &&
+		recovery.redactions !== viewedRedactions;
+	const discardView = outdated || refresh !== "idle" || !!recovery?.fenced;
+	useLayoutEffect(() => {
+		if (!recovery || viewedRedactions !== undefined) return;
+		discardPrivateQueries(query, entry);
+		viewRedactions(recovery.redactions);
+	}, [entry, query, recovery, viewedRedactions]);
+	useLayoutEffect(() => {
+		if (discardView) discardPrivateQueries(query, entry);
+	}, [discardView, query, entry]);
+
+	useEffect(() => {
+		if (refresh !== "checking" || !ready || locked) return;
+		let current = true;
+		const options = erasureQueue(entry);
+		void query.cancelQueries({ queryKey: options.queryKey }).then(async () => {
+			if (!current) return;
+			const status = await query.fetchQuery(options).catch(() => null);
+			if (!current) return;
+			if (status?.status !== "available") {
+				setRefresh("failed");
+				return;
+			}
+			discardPrivateQueries(query, entry);
+			viewRedactions(status.redactions);
+			setRefresh("idle");
+		});
+		return () => { current = false; };
+	}, [entry, locked, query, ready, refresh]);
+
 	useEffect(() => {
 		if (recovery?.fenced) acknowledgeRecovery(false);
 	}, [recovery?.fenced]);
+	useEffect(() => {
+		if (!locked && privacy.data?.status === "denied") {
+			query.clear();
+			lost();
+		}
+	}, [locked, privacy.data?.status, query]);
 
 	function finishRecovery() {
-		acknowledgeRecovery(true);
-		localStorage.setItem("stitch-privacy:" + entry, crypto.randomUUID());
-		query.removeQueries({ queryKey: [entry], type: "inactive" });
-		void query.invalidateQueries({ queryKey: [entry] });
+		announceErasure(entry, "done");
 	}
 	useEffect(() => {
 		if (ready && !locked) return subscribeToOverview(query, entry);
@@ -120,16 +196,24 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 				}
 				if ("current" in fresh)
 					query.setQueryData(settings(entry).queryKey, fresh);
+				if (ready) {
+					const options = erasureQueue(entry);
+					await query.cancelQueries({ queryKey: options.queryKey });
+					if (ticket !== revision) return;
+					const status = await query.fetchQuery(options).catch(() => null);
+					if (ticket !== revision) return;
+					if (!status || status.status === "denied") {
+						block(true);
+						mask(false);
+						return;
+					}
+				}
 			}
 			block(false);
 			mask(false);
 		}
 		function storage(e: StorageEvent) {
-			if (e.key === "stitch-privacy:" + entry) {
-				const filters = { queryKey: [entry] };
-				query.removeQueries({ ...filters, type: "inactive" });
-				void query.cancelQueries(filters).then(() => query.invalidateQueries(filters));
-			}
+			if (e.key === erasureUpdateKey(entry)) void resume();
 			if (
 				e.key === "signed-in" ||
 				e.key === "signed-out" ||
@@ -138,6 +222,15 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 				query.clear();
 				clear();
 			}
+		}
+		function localErasure(event: Event) {
+			const status = (event as CustomEvent<"done" | "pending" | "uncertain">).detail;
+			if (status === "uncertain") {
+				void resume();
+				return;
+			}
+			acknowledgeRecovery(status === "done");
+			setRefresh("checking");
 		}
 		function restore(e: PageTransitionEvent) {
 			if (e.persisted) void resume();
@@ -190,13 +283,11 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 		}
 		const unsubscribe = router.subscribe("onResolved", () => {
 			if (navigation === undefined || document.hidden) return;
-			window.clearTimeout(navigation);
-			navigation = undefined;
-			block(false);
-			mask(false);
+			void resume();
 		});
 		window.addEventListener("popstate", historyChange);
 		window.addEventListener("storage", storage);
+		window.addEventListener(erasureUpdateKey(entry), localErasure);
 		window.addEventListener("pagehide", hide);
 		window.addEventListener("pageshow", restore);
 		document.addEventListener("visibilitychange", resume);
@@ -207,6 +298,7 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 			unsubscribe();
 			window.removeEventListener("popstate", historyChange);
 			window.removeEventListener("storage", storage);
+			window.removeEventListener(erasureUpdateKey(entry), localErasure);
 			window.removeEventListener("pagehide", hide);
 			window.removeEventListener("pageshow", restore);
 			document.removeEventListener("visibilitychange", resume);
@@ -237,24 +329,19 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 				</section>
 			</main>
 		);
+	const visible = !blocked && !masked;
+	const previousErasure = recovery && sessionStorage.getItem(pendingErasure);
 	return (
 		<>
 			{blocked && (
-				<main className="access-page">
-					<section>
-						<p>Couldn’t check your session. Your edit is still here.</p>
-						<Button
-							onClick={() =>
-								document.dispatchEvent(new Event("visibilitychange"))
-							}
-						>
-							Retry
-						</Button>
-					</section>
-				</main>
+				<AccessRetry
+					message="Couldn’t check your session. Your edit is still here."
+					label="Retry"
+					retry={() => document.dispatchEvent(new Event("visibilitychange"))}
+				/>
 			)}
 			<div
-				hidden={blocked || masked}
+				hidden={!visible}
 				className={ready ? "studio-layout" : "entry-layout"}
 			>
 				{entry !== "denied" && (
@@ -285,10 +372,33 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 							<ErasureRecovery initial="pending" confirmedCommand={recovery.commands[0]} onChanged={finishRecovery} />
 						</section>
 					</main>
+				) : refresh === "failed" ? (
+					<AccessRetry
+						message="Couldn’t refresh private records after erasure."
+						label="Retry"
+						retry={() => setRefresh("checking")}
+					/>
+				) : refresh === "checking" || (ready && viewedRedactions === undefined) ? (
+					<main className="access-page"><section role="status">Refreshing private records…</section></main>
+				) : outdated ? (
+					<AccessRetry
+						message="An erasure changed the workspace. The previous screen closed to protect private records."
+						label="Open refreshed workspace"
+						retry={() => setRefresh("checking")}
+					>
+						{previousErasure && (
+							<ErasureRecovery
+								initial={recovery.commands.includes(previousErasure) ? "pending" : undefined}
+								onChanged={finishRecovery}
+							/>
+						)}
+					</AccessRetry>
 				) : (
 					<>
 						{recovered && <p role="status">Erasure complete. Private records are available again.</p>}
-						<Outlet />
+						<WorkspaceVisible.Provider value={visible}>
+							<Outlet />
+						</WorkspaceVisible.Provider>
 					</>
 				)}
 			</div>

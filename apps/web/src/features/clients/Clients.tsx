@@ -10,8 +10,8 @@ import { clientAction } from "./api";
 import { Profile } from "./Profile";
 import { ErasureRecovery, Privacy } from "./privacy/Privacy";
 import { pendingErasure } from "./privacy/request";
+import { announceErasure } from "./privacy/updates";
 import { erasureQueue } from "./privacy/api";
-import { overviewChanged } from "../overview/updates";
 import { Directory } from "./find/Directory";
 import { Editor, type Target } from "./save/Editor";
 import { Photo, sendPhoto } from "./reference-photo/Photo";
@@ -170,15 +170,9 @@ export function Clients({
 		compare(undefined);
 		say("");
 	}
-	function privacyChanged(changed = true) {
-		if (changed) markErased(true);
-		changes.current?.postMessage("refresh");
-		localStorage.setItem("stitch-privacy:" + workspace, crypto.randomUUID());
-		cache.removeQueries({ queryKey: [workspace], type: "inactive" });
-		void cache.cancelQueries({ queryKey: [workspace] }).then(
-			() => cache.invalidateQueries({ queryKey: [workspace] }),
-		);
-		overviewChanged(cache, workspace);
+	function privacyChanged(status: "done" | "pending" | "uncertain") {
+		if (status !== "uncertain") markErased(true);
+		announceErasure(workspace, status);
 	}
 	function cancel() {
 		if (dirty.current && !confirm("Discard unsaved changes?")) return;
@@ -438,7 +432,7 @@ export function Clients({
 						) : task.mode === "privacy" ? (
 							<Privacy key={task.person.id} person={task.person} archived={data?.family.archived ?? task.person.archived}
 								invalidated={privacyInvalidated} onChanged={privacyChanged}
-								onUncertain={() => privacyChanged(false)} />
+								onUncertain={() => privacyChanged("uncertain")} />
 						) : (
 							<>
 								<p>

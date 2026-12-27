@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { login } from "./login";
 import { execFileSync } from "node:child_process";
-test("database interruption keeps the open edit", async ({ page, request }) => {
+test("database interruption keeps the open edit through a background privacy check", async ({ page, request }) => {
 	test.skip(
 		!process.env.SJ_DISPOSABLE ||
 			!process.env.COMPOSE_PROJECT_NAME?.startsWith("sjfoundation"),
@@ -20,6 +20,15 @@ test("database interruption keeps the open edit", async ({ page, request }) => {
 		await expect(page.getByText("Save not confirmed")).toBeVisible({
 			timeout: 10000,
 		});
+		await page.waitForResponse(async (response) =>
+			response.url().includes("/_serverFn/") &&
+			response.request().method() === "GET" &&
+			response.ok() &&
+			(await response.text()).includes('"unavailable"'),
+			{ timeout: 15000 },
+		);
+		await expect(page.getByRole("radio", { name: target })).toBeChecked();
+		await expect(page.getByText("Retry save")).toBeVisible();
 	} finally {
 		execFileSync("docker", ["compose", "start", "db"]);
 	}

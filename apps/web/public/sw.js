@@ -28,7 +28,7 @@ self.addEventListener("fetch", (event) => {
 			"/dashboard",
 			"/clients",
 			"/orders",
-		].includes(new URL(url).pathname)
+		].includes(new URL(url).pathname.replace(/\/$/, "") || "/")
 	)
 		return;
 	event.respondWith(

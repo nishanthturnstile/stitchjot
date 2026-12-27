@@ -258,13 +258,13 @@ for (const eraseContact of [false, true]) {
 		await expect(
 			page.getByText("Erasure complete.", { exact: false }),
 		).toBeVisible({ timeout: 15000 });
-		await expect(
-			listeningTab.getByText(/This person’s record is no longer available/),
-		).toBeVisible();
+		await expect(listeningTab.getByRole("button", { name: "Open refreshed workspace" })).toBeVisible();
 		await expect(
 			listeningTab.getByRole("button", { name: "Confirm erasure" }),
 		).toHaveCount(0);
 		await expect(listeningTab.locator("main")).not.toContainText(target);
+		await click(listeningTab, "Open refreshed workspace");
+		await expect(listeningTab.getByText("Couldn’t open this wearer.")).toBeVisible();
 		await listeningTab.close();
 		expect((await page.request.get(targetPhoto)).status()).toBe(404);
 		expect((await page.request.get(survivingPhoto)).status()).toBe(200);
@@ -526,4 +526,175 @@ CREATE TRIGGER fixture_interrupt_erasure BEFORE INSERT ON public.receipt
 	await expect(otherTab.locator(".money-balance")).toHaveText("₹700 due");
 	await expect(otherTab.locator(".job-sheet")).not.toContainText(wearer);
 	await otherTab.close();
+});
+
+async function setBackground(page: Page, hidden: boolean) {
+	await page.evaluate((value) => {
+		Object.defineProperty(document, "hidden", { configurable: true, value });
+		document.dispatchEvent(new Event("visibilitychange"));
+	}, hidden);
+}
+
+async function privacyStatusPath(page: Page) {
+	const response = await page.waitForResponse(async (res) =>
+		res.ok() && res.url().includes("/_serverFn/") && (await res.text()).includes('"redactions"'),
+	);
+	return new URL(response.url()).pathname;
+}
+
+async function eraseFromProfile(page: Page, name: string) {
+	await click(page, "Privacy");
+	await click(page, "Review erasure");
+	await page.getByRole("textbox", { name: /Type.*to confirm/ }).fill(name);
+	await click(page, "Confirm erasure");
+	await expect(page.getByText(/Erasure complete/)).toBeVisible();
+}
+
+async function eraseInSeparateSession(
+	page: Page,
+	login: { email: string; password: string },
+	profile: string,
+	name: string,
+) {
+	await page.goto("/sign-in");
+	await page.getByLabel("Email").fill(login.email);
+	await page.getByLabel("Password").fill(login.password);
+	await click(page, "Sign in");
+	await expect(page.getByRole("heading", { name: /Welcome,/ })).toBeVisible();
+	await page.goto(profile);
+	await eraseFromProfile(page, name);
+}
+
+for (const mode of ["foreground", "returning"] as const) {
+	test(`T020 a ${mode} tab conceals erased data and opens refreshed records`, async ({
+		page, browser, baseURL,
+	}) => {
+		test.setTimeout(45000);
+		const { linked, wearerPhoto, login } = await family(page);
+		const queue = privacyStatusPath(page);
+		await page.goto(linked);
+		const statusPath = await queue;
+		const name = page.getByRole("heading", { name: "For " + wearer });
+		const picture = page.getByAltText("Private reference for " + wearer);
+		await expect(picture).toBeVisible();
+		let documentNavigations = 0;
+		page.on("framenavigated", (frame) => {
+			if (frame === page.mainFrame()) documentNavigations++;
+		});
+		if (mode === "returning") {
+			await setBackground(page, true);
+			await expect(name).toBeHidden();
+			await page.evaluate((subject) => {
+				const oldHeading = [...document.querySelectorAll("h1")].find(
+					(heading) => heading.textContent === "For " + subject,
+				)!;
+				const layout = oldHeading.closest(".studio-layout")!;
+				new MutationObserver(() => {
+					if (oldHeading.isConnected && !layout.hasAttribute("hidden"))
+						document.documentElement.dataset.exposedOldProfile = "true";
+				}).observe(layout, { attributes: true, attributeFilter: ["hidden"] });
+			}, wearer);
+		}
+		const remote = await browser.newPage({ baseURL: baseURL!, ignoreHTTPSErrors: baseURL?.startsWith("https://") === true });
+		try {
+			await eraseInSeparateSession(remote, login, linked, wearer);
+			expect((await remote.request.get(wearerPhoto)).status()).toBe(404);
+			if (mode === "returning") await setBackground(page, false);
+			await expect(page.getByRole("button", { name: "Open refreshed workspace" })).toBeVisible({ timeout: 14000 });
+			await expect(name).toHaveCount(0);
+			await expect(picture).toHaveCount(0);
+			expect(await page.locator("html").getAttribute("data-exposed-old-profile")).toBeNull();
+			if (mode === "foreground") {
+				await failNextFetch(page, statusPath);
+				await click(page, "Open refreshed workspace");
+				await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeFocused();
+				await expect(name).toHaveCount(0);
+				await click(page, "Retry");
+			} else {
+				await click(page, "Open refreshed workspace");
+			}
+			await expect(page.getByRole("heading", { name: "Couldn’t open this wearer." })).toBeVisible();
+			expect(documentNavigations).toBe(0);
+		} finally {
+			await remote.close();
+		}
+	});
+}
+
+test("T020 Retry frees a suspended measurement dialog and restores the same reading", async ({ page }) => {
+	const { root } = await family(page);
+	const queue = privacyStatusPath(page);
+	await page.goto(root);
+	const statusPath = await queue;
+	await page.setViewportSize({ width: 390, height: 690 });
+	await click(page, "Body measurements");
+	const book = page.getByRole("dialog");
+	await click(page, "New sitting");
+	await book.getByLabel("Intended garment").selectOption("Darted blouse");
+	await book.getByLabel("Body reading").selectOption("bust_full/both/front");
+	const reading = book.getByLabel("Reading 1");
+	await reading.fill("34");
+	await reading.focus();
+	await failNextFetch(page, statusPath);
+	await setBackground(page, true);
+	await setBackground(page, false);
+	const retry = page.getByRole("button", { name: "Retry", exact: true });
+	await expect(retry).toBeFocused();
+	await expect(page.locator("dialog:modal")).toHaveCount(0);
+	await retry.press("Enter");
+	await expect(book).toBeVisible();
+	await expect(reading).toHaveValue("34");
+	await expect(reading).toBeFocused();
+});
+
+test("T020 a settings draft survives resume after this tab's erasure has been applied", async ({ page }) => {
+	const { linked } = await family(page);
+	await page.goto(linked);
+	await eraseFromProfile(page, wearer);
+	await link(page, "Settings");
+	const capacity = page.getByLabel(/Weekly capacity/i);
+	await capacity.fill("17");
+	let documentNavigations = 0;
+	page.on("framenavigated", (frame) => {
+		if (frame === page.mainFrame()) documentNavigations++;
+	});
+	await setBackground(page, true);
+	await expect(capacity).toBeHidden();
+	await setBackground(page, false);
+	await expect(capacity).toBeVisible();
+	await expect(capacity).toHaveValue("17");
+	expect(documentNavigations).toBe(0);
+});
+
+test("T020 a remote erasure replaces a dirty measurement view with a reachable recovery screen", async ({
+	page, browser, baseURL,
+}) => {
+	test.setTimeout(45000);
+	const { root, linked, login } = await family(page);
+	await page.goto(root);
+	await click(page, "Body measurements");
+	await click(page, "New sitting");
+	const book = page.getByRole("dialog");
+	await book.getByLabel("Intended garment").selectOption("Darted blouse");
+	await book.getByLabel("Body reading").selectOption("bust_full/both/front");
+	await book.getByLabel("Reading 1").fill("34");
+	await setBackground(page, true);
+	let navigationPrompt = false;
+	page.on("dialog", async (dialog) => {
+		navigationPrompt = true;
+		await dialog.dismiss();
+	});
+	const remote = await browser.newPage({ baseURL: baseURL!, ignoreHTTPSErrors: baseURL?.startsWith("https://") === true });
+	try {
+		await eraseInSeparateSession(remote, login, linked, wearer);
+		await setBackground(page, false);
+		const reopen = page.getByRole("button", { name: "Open refreshed workspace" });
+		await expect(reopen).toBeFocused();
+		await expect(page.locator("dialog:modal")).toHaveCount(0);
+		await reopen.press("Enter");
+		await expect(page.getByRole("heading", { name: "For " + contact })).toBeVisible();
+		expect(navigationPrompt).toBe(false);
+	} finally {
+		await remote.close();
+	}
 });
