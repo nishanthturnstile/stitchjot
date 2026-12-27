@@ -23,6 +23,7 @@ import {
 	Setup,
 } from "./Fields";
 import { Comparison } from "./Comparison";
+import { AdjustmentEvidence, FittingChoices } from "./FittingChoices";
 import {
 	cutoffsFor,
 	guidedMarks,
@@ -310,7 +311,7 @@ function PreparationDialog({ job, close }: { job: Job; close: () => void }) {
 		}
 	}
 	function save() {
-		if (!book || !decision) return;
+		if (!book || !decision || decision.fitting.errors.length) return;
 		const selected = Object.fromEntries(
 			Object.entries(decision.selected).map(([k, v]) => [k, v.ref]),
 		);
@@ -584,6 +585,9 @@ function PreparationDialog({ job, close }: { job: Job; close: () => void }) {
 										{shown.data.rise && (
 											<RiseEvidence rise={shown.data.rise} unit={displayUnit} />
 										)}
+										{shown.data.adjustments?.map((adjustment) => (
+											<AdjustmentEvidence key={adjustment.fitting} adjustment={adjustment} unit={displayUnit} />
+										))}
 										{shown.data.checks.map((check) => (
 											<p className="body-warning" key={check}>
 												{check}
@@ -666,7 +670,7 @@ function PreparationDialog({ job, close }: { job: Job; close: () => void }) {
 										tabIndex={-1}
 									>
 										<Button
-											disabled={decision.designRows.some((x) => x.invalid)}
+											disabled={decision.designRows.some((x) => x.invalid) || decision.fitting.errors.length > 0}
 											onClick={save}
 										>
 											Save preparation
@@ -683,6 +687,8 @@ function PreparationDialog({ job, close }: { job: Job; close: () => void }) {
 										)}
 									</div>
 									<Setup book={book} input={input} patch={patch} />
+									<FittingChoices book={book} input={input} decision={decision}
+										cutoffs={cutoffs} unit={displayUnit} patch={patch} />
 									<DesignFields
 										decision={decision}
 										input={input}

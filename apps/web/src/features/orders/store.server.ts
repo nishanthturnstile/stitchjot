@@ -1,5 +1,6 @@
 import { bookingAfterWork, closed, orderStage } from "./progress/model";
 import { createRepair, recordProgress } from "./progress/store.server";
+import { fittingBook, makeRepeat, recordFitting } from "./fitting/store.server";
 import {
 	propertySql,
 	ownersSql,
@@ -75,7 +76,14 @@ async function read(
 ): Promise<Result> {
 	if (q.op === "open") {
 		const order = await loadOrder(c, q.id);
-		if (order?.booked) await annotatePreparation(c, order.items);
+		if (order) {
+			if (order.booked) await annotatePreparation(c, order.items);
+			for (const item of order.items) {
+				if (item.wearer && (item.currentCut || item.hasRepeat || item.hasFitting ||
+					(order.booked && item.quantity === 1 && services.some((job) => job === item.job))))
+					item.fittingBook = await fittingBook(c, order, item);
+			}
+		}
 		return order ? { status: "opened", order } : { status: "missing" };
 	}
 	const limit = 20;
@@ -130,7 +138,9 @@ export async function loadOrder({ tx, workspace }: Context, id: string) {
  from order_item src where (src.workspace,src.id)=(i.workspace,i.repair_of)),
  'occasion',i.occasion,'design',i.design,'fit',i.fit,'cloth',i.cloth,'instructions',i.instructions,'notes',i.notes,
  'minor',coalesce(p.minor,false),'revision',coalesce(p.version,0),
- ${propertySql},'photos',array(select a.id from attachment a where a.workspace=i.workspace and a.article is null and a.item=i.id and a.subject=i.wearer and a.active and not p.minor order by a.saved desc),
+ 'hasFitting',exists(select from fitting f where (f.workspace,f.item)=(i.workspace,i.id)),
+ 'hasRepeat',exists(select from repeat_work r where (r.workspace,r.item)=(i.workspace,i.id)),
+ ${propertySql},'photos',array(select a.id from attachment a where a.workspace=i.workspace and a.article is null and a.fitting is null and a.item=i.id and a.subject=i.wearer and a.active and not p.minor order by a.saved desc),
  'events',coalesce((select json_agg(json_build_object('action',e.action,'reason',e.reason,'at',e.at,'version',e.version,'quantity',e.quantity,'day',e.day,'checks',e.checks,'fee',e.fee::text,'disposition',e.disposition) order by e.version desc)
  from item_event e where e.workspace=i.workspace and e.item=i.id),'[]'::json)
  ) order by i.position) as items
@@ -302,6 +312,17 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 			return { status: "blocked" };
 		id = await createRepair(c, old, source);
 		version = 1;
+	} else if (q.op === "fitting") {
+		if (!old) return { status: "missing" };
+		const failure = await recordFitting(c, old, q);
+		if (failure) return { status: failure };
+		await advanceOrder();
+	} else if (q.op === "repeat") {
+		if (!old) return { status: "missing" };
+		const draft = await makeRepeat(c, old, q);
+		if (!draft) return { status: "blocked" };
+		id = draft;
+		version = 1;
 	} else if (
 		q.op === "property" ||
 		q.op === "payment" ||
@@ -383,10 +404,14 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 					((i.currentCut ||
 						i.progress ||
 						i.repairOf ||
+						i.hasFitting ||
+						i.hasRepeat ||
 						i.articles.length ||
 						i.supplies.length) &&
 						(old.contact !== q.contact || i.wearer !== q.items[n]?.wearer)) ||
 					(i.repairOf && !services.some((job) => job === q.items[n]?.job)) ||
+					(i.hasRepeat && q.items[n]?.quantity !== 1) ||
+					(i.hasFitting && i.job !== q.items[n]?.job) ||
 					(i.progress && i.job !== q.items[n]?.job) ||
 					(closed(i) &&
 						((bookingChanged && !correctingBooking) ||

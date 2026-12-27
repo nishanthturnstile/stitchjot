@@ -6,6 +6,7 @@ import type { Context } from "../clients/store.server";
 import { body } from "../measurements/store.server";
 import { options } from "../measurements/dictionary";
 import { sample } from "../samples/store.server";
+import { repeatPreferences } from "../orders/fitting/store.server";
 import {
 	cutoffsFor,
 	request,
@@ -143,7 +144,8 @@ export async function prepare(c: Context, input: unknown): Promise<Result> {
 				revision: record.rows[0] ?? null,
 			});
 	}
-	const records = { ...r, sittings, intakes };
+	const preferences = await repeatPreferences(c, q.item, q.wearer);
+	const records = { ...r, sittings, intakes, preferences };
 	const token = digest([
 		workspace,
 		r.item,
@@ -154,6 +156,7 @@ export async function prepare(c: Context, input: unknown): Promise<Result> {
 		sittings.map((s) => [s.id, s.version]),
 		articles.rows.map((a) => a.id),
 		intakes.map((i) => [i.returned, i.revision?.version]),
+		preferences.map((p) => p.fitting),
 	]);
 	if (q.op === "open")
 		return { ...records, status: "open", version, history, token };
@@ -164,6 +167,7 @@ export async function prepare(c: Context, input: unknown): Promise<Result> {
 	const cutoffs = cutoffsFor(q.input, previous, records);
 	const decision = resolvePreparation(records, q.input, cutoffs);
 	if (
+		decision.fitting.errors.length > 0 ||
 		decision.designRows.some((row) => row.invalid) ||
 		Object.entries(q.input.selected).some(
 			([key, ref]) => decision.selected[key]?.ref !== ref,
@@ -191,6 +195,7 @@ export async function prepare(c: Context, input: unknown): Promise<Result> {
 					selected: decision.selected,
 					design: decision.design,
 					rise: decision.rise,
+					...(decision.fitting.adjustments.length && { adjustments: decision.fitting.adjustments }),
 				},
 			],
 		)

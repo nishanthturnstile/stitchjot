@@ -128,7 +128,7 @@ export function Editor({
 	const values = { ...items[index]!, contact, booking };
 	const originalItem = original?.items[index];
 	const isClosed = !!originalItem && closed(originalItem);
-	const lockContact = original?.items.some((i) => closed(i) || !!i.repairOf);
+	const lockContact = original?.items.some((i) => closed(i) || !!i.repairOf || i.hasRepeat || i.hasFitting);
 	const [person, select] = useState(original?.contact || wearer || "");
 	const [picking, pick] = useState(false);
 	const [review, setReview] = useState(startReview);
@@ -195,7 +195,7 @@ export function Editor({
 		.slice(0, index)
 		.reverse()
 		.find((i) => i.delivery)?.delivery;
-	const fixed = !!original?.booked && !!values.item;
+	const fixed = !!originalItem?.hasRepeat || (!!original?.booked && !!values.item);
 	const multi = items.length > 1;
 	const returning = useRef(false);
 	// After a failed submission, derive the errors from the current collection.
@@ -405,9 +405,9 @@ export function Editor({
 				k === "booking"
 					? lockDate
 					: k === "wearer"
-						? !!originalItem?.repairOf || !!originalItem?.progress
+						? !!originalItem?.repairOf || !!originalItem?.progress || !!originalItem?.hasRepeat || !!originalItem?.hasFitting
 						: k === "job"
-							? !!originalItem?.progress
+							? !!originalItem?.progress || !!originalItem?.hasFitting
 							: undefined,
 			value: values[k],
 			"aria-invalid": !!errors[k],

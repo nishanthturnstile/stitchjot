@@ -4,6 +4,7 @@ import { display, type Unit } from "../measurements/model";
 import { formatDay } from "../orders/model";
 import { rupees } from "../orders/quote/pricing";
 import { SampleEvidence, RiseEvidence } from "../preparation/Fields";
+import { AdjustmentEvidence } from "../preparation/FittingChoices";
 import type { SavedInput } from "../preparation/model";
 import { designFields } from "../preparation/requirements";
 import type { Cut } from "./model";
@@ -29,6 +30,9 @@ export function BasisEvidence({
 				</p>
 			))}
 			{data.rise && <RiseEvidence rise={data.rise} unit={unit} />}
+			{data.adjustments?.map((adjustment) => (
+				<AdjustmentEvidence key={adjustment.fitting} adjustment={adjustment} unit={unit} />
+			))}
 			{Object.entries(data.selected).map(([key, source]) => (
 				<div key={key} className="prep-row">
 					{source.kind === "SAMPLE" ? (

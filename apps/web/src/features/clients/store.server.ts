@@ -168,7 +168,7 @@ export async function clients(c: Context, q: RequestData): Promise<Result> {
 			? []
 			: (
 					await tx.query<{ id: string }>(
-						"select id from attachment where workspace=$1 and subject=$2 and article is null and active order by saved desc",
+						"select id from attachment where workspace=$1 and subject=$2 and article is null and fitting is null and active order by saved desc",
 						[workspace, q.id],
 					)
 				).rows.map((r) => r.id);

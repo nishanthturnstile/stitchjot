@@ -10,7 +10,7 @@ export async function sendPhoto(
 	person: Pick<Person, "id" | "version">,
 	file: File,
 	command: string,
-	order?: { article?: string; item: string; version: number },
+	order?: { article?: string; fitting?: string; item: string; version: number },
 ): Promise<Result> {
 	const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
 	const digest = Array.from(new Uint8Array(hash), (b) =>

@@ -10,6 +10,8 @@ import {
 	stepLabel,
 } from "./progress/model";
 import type { ProgressTask } from "./progress/Editor";
+import { FittingHistory, type Task as FittingTask } from "./fitting/Editor";
+import type { Fitting } from "./fitting/model";
 import { Cuts } from "../cuts/Cuts";
 import { Preparation } from "../preparation/Preparation";
 import { Samples } from "../samples/Samples";
@@ -277,6 +279,8 @@ export function Detail({
 	begin,
 	resume,
 	progress,
+	fitting,
+	fittingPhoto,
 }: {
 	order: Order;
 	selected: number;
@@ -293,6 +297,8 @@ export function Detail({
 	) => void;
 	resume: () => void;
 	progress?: ((task: ProgressTask) => void) | undefined;
+	fitting?: ((task: FittingTask, previous?: Fitting) => void) | undefined;
+	fittingPhoto?: ((id: string) => void) | undefined;
 }) {
 	const o = jobFor(order, order.items[selected]!);
 	const done = closed(o);
@@ -672,6 +678,7 @@ export function Detail({
 				)}
 			</section>
 
+			<FittingHistory item={o} archived={o.archived} start={o.booked ? fitting : undefined} photo={fittingPhoto} />
 			<Property job={o} edit={property} />
 			{hasNotes(o) && (
 				<section>

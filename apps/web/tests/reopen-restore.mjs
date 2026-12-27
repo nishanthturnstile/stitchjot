@@ -481,6 +481,64 @@ try {
 			);
 		}
 	}
+	async function fitting(source) {
+		const reference = process.argv[3] + "/.secrets/test-fitting";
+		const history = page.getByRole("region", { name: "Fittings and repeat work" });
+		if (source) {
+			await button("Record fitting");
+			await expect(page.getByRole("combobox", { name: "Cut being fitted", exact: true }).locator("option:checked")).toContainText("Re-cut");
+			await page.getByLabel("Area", { exact: true }).fill("Side length");
+			await page.getByLabel("Measurement scope").fill("Finished side seam");
+			await page.getByLabel("Issue", { exact: true }).fill("Wearer asked for more length");
+			await page.getByRole("combobox", { name: "Direction", exact: true }).selectOption("Increase");
+			await page.getByLabel("Adjustment amount").fill("½");
+			await page.getByRole("combobox", { name: "Adjustment unit", exact: true }).selectOption("in");
+			await page.getByRole("combobox", { name: "Cause", exact: true }).selectOption("Wearer preference");
+			await page.getByLabel("Action", { exact: true }).fill("Check the longer finished side");
+			await page.getByLabel("Outcome", { exact: true }).fill("Preferred longer side");
+			await page.getByRole("combobox", { name: "Confirm for repeat work", exact: true }).selectOption("bottom_length");
+			await button("Save fitting");
+			await expect(history).toContainText("Confirmed for repeat work");
+			await button("Add fitting photo");
+			await page.getByRole("checkbox").click();
+			await page.locator("input[type=file]").setInputFiles({
+				name: "fitting.png",
+				mimeType: "image/png",
+				buffer: Buffer.from(
+					"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4z8AAAAMBAQCc479ZAAAAAElFTkSuQmCC",
+					"base64",
+				),
+			});
+			await button("Save photo");
+			await history.getByRole("article").first().scrollIntoViewIfNeeded();
+			await expect(history.getByRole("img", { name: /Fitting photo/ })).toBeVisible();
+			await button("Like last time");
+			await button("Create repeat draft");
+			await expect(page.getByRole("link", { name: "View original garment" })).toBeVisible();
+			await button("Prepare measurements");
+			const dialog = page.getByRole("dialog");
+			await dialog.getByLabel("Display unit").selectOption("mm");
+			await dialog.getByRole("combobox", { name: "Use the fitting change", exact: true }).selectOption("Keep");
+			await dialog.getByLabel("Base finished measurement before this change").fill("940");
+			await button("Save preparation");
+			await expect(dialog.getByText("952.7 mm finished", { exact: true })).toBeVisible();
+			await button("Close");
+			writeFileSync(reference, page.url(), { mode: 0o600, flag: "wx" });
+		} else {
+			await expect(history).toContainText("Preferred longer side");
+			await expect(history).toContainText("Re-cut");
+			await history.getByRole("article").first().scrollIntoViewIfNeeded();
+			await expect(history.getByRole("img", { name: /Fitting photo/ })).toBeVisible();
+			await page.goto(readFileSync(reference, "utf8"));
+			await expect(page.getByRole("link", { name: "View original garment" })).toBeVisible();
+			await button("Prepare measurements");
+			await page.getByRole("dialog").getByLabel("Display unit").selectOption("mm");
+			await expect(page.getByRole("dialog").getByText("952.7 mm finished", { exact: true })).toBeVisible();
+			await button("Close");
+			await page.getByRole("link", { name: "View original garment" }).click();
+			await expect(history).toContainText("Preferred longer side");
+		}
+	}
 	const owner = JSON.parse(
 		readFileSync(process.argv[3] + "/.secrets/owner", "utf8"),
 	);
@@ -546,6 +604,7 @@ try {
 		await property(process.argv[2] === "source");
 		await compareCopy();
 		await cutHistory(true);
+		await fitting(true);
 		await lifecycle(true);
 		const cookies = await page.context().cookies();
 		if (!cookies.length) throw Error();
@@ -656,6 +715,7 @@ try {
 		await page.locator(".quote-history summary").click();
 		await expect(page.locator(".quote-history")).toContainText("₹350");
 		await cutHistory(false);
+		await fitting(false);
 		await lifecycle(false);
 		await button("Orders");
 		await button("Usual rates");
@@ -663,7 +723,7 @@ try {
 		await expect(page.locator(".rate-list")).toContainText("₹600");
 		await button("Orders");
 		await button("Drafts");
-		await page.getByRole("link", { name: /Open draft/ }).click();
+		await page.getByRole("link", { name: /Work not chosen.*Open draft/ }).click();
 		await expect(page.getByText("Unassigned draft")).toBeVisible();
 		await expect(
 			page.getByRole("button", { name: "Edit draft" }),

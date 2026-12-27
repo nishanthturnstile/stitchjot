@@ -25,6 +25,7 @@ export const workspace = pgTable(
 		id: uuid().primaryKey(),
 		securityVersion: integer("security_version").default(0).notNull(),
 		zone: text().default("Asia/Kolkata").notNull(),
+		freeFixDays: integer("free_fix_days"),
 		unit: text(),
 		studio: text(),
 		tailor: text(),
@@ -32,9 +33,10 @@ export const workspace = pgTable(
 		version: integer().default(0).notNull(),
 		saved: timestamp({ withTimezone: true }),
 	},
-	(t) => [
+	(t): PgTableExtraConfigValue[] => [
 		check("valid_unit", sql`${t.unit} in ('in','cm')`),
 		check("valid_version", sql`${t.version} >= 0`),
+		check("valid_free_fix", sql`${t.freeFixDays} >= 0`),
 	],
 );
 export const owner = pgTable("owner", {
@@ -182,6 +184,7 @@ export const attachment = pgTable(
 		subject: uuid().notNull(),
 		item: uuid(),
 		article: uuid(),
+		fitting: uuid(),
 		object: uuid().unique().notNull(),
 		bytes: integer().notNull(),
 		checksum: text().notNull(),
@@ -192,7 +195,7 @@ export const attachment = pgTable(
 		version: integer().default(1).notNull(),
 		saved: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	},
-	(t) => [
+	(t): PgTableExtraConfigValue[] => [
 		primaryKey({ columns: [t.workspace, t.id] }),
 		foreignKey({
 			columns: [t.workspace, t.subject, t.id],
@@ -216,6 +219,15 @@ export const attachment = pgTable(
 			"photo_article_item",
 			sql`${t.article} is null or ${t.item} is not null`,
 		),
+		check(
+			"photo_fitting_item",
+			sql`${t.fitting} is null or (${t.item} is not null and ${t.article} is null)`,
+		),
+		foreignKey({
+			name: "photo_fitting",
+			columns: [t.workspace, t.item, t.subject, t.fitting],
+			foreignColumns: [fitting.workspace, fitting.item, fitting.wearer, fitting.id],
+		}),
 		foreignKey({
 			name: "photo_article",
 			columns: [t.workspace, t.item, t.article, t.subject],
@@ -880,5 +892,103 @@ export const garmentCut = pgTable(
 			and ((${t.prior} is null and ${t.reason} is null and ${t.extra} is null) or
 			(${t.prior} is not null and ${t.prior}<>${t.id} and trim(coalesce(${t.reason},''))<>'' and coalesce(${t.extra},0)>0))`,
 		),
+	],
+);
+
+export const fitting = pgTable(
+	"fitting",
+	{
+		...businessKey(),
+		orderId: uuid("order_id").notNull(),
+		item: uuid().notNull(),
+		contact: uuid().notNull(),
+		wearer: uuid().notNull(),
+		cutItem: uuid("cut_item"),
+		cut: uuid(),
+		replaces: uuid(),
+		quote: uuid(),
+		kind: text().notNull(),
+		day: date().notNull(),
+		version: integer().notNull(),
+		actor: text().notNull(),
+		command: uuid().notNull(),
+		facts: jsonb().notNull(),
+	},
+	(t): PgTableExtraConfigValue[] => [
+		primaryKey({ columns: [t.workspace, t.id] }),
+		unique("fitting_identity").on(t.workspace, t.item, t.wearer, t.id),
+		unique("fitting_version").on(t.workspace, t.orderId, t.version),
+		unique("fitting_successor").on(t.workspace, t.item, t.replaces),
+		foreignKey({
+			name: "fitting_piece",
+			columns: [t.workspace, t.item, t.contact, t.wearer],
+			foreignColumns: [orderItem.workspace, orderItem.id, orderItem.contact, orderItem.wearer],
+		}),
+		foreignKey({
+			name: "fitting_order",
+			columns: [t.workspace, t.orderId, t.item],
+			foreignColumns: [orderItem.workspace, orderItem.orderId, orderItem.id],
+		}),
+		foreignKey({
+			name: "fitting_cut",
+			columns: [t.workspace, t.cutItem, t.cut],
+			foreignColumns: [garmentCut.workspace, garmentCut.item, garmentCut.id],
+		}),
+		foreignKey({
+			name: "fitting_prior",
+			columns: [t.workspace, t.item, t.wearer, t.replaces],
+			foreignColumns: [t.workspace, t.item, t.wearer, t.id],
+		}),
+		foreignKey({
+			name: "fitting_quote",
+			columns: [t.workspace, t.orderId, t.quote],
+			foreignColumns: [priceQuote.workspace, priceQuote.orderId, priceQuote.id],
+		}),
+		foreignKey({
+			name: "fitting_receipt",
+			columns: [t.workspace, t.actor, t.command],
+			foreignColumns: [receipt.workspace, receipt.actor, receipt.command],
+		}),
+		check("fitting_record", sql`${t.kind} in ('fitting','feedback') and ${t.version}>0
+			and (${t.cutItem} is null)=(${t.cut} is null) and ${t.replaces} is distinct from ${t.id}
+			and jsonb_typeof(${t.facts})='object'`),
+	],
+);
+
+export const repeatWork = pgTable(
+	"repeat_work",
+	{
+		workspace: uuid().notNull().references(() => workspace.id),
+		item: uuid().notNull(),
+		contact: uuid().notNull(),
+		wearer: uuid().notNull(),
+		source: uuid().notNull(),
+		cut: uuid().notNull(),
+		actor: text().notNull(),
+		command: uuid().notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.item] }),
+		foreignKey({
+			name: "repeat_piece",
+			columns: [t.workspace, t.item, t.contact, t.wearer],
+			foreignColumns: [orderItem.workspace, orderItem.id, orderItem.contact, orderItem.wearer],
+		}),
+		foreignKey({
+			name: "repeat_source",
+			columns: [t.workspace, t.source, t.contact, t.wearer],
+			foreignColumns: [orderItem.workspace, orderItem.id, orderItem.contact, orderItem.wearer],
+		}),
+		foreignKey({
+			name: "repeat_cut",
+			columns: [t.workspace, t.source, t.cut],
+			foreignColumns: [garmentCut.workspace, garmentCut.item, garmentCut.id],
+		}),
+		foreignKey({
+			name: "repeat_receipt",
+			columns: [t.workspace, t.actor, t.command],
+			foreignColumns: [receipt.workspace, receipt.actor, receipt.command],
+		}),
+		check("repeat_distinct", sql`${t.source}<>${t.item}`),
 	],
 );

@@ -5,6 +5,7 @@ import { Check } from "lucide-react";
 import { Button } from "@/ui/button";
 import { Spinner } from "@/ui/spinner";
 import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
+import { Input } from "@/ui/input";
 import { settings, lookup, save, read } from "../../studio/workspace/api";
 import { command, labels, type Command, type Saved } from "./model";
 import { lost } from "../../access/session/Workspace";
@@ -17,7 +18,7 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 	);
 	const attempt = useRef<Command | null>(null);
 	const form = useForm({
-		defaultValues: { unit: saved.unit },
+		defaultValues: { unit: saved.unit, freeFix: String(saved.freeFixDays ?? "") },
 		onSubmit: async ({ value }) => {
 			const previous = sessionStorage.getItem(pending);
 			if (
@@ -25,6 +26,11 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 				(!value.unit || !["Unsaved", "Conflict"].includes(state))
 			)
 				return;
+			const days = value.freeFix === "" ? null : Number(value.freeFix);
+			if (days !== null && (!/^\d+$/.test(value.freeFix) || days > 36500)) {
+				set("Enter free-fix days as a whole number, or leave the field blank.");
+				return;
+			}
 			const request =
 				attempt.current ??
 				(previous
@@ -33,6 +39,7 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 							id: crypto.randomUUID(),
 							version: base.version,
 							unit: value.unit,
+							freeFixDays: days,
 						}));
 			if (request) {
 				attempt.current = request;
@@ -67,7 +74,7 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 					set("Conflict");
 					return;
 				}
-				form.reset({ unit: response.current.unit });
+				form.reset({ unit: response.current.unit, freeFix: String(response.current.freeFixDays ?? "") });
 				set(
 					response.committed === response.current.version
 						? "Saved"
@@ -97,7 +104,7 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 			saved.version > base.version
 		) {
 			setBase(saved);
-			form.reset({ unit: saved.unit });
+			form.reset({ unit: saved.unit, freeFix: String(saved.freeFixDays ?? "") });
 			set("");
 		}
 	}, [saved, base, form, state]);
@@ -134,6 +141,27 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 								))}
 							</RadioGroup>
 						</fieldset>
+					)}
+				</form.Field>
+				<form.Field name="freeFix">
+					{(field) => (
+						<label className="grid gap-2">
+							Free-fix period in days
+							<Input
+								inputMode="numeric"
+								value={field.state.value}
+								disabled={uncertain || state === "Saving…"}
+								aria-describedby="free-fix-help"
+								onChange={(e) => {
+									field.handleChange(e.target.value);
+									set("Unsaved");
+								}}
+							/>
+							<span className="client-hint" id="free-fix-help">
+								Count from handover. Enter 0 for the handover day only or leave
+								blank to decide case by case.
+							</span>
+						</label>
 					)}
 				</form.Field>
 				<div role="status">
@@ -186,7 +214,7 @@ export function UnitsEditor({ saved }: { saved: Saved }) {
 						variant="outline"
 						onClick={() => {
 							sessionStorage.removeItem(pending);
-							form.reset({ unit: saved.unit });
+							form.reset({ unit: saved.unit, freeFix: String(saved.freeFixDays ?? "") });
 							setBase(saved);
 							set("");
 						}}

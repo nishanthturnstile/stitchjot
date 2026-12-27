@@ -36,7 +36,7 @@ test("scoped transactions, lost reply, forged scope, rollback and concurrent sav
 					"select count(*)::int as n from drizzle.__drizzle_migrations",
 				)
 			).rows[0].n,
-		).toBe(21);
+		).toBe(22);
 		expect((await admin.query("select 1 from owner")).rowCount).toBe(0);
 		for (const id of [a, b]) {
 			await admin.query(
@@ -4350,4 +4350,63 @@ pricingTest("T016 guards booking dates and checks every dated progress fact", as
 		{ ready: true, saved: true, out_of_sequence: false, future: false, invalid_stage: false },
 	]);
 	expect((await open(orderId)).version).toBe(saved.version);
+});
+
+pricingTest("T017 saves scoped service fittings, corrections and feedback without changing the ledger", async ({ studio }) => {
+	const { a, b, act, book, create, items, open, pool, uuid } = studio;
+	const id = await create({
+		...book, command: uuid(),
+		items: [{ ...items[0]!, job: "Alteration", quantity: 1 }],
+	});
+	const first = await open(id);
+	const item = first.items[0]!.item;
+	const fitting = {
+		kind: "fitting",
+		day: first.today,
+		cut: null,
+		replaces: null,
+		area: "Hem",
+		scope: "Full round at the marked edge",
+		issue: "Too narrow",
+		direction: "Increase",
+		amount: { raw: "½", unit: "in" },
+		cause: "Sewing error",
+		action: "Release the seam",
+		outcome: "Checked after sewing",
+		charge: "Included fix",
+		quote: null,
+		reuse: null,
+	};
+	const capture = { op: "fitting", id, item, version: 1, command: uuid(), fitting };
+	expect(await act(capture, b)).toMatchObject({ status: "missing" });
+	expect(await act({ ...capture, item: uuid() })).toMatchObject({ status: "missing" });
+	expect(await act({ ...capture, fitting: { ...fitting, cut: uuid() } })).toMatchObject({ status: "blocked" });
+	expect(await act({ ...capture, fitting: { ...fitting, reuse: "blouse_hem_round/both/front" } })).toMatchObject({ status: "blocked" });
+	const result = await act(capture);
+	expect(result).toMatchObject({ status: "saved", version: 2 });
+	expect(await act(capture)).toEqual(result);
+	expect(await act({ ...capture, command: uuid() })).toMatchObject({ status: "conflict" });
+	expect(await act({ ...capture, fitting: { ...fitting, area: "Sleeve" } })).toMatchObject({ status: "conflict" });
+	const evidence = (await open(id)).items[0]!.fittingBook?.history[0];
+	expect(evidence).toMatchObject({ cut: null, facts: { delta: 127000000, cause: "Sewing error" } });
+	expect(await act({ ...capture, version: 2, command: uuid(), fitting: {
+		...fitting, replaces: evidence!.id, outcome: "Released one seam",
+	} })).toMatchObject({ status: "saved", version: 3 });
+	const money = (await open(id)).money;
+	for (const step of [{ step: "stitch" }, { step: "ready", checks: Array(6).fill("Checked") }]) {
+		await create({ op: "progress", id, item, command: uuid(), version: (await open(id)).version, progress: step });
+	}
+	await create({ op: "deliver", id, command: uuid(), version: 5, pieces: [item] });
+	expect(await act({ ...capture, version: 6, command: uuid() })).toMatchObject({ status: "blocked" });
+	await create({ ...capture, version: 6, command: uuid(), fitting: {
+		kind: "feedback", day: first.today, cut: null, replaces: null, outcome: "Comfortable at handover",
+	} });
+	const saved = await open(id);
+	expect(saved.items[0]?.progress).toBe("Delivered");
+	expect(saved.items[0]?.fittingBook?.history).toHaveLength(3);
+	expect(saved.money).toEqual(money);
+	const integrity = await run(pool, a, false, async ({ tx, workspace }) =>
+		(await tx.query("select bool_and(fitting_integrity(f)) valid from fitting f where workspace=$1", [workspace])).rows[0],
+	);
+	expect(integrity).toEqual({ valid: true });
 });

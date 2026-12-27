@@ -4,6 +4,7 @@ export const command = z.strictObject({
 	id: z.uuid(),
 	version: z.int().nonnegative().max(2147483646),
 	unit,
+	freeFixDays: z.int().min(0).max(36500).nullable().optional(),
 });
 export type Command = z.infer<typeof command>;
 export type Saved = {
@@ -15,5 +16,6 @@ export type Saved = {
 	version: number;
 	unit: Command["unit"] | null;
 	saved: string | null;
+	freeFixDays?: number | null;
 };
 export const labels = { in: "Inches", cm: "Centimetres" };

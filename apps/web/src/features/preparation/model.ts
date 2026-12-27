@@ -13,6 +13,8 @@ import {
 	type Unit,
 } from "../measurements/model";
 import type { Proposal, Revision } from "../samples/model";
+import { choiceInput, type Preference } from "../orders/fitting/model";
+import { resolveFitting, type Adjustment } from "./fitting";
 import {
 	ageMonths,
 	checklist,
@@ -63,6 +65,8 @@ export const inputSchema = z.strictObject({
 	selected: z.record(z.string().max(120), ref),
 	reconfirmed: z.array(ref).max(120),
 	estimateOnly: z.array(ref).max(120),
+	fitting: z.array(choiceInput).max(9).refine((choices) =>
+		new Set(choices.map((choice) => choice.fitting)).size === choices.length).optional(),
 });
 export type Input = z.infer<typeof inputSchema>;
 export function startInput(style: string): Input {
@@ -173,6 +177,7 @@ export type Records = {
 	basis: number;
 	sittings: HistorySitting[];
 	intakes: Intake[];
+	preferences?: Preference[];
 };
 type RiseTargets = {
 	version: 1;
@@ -189,6 +194,7 @@ export type SavedInput = {
 	checks: string[];
 	design: Record<string, number>;
 	rise?: RiseTargets;
+	adjustments?: Adjustment[];
 };
 export type RevisionRow = {
 	item: string;
@@ -795,6 +801,13 @@ export function resolvePreparation(r: Records, i: Input, cutoffs: ChangeTimes) {
 				source.proposal.target,
 			);
 		}
+	const fitting = resolveFitting(r.preferences ?? [], i, cutoffs, selected, design);
+	for (const change of fitting.adjustments)
+		if (change.applied && change.target !== null) {
+			design[change.key] = change.target;
+			dimensions[change.key] = change.target;
+		}
+	bodyWarnings.push(...fitting.errors);
 	const bodyValue = (id: string) =>
 		taken.filter((f) => f.id === id).map((f) => f.result!);
 	const fit = (key: string, id: string, clearance: number) =>
@@ -992,6 +1005,7 @@ export function resolvePreparation(r: Records, i: Input, cutoffs: ChangeTimes) {
 		selected,
 		design,
 		rise,
+		fitting,
 	};
 }
 
@@ -1003,8 +1017,14 @@ export function currentPreparation(book: Book) {
 		{ ...row.data.input, changed: [] },
 		row.data.cutoffs,
 	);
+	const adjustments = row.data.adjustments ?? [];
 	const valid = Object.entries(row.data.input.selected).every(
 		([key, ref]) => decision.selected[key]?.ref === ref,
-	);
+	) && decision.fitting.errors.length === 0 &&
+		adjustments.length === decision.fitting.adjustments.length &&
+		adjustments.every((saved, index) => {
+			const current = decision.fitting.adjustments[index]!;
+			return (Object.keys(saved) as (keyof Adjustment)[]).every((key) => saved[key] === current[key]);
+		});
 	return { row, decision, valid };
 }

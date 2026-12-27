@@ -4,7 +4,7 @@ import type { Pool } from "pg";
 import { createHash } from "node:crypto";
 import type { Command, Saved } from "../../settings/units/model";
 const columns =
-	"id as workspace,version,unit,saved::text,studio,tailor,onboarded,zone";
+	'id as workspace,version,unit,saved::text,studio,tailor,onboarded,zone,free_fix_days as "freeFixDays"';
 export async function scoped(
 	pool: Pool,
 	actor: string,
@@ -59,7 +59,8 @@ export async function scoped(
 									request.version,
 									"studio" in request
 										? [request.studio, request.tailor]
-										: request.unit,
+										: request.freeFixDays === undefined
+											? request.unit : [request.unit, request.freeFixDays],
 								]),
 							)
 							.digest("hex");
@@ -81,12 +82,15 @@ export async function scoped(
 					"update workspace set " +
 						("studio" in request
 							? "studio=$2,tailor=$3"
-							: "unit=$2,onboarded=true") +
+							: request.freeFixDays === undefined
+								? "unit=$2,onboarded=true"
+								: "unit=$2,free_fix_days=$3,onboarded=true") +
 						",version=version+1,saved=now() where id=$1 returning " +
 						columns,
 					"studio" in request
 						? [key, request.studio, request.tailor]
-						: [key, request.unit],
+						: request.freeFixDays === undefined
+							? [key, request.unit] : [key, request.unit, request.freeFixDays],
 				);
 				if (!updated.rows[0]) throw Error();
 				Object.assign(current, updated.rows[0]);

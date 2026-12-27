@@ -31,6 +31,8 @@ import { orderAction, orderDeadline } from "./api";
 import { LoadingOrders, OrderList } from "./find/OrderList";
 import { Detail } from "./Detail";
 import { Editor } from "./book/Editor";
+import { FittingEditor, type Task as FittingTask } from "./fitting/Editor";
+import type { Fitting } from "./fitting/model";
 import { Hold } from "./book/Hold";
 import {
 	confirmReply,
@@ -51,9 +53,13 @@ type Attempt = {
 type Task = {
 	property?: Edit;
 	progress?: ProgressTask;
+	fitting?: FittingTask;
+	previousFitting?: Fitting | undefined;
+	fittingPhoto?: string;
 	action:
 		| "property"
 		| "progress"
+		| "fitting"
 		| "edit"
 		| "review"
 		| "photo"
@@ -82,6 +88,8 @@ const savedLabels: Record<string, string> = {
 	deliver: "Handover recorded",
 	cancel: "Cancellation recorded",
 	repair: "Repair draft saved",
+	fitting: "Fitting record saved",
+	repeat: "Repeat draft saved",
 };
 
 // Native focus scrolling cannot see sticky siblings. Recheck after the first
@@ -120,7 +128,7 @@ export function Orders({
 	item?: string | undefined;
 	open: (id?: string) => Promise<void>;
 }) {
-	const { workspace, zone } = useWorkspace()!;
+	const { workspace, zone, unit } = useWorkspace()!;
 	const cache = useQueryClient();
 	const [priceSaved, setPriceSaved] = useState(false);
 	const [rateKey, savedRate] = useState("");
@@ -240,11 +248,13 @@ export function Orders({
 	const subject = article
 		? order?.owners.find((o) => o.id === article.owner)
 		: undefined;
+	const fittingPhoto = active?.fittingPhoto;
 	const photoBlocked =
 		active?.action === "photo" &&
 		(order?.item !== focused?.item ||
 			order?.wearer !== focused?.wearer ||
 			order?.minor ||
+			(fittingPhoto && !order?.fittingBook?.history.some((f) => f.id === fittingPhoto)) ||
 			(article &&
 				(!subject ||
 					subject.minor ||
@@ -407,7 +417,11 @@ export function Orders({
 				? "rates"
 				: active?.scope === "set"
 					? "set"
-					: (active?.addition ?? active?.action);
+					: active?.previousFitting
+						? "correct-fitting-" + active.previousFitting.id
+						: active?.fittingPhoto
+							? "fitting-photo-" + active.fittingPhoto
+							: (active?.fitting ?? active?.addition ?? active?.action);
 		clear();
 		afterWorkspaceVisible(() => {
 			if (pay?.source)
@@ -480,7 +494,9 @@ export function Orders({
 			? op === "progress" ||
 				op === "deliver" ||
 				op === "cancel" ||
-				op === "repair"
+				op === "repair" ||
+				op === "fitting" ||
+				op === "repeat"
 			: pending?.startsWith("progress:");
 		const pendingKey = payment
 			? paymentKey
@@ -569,7 +585,7 @@ export function Orders({
 				throw Error("Unexpected order acknowledgement");
 			if (!intent && lifecycle && r.status === "saved") {
 				const [, , source, , operation] = pending?.split(":") ?? [];
-				if (operation !== r.op || (operation !== "repair" && source !== r.id))
+				if (operation !== r.op || (!["repair", "repeat"].includes(operation ?? "") && source !== r.id))
 					throw Error("Unexpected piece progress acknowledgement");
 			}
 			sessionStorage.removeItem(pendingKey);
@@ -982,6 +998,18 @@ export function Orders({
 							latest={savedJob}
 							{...{ save, cancel, locked, backStep }}
 						/>
+					) : active?.action === "fitting" && active.fitting && focused ? (
+						<FittingEditor
+							order={active.original}
+							item={focused}
+							task={active.fitting}
+							previous={active.previousFitting}
+							unit={unit ?? "in"}
+							latest={query.isError ? undefined : record}
+							refresh={query.refetch}
+							save={(q) => save(q, active.index)}
+							{...{ mark, cancel }}
+						/>
 					) : active?.action === "photo" ? (
 						order &&
 						!photoBlocked && (
@@ -989,7 +1017,8 @@ export function Orders({
 								<h1 tabIndex={-1}>
 									{article
 										? "Property photo · " + article.tag + " · " + subject?.name
-										: "Reference photo for " + order.name}
+										: fittingPhoto ? "Fitting photo for " + order.name
+											: "Reference photo for " + order.name}
 								</h1>
 								{article ? (
 									<PropertyContext job={order} />
@@ -1002,7 +1031,7 @@ export function Orders({
 										{formatDay(order.delivery)}
 									</p>
 								)}
-								{!article && active.original.items.length > 1 && (
+								{!article && !fittingPhoto && active.original.items.length > 1 && (
 									<p className="client-hint">
 										Only this item will show the photo in Orders. It also
 										appears on {order.name}’s profile.
@@ -1048,6 +1077,7 @@ export function Orders({
 														item: order.item,
 														version: order.version,
 														...(article ? { article: article.id } : {}),
+														...(fittingPhoto ? { fitting: fittingPhoto } : {}),
 													},
 												),
 										});
@@ -1155,6 +1185,16 @@ export function Orders({
 									scope,
 								});
 							}}
+								fitting={query.isError ? undefined : (fitting, previousFitting) => {
+									clear();
+									setTask({ action: "fitting", original: record, index: selected, fitting, previousFitting });
+									void query.refetch();
+								}}
+								fittingPhoto={query.isError ? undefined : (fittingPhoto) => {
+									clear();
+									setTask({ action: "photo", original: record, index: selected, fittingPhoto });
+									void query.refetch();
+								}}
 							progress={
 								query.isError
 									? undefined

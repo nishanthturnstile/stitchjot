@@ -19,6 +19,7 @@ import {
 	type Snapshot,
 } from "./quote/pricing";
 import { z } from "zod";
+import { fittingInput, type FittingBook } from "./fitting/model";
 export const garments = [
 	"Saree blouse",
 	"Kurti",
@@ -163,7 +164,7 @@ const operations = [
 	"resume",
 	"split",
 ] as const;
-const lifecycle = ["progress", "deliver", "cancel", "repair"] as const;
+const lifecycle = ["progress", "deliver", "cancel", "repair", "fitting", "repeat"] as const;
 export const writeReply = z.discriminatedUnion("status", [
 	z.strictObject({
 		status: z.literal("saved"),
@@ -202,7 +203,7 @@ export function confirmReply(input: unknown, photo: boolean, expected?: Write) {
 		((reply.op === "photo") !== photo ||
 			(expected &&
 				(reply.op !== expected.op ||
-					(expected.op === "repair"
+					(expected.op === "repair" || expected.op === "repeat"
 						? reply.version !== 1
 						: (expected.id && reply.id !== expected.id) ||
 							reply.version !== expected.version + 1))))
@@ -376,6 +377,8 @@ export const requestSchema = z.discriminatedUnion("op", [
 		cancellation: cancellationInput,
 	}),
 	z.strictObject({ op: z.literal("repair"), ...existing }),
+	z.strictObject({ op: z.literal("fitting"), ...existing, fitting: fittingInput }),
+	z.strictObject({ op: z.literal("repeat"), ...existing, cut: id, design: z.boolean(), fit: z.boolean() }),
 	z.strictObject({ op: z.literal("split"), ...existing }),
 	z.strictObject({ op: z.literal("hold"), ...existing, reason }),
 	z.strictObject({ op: z.literal("resume"), ...existing }),
@@ -427,6 +430,9 @@ export type Item = Brief &
 		minor: boolean;
 		revision: number;
 		photos: string[];
+		hasFitting?: boolean;
+		hasRepeat?: boolean;
+		fittingBook?: FittingBook;
 		articles: Article[];
 		supplies: Supply[];
 		events: {

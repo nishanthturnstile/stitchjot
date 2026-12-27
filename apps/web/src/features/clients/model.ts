@@ -75,9 +75,11 @@ export const photoSchema = z.strictObject({
 	order: z
 		.strictObject({
 			article: id.optional(),
+			fitting: id.optional(),
 			item: id,
 			version: expected.positive(),
 		})
+		.refine((value) => !(value.article && value.fitting))
 		.optional(),
 	digest: z.string().regex(/^[a-f0-9]{64}$/),
 });

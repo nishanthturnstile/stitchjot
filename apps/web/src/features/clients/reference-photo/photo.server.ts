@@ -38,8 +38,10 @@ export async function eligible(
  (($4::uuid is null and i.wearer=$3) or exists(
   select from customer_property a where
   (a.workspace,a.item,a.id,a.owner)=(i.workspace,i.id,$4,$3) and a.returned is null
+ )) and ($5::uuid is null or exists(
+  select from fitting f where (f.workspace,f.item,f.wearer,f.id)=(i.workspace,i.id,$3,$5)
  ))`,
-				[c.workspace, q.order.item, q.id, q.order.article ?? null],
+				[c.workspace, q.order.item, q.id, q.order.article ?? null, q.order.fitting ?? null],
 			)
 		).rows[0];
 		if (!match) return { status: "blocked" };
@@ -175,7 +177,7 @@ export async function attach(
 				[workspace, id, q.id, actor, q.version],
 			);
 			await tx.query(
-				"insert into attachment(workspace,id,subject,object,bytes,checksum,mime,width,height,item,article) values($1,$2,$3,$4,$5,$6,'image/webp',$7,$8,$9,$10)",
+				"insert into attachment(workspace,id,subject,object,bytes,checksum,mime,width,height,item,article,fitting) values($1,$2,$3,$4,$5,$6,'image/webp',$7,$8,$9,$10,$11)",
 				[
 					workspace,
 					id,
@@ -187,6 +189,7 @@ export async function attach(
 					image.height,
 					q.order?.item ?? null,
 					q.order?.article ?? null,
+					q.order?.fitting ?? null,
 				],
 			);
 			return record(c, q, id, 1);

@@ -260,6 +260,7 @@ migrate_to 19 18
 items_v18=$(sql -c "select md5(string_agg((to_jsonb(i)-'progress'-'repair_of')::text,';' order by i.id)) from order_item i")
 events_v18=$(sql -c "select md5(string_agg((to_jsonb(e)-'day'-'checks'-'fee'-'disposition')::text,';' order by e.item,e.version)) from item_event e")
 migrate_to 20 19
+migrate_to 21 20
 check_migration_hash 1798354029037 0019_piece_progress
 job migrate
 job migrate
@@ -267,11 +268,12 @@ test "$items_v18" = "$(sql -c "select md5(string_agg((to_jsonb(i)-'progress'-'re
 test "$events_v18" = "$(sql -c "select md5(string_agg((to_jsonb(e)-'day'-'checks'-'fee'-'disposition')::text,';' order by e.item,e.version)) from item_event e")"
 test "$(sql -c 'select count(*) from order_item where progress is not null or repair_of is not null')" = 0
 check_migration_hash 1798354029038 0020_progress_integrity
+check_migration_hash 1798361174917 0021_fitting_and_repeat
 test "$property_v17" = "$(sql -c "select md5(string_agg(a::text,';' order by a.id)) from customer_property a")"
 check_migration_hash 1798345288395 0018_studio_cloth
 check_migration_hash 1798278098130 0011_property
 check_migration_hash 1798264016273 0010_payments
-test "$(sql -c 'select version from foundation_version where piece_integrity_ready()')" = 20
+test "$(sql -c 'select version from foundation_version where piece_integrity_ready() and fitting_integrity_ready()')" = 21
 test "$preparation_v16" = "$(sql -c "select md5(string_agg(p::text,';' order by p.item,p.version)) from preparation p")"
 test "$(sql -c 'select count(*) from garment_cut')" = 0
 check_migration_hash 1798288700658 0012_sitting
@@ -377,6 +379,14 @@ lifecycle_snapshot() {
 }
 lifecycle_before=$(lifecycle_snapshot)
 test -n "$lifecycle_before"
+fitting_snapshot() {
+ sql -c "select
+   (select md5(string_agg(f::text,';' order by f.id)) from fitting f),
+   (select md5(string_agg(r::text,';' order by r.item)) from repeat_work r),
+   (select md5(string_agg(a::text,';' order by a.id)) from attachment a where a.fitting is not null)"
+}
+fitting_before=$(fitting_snapshot)
+test "$(sql -c 'select count(*) from attachment where fitting is not null')" = 1
 expected=$(snapshot)
 sql <<'SQL'
 INSERT INTO session(id,user_id,token,expires_at,updated_at) SELECT gen_random_uuid(),actor,gen_random_uuid(),now()+interval '1 day',now() FROM owner;
@@ -424,18 +434,18 @@ BEGIN;
 SELECT gen_random_uuid() AS new_id \gset
 INSERT INTO photo_consent(workspace,id,subject,actor,capture,revision)
  SELECT workspace,:'new_id',subject,actor,capture,revision FROM photo_consent
- WHERE (workspace,id) IN (SELECT workspace,id FROM attachment WHERE item IS NOT NULL AND article IS NULL);
+ WHERE (workspace,id) IN (SELECT workspace,id FROM attachment WHERE item IS NOT NULL AND article IS NULL AND fitting IS NULL);
 INSERT INTO attachment(workspace,id,subject,object,bytes,checksum,mime,width,height)
- SELECT workspace,:'new_id',subject,:'later',bytes,checksum,mime,width,height FROM attachment WHERE item IS NOT NULL AND article IS NULL;
+ SELECT workspace,:'new_id',subject,:'later',bytes,checksum,mime,width,height FROM attachment WHERE item IS NOT NULL AND article IS NULL AND fitting IS NULL;
 COMMIT;
 SQL
 touch .secrets/archives/resume
 wait "$copy"
-test "$(sql -c 'select count(*) from attachment')" = 4
+test "$(sql -c 'select count(*) from attachment')" = 5
 export RESTORE_SET=$(find "$PWD/.secrets/archives" -name 'studio-*' -type d)
 test -s "$RESTORE_SET/studio.age"
 test -s "$RESTORE_SET/manifest.age"
-test "$(find "$RESTORE_SET/objects" -type f | wc -l | tr -d ' ')" = 3
+test "$(find "$RESTORE_SET/objects" -type f | wc -l | tr -d ' ')" = 4
 test "$(sql -c 'select count(password) from account')" = 1
 sql -c "select json_build_object('actor',actor,'workspace',workspace,'email','owner@example.test','approval',gen_random_uuid(),'independentlyVerified',true) from owner where actor<>'second'" >.secrets/request
 node -e 'const r=JSON.parse(require("fs").readFileSync(".secrets/request"));r.workspace=crypto.randomUUID();console.log(JSON.stringify(r))' >.secrets/wrong
@@ -514,6 +524,7 @@ test "$payments_before" = "$(payment_snapshot)"
 test "$prices_before" = "$(price_snapshot)"
 test "$pieces_before" = "$(family_snapshot)"
 test "$lifecycle_before" = "$(lifecycle_snapshot)"
+test "$fitting_before" = "$(fitting_snapshot)"
 check_prices
 test "$(sql -c "select count(*) from attachment a join person p on p.id=a.subject join person f on f.id=p.contact join photo_consent c on c.id=a.id where p.name='Priya' and f.name='Meena' and c.capture and not c.sharing and a.object='$key'")" = 1
 test "$(sql -c "select count(*) from work_order w join order_item i on i.order_id=w.id join item_event e on e.item=i.id join attachment a on a.item=i.id and a.subject=i.wearer where w.booked is not null and i.job='Churidar' and i.notes='Private' and e.action='book'")" = 1
@@ -530,7 +541,7 @@ test "$(sql -c "select count(*) from receipt where operation='sample:save'")" = 
 test "$samples_before" = "$(sample_snapshot)"
 test "$preparations_before" = "$(preparations)"
 test "$cuts_before" = "$(cuts)"
-test "$(sql -c "select count(*) from receipt where operation='prepare:save'")" = 4
+test "$(sql -c "select count(*) from receipt where operation='prepare:save'")" = 5
 test "$(sql -c "select count(*) from receipt where operation='cut:save'")" = 2
 test "$(sql -c "select count(*) from receipt c join receipt r on (r.workspace,r.actor,r.command)=(c.workspace,c.actor,c.resource) where c.operation='cut:clear' and r.operation='cut:review'")" = 1
 test "$sitting_before" = "$(sql -c "select s::text from sitting s where action='new' and observations='[]'::jsonb")"
@@ -545,6 +556,7 @@ SELECT count(*)=1 AND bool_and(NOT onboarded AND unit IS NULL)
  AND NOT EXISTS(SELECT FROM garment_cut) AND NOT EXISTS(SELECT FROM preparation) AND NOT EXISTS(SELECT FROM sample_revision) AND NOT EXISTS(SELECT FROM sitting) AND NOT EXISTS(SELECT FROM customer_property) AND NOT EXISTS(SELECT FROM item_supply) AND NOT EXISTS(SELECT FROM payment) AND NOT EXISTS(SELECT FROM order_money)
  AND NOT EXISTS(SELECT FROM usual_rate) AND NOT EXISTS(SELECT FROM price_line)
  AND NOT EXISTS(SELECT FROM price_quote) AND NOT EXISTS(SELECT FROM price_allocation)
+ AND NOT EXISTS(SELECT FROM fitting) AND NOT EXISTS(SELECT FROM repeat_work)
  AND NOT EXISTS(SELECT FROM current_quote) AND NOT EXISTS(SELECT FROM current_share)
  FROM workspace;
 ROLLBACK;
