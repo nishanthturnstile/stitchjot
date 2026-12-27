@@ -125,6 +125,8 @@ try {
 				.getByRole("combobox", { name: "Unit", exact: true })
 				.selectOption("in");
 			await book.getByLabel("Reading 1").fill("35 1/8");
+			await button("Independent repeat");
+			await book.getByLabel("Reading 2").fill("35 1/8");
 			await button("Save correction");
 		} else {
 			await book
@@ -194,6 +196,15 @@ try {
 			await button("Save assessment");
 			await receive("Sample garment", "Blouse");
 			await sampleHistory(true);
+			await button("Prepare measurements");
+			const hip = book.getByLabel("Finished sample for hip/seat");
+			await hip.selectOption({ label: "Blouse · 92.71 cm" });
+			await button("Save preparation");
+			await expect(
+				book.getByRole("heading", { name: "Saved preparation · revision 1" }),
+			).toBeFocused();
+			await expect(book).toContainText("92.71 cm");
+			await button("Close");
 			await tag("Blouse").getByText("Record return").click();
 			await page.getByLabel("Condition at return").fill("Clean");
 			await button("Review return");
@@ -221,6 +232,19 @@ try {
 			await button("Save photo");
 		}
 		if (!source) await sampleHistory(false);
+		await button("Prepare measurements");
+		if (source) {
+			await button("Use reading · hip/seat");
+			await button("Save preparation");
+		} else {
+			await button("Saved preparations");
+		}
+		await expect(book).toContainText("Saved preparation · revision 2");
+		await expect(book).toContainText("35 1/8");
+		await book.getByLabel("Preparation revision").selectOption("1");
+		await expect(book).toContainText("92.71 cm");
+		await expect(book).toContainText("Blouse");
+		await button("Close");
 		await expect(tag("Bolt")).toContainText("Too narrow");
 		await expect(tag("Bolt")).toContainText("Needs 90 cm");
 		await expect(tag("Bolt")).toContainText(/Substitute material\s*Refused/);

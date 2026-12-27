@@ -730,3 +730,34 @@ export const sampleRevision = pgTable(
 		),
 	],
 );
+
+export const preparation = pgTable(
+	"preparation",
+	{
+		workspace: uuid().notNull(),
+		item: uuid().notNull(),
+		wearer: uuid().notNull(),
+		version: integer().notNull(),
+		basis: integer().notNull(),
+		actor: text().notNull(),
+		command: uuid().notNull(),
+		data: jsonb().notNull(),
+		saved: timestamp({ withTimezone: true }).defaultNow().notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspace, t.item, t.version] }),
+		unique().on(t.workspace, t.actor, t.command),
+		foreignKey({
+			columns: [t.workspace, t.item],
+			foreignColumns: [orderItem.workspace, orderItem.id],
+		}),
+		foreignKey({
+			columns: [t.workspace, t.wearer],
+			foreignColumns: [person.workspace, person.id],
+		}),
+		check(
+			"preparation_snapshot",
+			sql`${t.version}>0 and ${t.basis}>0 and jsonb_typeof(${t.data})='object'`,
+		),
+	],
+);

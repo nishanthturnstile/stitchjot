@@ -83,7 +83,7 @@ export async function body(
 	const context = (
 		await tx.query(
 			`select p.name,w.unit,(now() at time zone w.zone)::date::text today,
- family.archived is not null archived,coalesce(i.job,'') job,coalesce(i.custom,'') custom
+ family.archived is not null archived,coalesce(i.job,'') job,coalesce(i.custom,'') custom, i.sample_basis_version as "itemBasis"
  from person p join workspace w on w.id=p.workspace join person family on (family.workspace,family.id)=(p.workspace,p.family)
  left join order_item i on (i.workspace,i.wearer,i.id)=(p.workspace,p.id,$3)
  where p.workspace=$1 and p.id=$2 and ($3::uuid is null or i.id is not null)`,
@@ -103,6 +103,11 @@ export async function body(
 		return { ...context, status: "history", rows: rows.map(verify) };
 	}
 	if (context.archived) return { status: "denied" };
+	if (
+		q.itemBasis !== undefined &&
+		(!q.item || q.action !== "new" || q.itemBasis !== context.itemBasis)
+	)
+		return { status: "stale" };
 	const old = (
 		await tx.query<Sitting>(
 			"select " +

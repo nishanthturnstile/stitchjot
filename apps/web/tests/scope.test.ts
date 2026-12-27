@@ -1,3 +1,8 @@
+import { prepare } from "../src/features/preparation/store.server";
+import {
+	startInput,
+	resolvePreparation,
+} from "../src/features/preparation/model";
 import { sample } from "../src/features/samples/store.server";
 import { observationKey } from "../src/features/measurements/model";
 import { body } from "../src/features/measurements/store.server";
@@ -30,7 +35,7 @@ test("scoped transactions, lost reply, forged scope, rollback and concurrent sav
 					"select count(*)::int as n from drizzle.__drizzle_migrations",
 				)
 			).rows[0].n,
-		).toBe(16);
+		).toBe(17);
 		expect((await admin.query("select 1 from owner")).rowCount).toBe(0);
 		for (const id of [a, b]) {
 			await admin.query(
@@ -1434,6 +1439,62 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 		expect(await sampleAction({ ...copy, version: 4 })).toEqual({
 			status: "mismatch",
 		});
+		const preparation = (input: unknown, user: Identity = a) =>
+			run(pool, user, true, (c) => prepare(c, input));
+		const openPrep = { op: "open", item: pair, wearer: contact };
+		const prep = await preparation(openPrep);
+		if (prep.status !== "open") throw Error("Open preparation");
+		expect(await preparation({ ...openPrep, wearer })).toEqual({
+			status: "denied",
+		});
+		expect(
+			await preparation({ ...openPrep, item: received.items[3]!.item }),
+		).toMatchObject({ status: "open", history: [] });
+		expect(await preparation(openPrep, b)).toEqual({ status: "denied" });
+		const plan = startInput("Darted blouse");
+		const candidate = resolvePreparation(prep, plan, {}).bodyRows.find(
+			(r) => r.field.id === "bust_full",
+		);
+		const selected = candidate?.options[0]?.source;
+		if (!candidate || !selected) throw Error("Available exact sample target");
+		plan.selected[candidate.field.key] = selected.ref;
+		const savePrep = {
+			...openPrep,
+			op: "save",
+			command: uuid(),
+			version: prep.version,
+			token: prep.token,
+			input: plan,
+		};
+		expect(
+			await preparation({ ...savePrep, item: received.items[3]!.item }),
+		).toEqual({ status: "stale" });
+		const savedPrep = await preparation(savePrep);
+		expect(savedPrep).toMatchObject({
+			status: "saved",
+			row: {
+				version: 1,
+				data: {
+					state: "Incomplete",
+					selected: {
+						[candidate.field.key]: {
+							kind: "SAMPLE",
+							proposal: { target: 9271000000 },
+						},
+					},
+				},
+			},
+		});
+		expect(await preparation(savePrep)).toEqual(savedPrep);
+		const beforeReturn = await preparation(openPrep);
+		if (beforeReturn.status !== "open") throw Error("Open preparation");
+		const stalePrep = {
+			...savePrep,
+			command: uuid(),
+			version: beforeReturn.version,
+			token: beforeReturn.token,
+		};
+
 		const correction = {
 			...sampleBase,
 			command: uuid(),
@@ -1466,6 +1527,23 @@ test("B02–03 order lifecycle, scope, fencing, rollback, family and attachment 
 		expect(await sampleAction({ ...contest, command: uuid() })).toMatchObject({
 			status: "returned",
 		});
+		expect(await preparation(stalePrep)).toEqual({ status: "stale" });
+		expect(
+			await preparation({
+				...openPrep,
+				op: "check",
+				command: savePrep.command,
+				abandon: false,
+			}),
+		).toEqual(savedPrep);
+		const afterReturn = await preparation(openPrep);
+		if (afterReturn.status !== "open") throw Error("Open returned preparation");
+		const currentPlan = resolvePreparation(afterReturn, plan, {});
+		expect(currentPlan.selected).toEqual({});
+		expect(
+			await preparation({ ...stalePrep, token: afterReturn.token }),
+		).toEqual({ status: "invalid" });
+
 		expect(await sampleAction(copy)).toEqual(savedCopy);
 		expect(
 			await sampleAction({

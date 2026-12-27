@@ -1,3 +1,4 @@
+import { pendingPreparation } from "../preparation/pending";
 import { pendingReceipt } from "../samples/pending";
 import { PropertyEditor } from "./property/Editor";
 import {
@@ -192,8 +193,11 @@ export function Orders({
 	const initialItem =
 		profileItem ||
 		(!choice
-			? record?.items.find((i) => pendingReceipt(workspace, i.item, i.articles))
-					?.item
+			? record?.items.find(
+					(i) =>
+						pendingReceipt(workspace, i.item, i.articles) ||
+						pendingPreparation(workspace, i.item, i.wearer),
+				)?.item
 			: undefined);
 	const selected = Math.max(
 		0,

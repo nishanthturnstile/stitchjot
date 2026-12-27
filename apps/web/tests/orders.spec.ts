@@ -1,3 +1,4 @@
+import { fields as bodyPaths } from "../src/features/measurements/dictionary";
 import { festivalCopy, facts, checkCopy } from "./slip";
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";
 import { execFileSync } from "node:child_process";
@@ -4610,6 +4611,12 @@ test("T013 restores the pending piece and exact calculated proposal after correc
 	await book.getByLabel("Revision history").selectOption("4");
 	await expect(book).toContainText("18¹⁄₁₆″");
 	await click(page, "Close");
+	await click(page, "Prepare measurements");
+	await expect(book).toContainText(
+		"Returned · History only. A new copy needs a new intake and assessment.",
+	);
+	await expect(book.getByLabel(/Finished sample for/)).toHaveCount(0);
+	await click(page, "Close");
 	await pieceButton(page, 1).click();
 	await click(page, "Sample measurements");
 	await expect(book).toContainText("No sample for this piece");
@@ -4941,4 +4948,610 @@ test("T013 keeps compatible notes, replaces a mark and blocks a changed design",
 	await click(page, "Save assessment");
 	await expect(book).toContainText("No readings recorded");
 	await other.close();
+});
+
+test("T014 compares profile sittings, reconciles preparation and takes a new hem reading", async ({
+	page,
+	context,
+}) => {
+	test.setTimeout(90000);
+	await page.setViewportSize({ width: 390, height: 700 });
+	await family(page);
+	await click(page, "Meena");
+	const book = page.getByRole("dialog");
+	const newSitting = async (day?: string) => {
+		await click(page, "Body measurements");
+		await click(page, "New sitting");
+		if (day) await book.getByLabel("Sitting date").fill(day);
+		await book.getByLabel("Intended garment").selectOption("Darted blouse");
+	};
+	const read = async (key: string, raw: string, level?: string) => {
+		await book.getByLabel("Body reading").selectOption(key);
+		if (level) await book.getByLabel(/Marked level/).fill(level);
+		await book.getByLabel("Reading 1").fill(raw);
+		await click(page, "Independent repeat");
+		await book.getByLabel("Reading 2").fill(raw);
+	};
+	await newSitting("2026-12-19");
+	await read("shoulder_full/both/back", "15½″");
+	await click(page, "Keep and choose another");
+	await read("bust_full/both/front", "34½″");
+	await click(page, "Keep and choose another");
+	await read("blouse_hem_round/both/front", "35″", "Original hem");
+	await click(page, "Save sitting");
+	await click(page, "Close");
+	await newSitting("2026-12-19");
+	await book.getByLabel("Body reading").selectOption("bust_full/both/front");
+	await book.getByLabel("Reading 1").fill("35⅛″");
+	await click(page, "Keep and choose another");
+	await read("blouse_hem_round/both/front", "34″", "Lower edge");
+	await click(page, "Save sitting");
+	await click(page, "Close");
+	await link(page, "New order");
+	await dates(page, "Saree blouse");
+	await click(page, "Add item");
+	await page
+		.getByLabel("Wearer", { exact: true })
+		.selectOption({ label: "Priya" });
+	await dates(page, "Kurti");
+	await click(page, "Review booking");
+	await click(page, "Book order");
+	await pieceButton(page, 1).click();
+	let ready!: () => void;
+	const waitForPreparation = new Promise<void>((resolve) => {
+		ready = resolve;
+	});
+	await page.route("**/_serverFn/**", async (route) => {
+		if ((route.request().postData() ?? "").includes('"open"')) {
+			await waitForPreparation;
+			return route.abort();
+		}
+		return route.continue();
+	});
+	await click(page, "Prepare measurements");
+	await expect(book.getByRole("status")).toContainText("Opening preparation");
+	ready();
+	await expect(book.getByRole("alert")).toContainText("Could not refresh");
+	await page.unrouteAll();
+	await click(page, "Try again");
+	await expect(book).toContainText("Meena · Item 1");
+	await click(page, "Compare sittings");
+	await expect(book).toContainText("Not retaken");
+	await expect(book).toContainText("35⅛″");
+	await expect(book).toContainText("Incompatible reading");
+	await expect(
+		book.getByRole("heading", { name: "Compare BODY sittings" }),
+	).toBeFocused();
+	await page.goBack();
+	await expect(
+		book.getByRole("button", { name: "Prepare piece" }),
+	).toHaveAttribute("aria-pressed", "true");
+	await click(page, "Compare sittings");
+	const firstSitting = book.getByLabel("First sitting");
+	await expect(
+		firstSitting.getByRole("option", { name: /19 Dec 2026 · Sitting 1/ }),
+	).toHaveCount(1);
+	await expect(
+		firstSitting.getByRole("option", { name: /19 Dec 2026 · Sitting 2/ }),
+	).toHaveCount(1);
+	await firstSitting.focus();
+	await page.keyboard.press("Tab");
+	await expect(book.getByLabel("Second sitting")).toBeFocused();
+	await book.getByLabel("Display unit").selectOption("cm");
+	await expect(book).toContainText("87.63 cm");
+	const secondSitting = book.getByLabel("Second sitting");
+	const older = await firstSitting.inputValue();
+	const newer = await secondSitting.inputValue();
+	await firstSitting.selectOption(newer);
+	await expect(book).toContainText("Choose two different revisions.");
+	await secondSitting.selectOption(older);
+	const comparisonShoulder = book.locator(".prep-compare-row").filter({
+		has: page.getByRole("heading", {
+			name: "Shoulder tip to tip",
+			exact: true,
+		}),
+	});
+	await expect(comparisonShoulder.locator(".prep-side").first()).toContainText(
+		"Not retaken",
+	);
+	await firstSitting.selectOption(older);
+	await secondSitting.selectOption(newer);
+	await book.getByLabel("Display unit").selectOption("in");
+	for (const width of [320, 390, 768, 1440]) {
+		await page.setViewportSize({ width, height: 700 });
+		await expect
+			.poll(() => book.evaluate((el) => el.scrollWidth <= el.clientWidth))
+			.toBe(true);
+		const columns = await book
+			.locator(".prep-picker-grid")
+			.first()
+			.evaluate(
+				(el) => getComputedStyle(el).gridTemplateColumns.split(" ").length,
+			);
+		expect(columns).toBe(width < 640 ? 1 : 2);
+	}
+	await page.setViewportSize({ width: 390, height: 700 });
+	await page.keyboard.press("Escape");
+	await expect(
+		book.getByRole("button", { name: "Prepare piece" }),
+	).toHaveAttribute("aria-pressed", "true");
+	await book.getByText("Construction and changes", { exact: true }).click();
+	const shoulder = book.locator(".prep-row").filter({
+		has: page.getByRole("heading", {
+			name: "Shoulder tip to tip",
+			exact: true,
+		}),
+	});
+	await expect(shoulder).toContainText("Not retaken");
+	const filter = book.getByLabel("Show readings");
+	await filter.selectOption("ready");
+	await expect(shoulder).toBeVisible();
+	await shoulder.getByRole("button", { name: /Reconfirm and use/ }).click();
+	await filter.selectOption("selected");
+	await expect(shoulder).toContainText("Selected for this piece.");
+	await filter.selectOption("all");
+	const bust = book.locator(".prep-row").filter({
+		has: page.getByRole("heading", { name: "Full bust round", exact: true }),
+	});
+	await expect(bust).toContainText("Provisional");
+	await expect(bust.getByRole("button", { name: /Use reading/ })).toHaveCount(
+		0,
+	);
+	await book.getByLabel("Hem mark", { exact: true }).fill("Original hem");
+	const hem = book.locator(".prep-row").filter({
+		has: page.getByRole("heading", {
+			name: "Round at blouse end",
+			exact: true,
+		}),
+	});
+	await hem.getByRole("button", { name: /Use reading/ }).click();
+	const sent: string[] = [];
+	let drop!: () => void;
+	const delayed = new Promise<void>((resolve) => {
+		drop = resolve;
+	});
+	await page.route("**/_serverFn/**", async (route) => {
+		const data = route.request().postData();
+		if (!data?.includes("T014 lost reply")) return route.continue();
+		sent.push(data);
+		await route.fetch();
+		await delayed;
+		await route.abort();
+	});
+	await book.getByLabel("Change notes").fill("T014 lost reply");
+	await context.setOffline(true);
+	await expect(book).toContainText("Offline");
+	await click(page, "Save preparation");
+	await expect(book.getByRole("alert")).toContainText("Offline");
+	await expect(book.getByLabel("Change notes")).toHaveValue("T014 lost reply");
+	await context.setOffline(false);
+	await click(page, "Save preparation");
+	await expect(book.getByText("Saving or checking the receipt…")).toBeVisible();
+	await expect(
+		book.getByRole("button", { name: "Save preparation", exact: true }),
+	).toBeDisabled();
+	drop();
+	await expect(book.getByRole("alert")).toContainText("Save unconfirmed");
+	await page.unrouteAll();
+	await click(page, "Check save and retry if missing");
+	await expect(
+		book.getByRole("heading", { name: "Saved preparation · revision 1" }),
+	).toBeFocused();
+	await expect(book).toContainText("15½″");
+	await expect(
+		book.getByRole("region", { name: "Saved preparation evidence" }),
+	).toContainText("Reconfirmed");
+	expect(sent).toHaveLength(1);
+
+	await click(page, "Prepare piece");
+	await book.getByText("Construction and changes", { exact: true }).click();
+	await book
+		.getByLabel("Hem mark", { exact: true })
+		.fill(
+			"One inch higher at the pinned finished edge beside the centre front closure",
+		);
+	await book.getByRole("checkbox", { name: "Hem or band mark moved" }).check();
+	await expect(hem).toContainText("No compatible observation");
+	await click(page, "Save preparation");
+	await expect(
+		book.getByRole("heading", { name: "Saved preparation · revision 2" }),
+	).toBeFocused();
+	await click(page, "Prepare piece");
+	await hem.getByRole("button", { name: /Take reading/ }).click();
+	page.once("dialog", (dialog) => dialog.accept());
+	await page.keyboard.press("Escape");
+	await expect(hem.getByRole("heading")).toBeFocused();
+	await hem.getByRole("button", { name: /Take reading/ }).click();
+	await expect(
+		book.getByRole("img", { name: /round at blouse end/i }),
+	).toBeVisible();
+	await expect(
+		book.getByText(/Start and finish at the same mark/),
+	).toBeVisible();
+	await expect(book.getByLabel(/Marked level/)).toHaveValue(/One inch higher/);
+	await book
+		.getByRole("combobox", { name: "Unit", exact: true })
+		.selectOption("in");
+	const firstReading = book.getByLabel("Reading 1");
+	const eighth = book.getByRole("button", { name: "Add one eighth" });
+	const sixteenth = book.getByRole("button", { name: "Add one sixteenth" });
+	await page.setViewportSize({ width: 390, height: 300 });
+	await firstReading.fill("oops");
+	await click(page, "Independent repeat");
+	await expect(book.getByRole("alert")).toBeFocused();
+	await firstReading.fill("36");
+	await page.evaluate(() => {
+		const viewport = window.visualViewport!;
+		Object.defineProperty(viewport, "height", {
+			configurable: true,
+			value: 205,
+		});
+		viewport.dispatchEvent(new Event("resize"));
+	});
+	await expect
+		.poll(async () => {
+			const box = await firstReading.boundingBox();
+			return !!box && box.y >= 0 && box.y + box.height <= 205;
+		})
+		.toBe(true);
+	await expect(firstReading).toBeFocused();
+	await page.evaluate(() => {
+		const viewport = window.visualViewport!;
+		Reflect.deleteProperty(viewport, "height");
+		viewport.dispatchEvent(new Event("resize"));
+	});
+	await eighth.click();
+	await expect(firstReading).toHaveValue("36 1/8");
+	await firstReading.fill("36");
+	await sixteenth.click();
+	await expect(firstReading).toHaveValue("36 1/16");
+	await firstReading.fill("36");
+	await firstReading.press("Enter");
+	await expect(book.getByLabel("Reading 2")).toBeFocused();
+	await expect(book.getByLabel("Reading 2")).toHaveValue("");
+	await book.getByLabel("Reading 2").fill("36");
+	await page.setViewportSize({ width: 390, height: 700 });
+	await click(page, "Save sitting");
+	await expect(book).toContainText("Readings saved");
+	await expect(hem.getByRole("heading")).toBeFocused();
+	await expect(hem).toContainText("36″");
+	await hem.getByRole("button", { name: /Use reading/ }).click();
+	await page.setViewportSize({ width: 320, height: 256 });
+	await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+	const initialSize = await page
+		.locator("html")
+		.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+	await page.locator("html").evaluate((el, size) => {
+		el.style.fontSize = size * 2 + "px";
+	}, initialSize);
+	await expect(page.locator("html")).toHaveCSS(
+		"font-size",
+		initialSize * 2 + "px",
+	);
+	await expect
+		.poll(() => book.evaluate((el) => el.scrollWidth <= el.clientWidth))
+		.toBe(true);
+	const design = book.getByText(/^Design dimensions ·/);
+	await design.click();
+	const prepareNav = book.getByRole("navigation", {
+		name: "Preparation views",
+	});
+	const geometry = await book.evaluate((el) => {
+		const targets = [
+			...el.querySelectorAll(
+				"button, select, input:not([type=checkbox]), summary",
+			),
+		];
+		return {
+			undersized: targets
+				.filter((target) => {
+					const rect = target.getBoundingClientRect();
+					return (
+						target.checkVisibility() && (rect.width < 48 || rect.height < 48)
+					);
+				})
+				.map(
+					(target) =>
+						target.getAttribute("aria-label") ||
+						target.closest("label")?.textContent ||
+						target.textContent,
+				),
+			font: getComputedStyle(el).fontFamily,
+		};
+	});
+	expect(geometry.undersized).toEqual([]);
+	await expect
+		.poll(() => book.evaluate((el) => el.scrollWidth <= el.clientWidth))
+		.toBe(true);
+	expect(geometry.font).toContain("Source Sans 3");
+	const buttons = await prepareNav
+		.getByRole("button")
+		.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+	for (const rect of buttons) {
+		expect(rect.width).toBeGreaterThanOrEqual(48);
+		expect(rect.height).toBeGreaterThanOrEqual(48);
+	}
+	expect(buttons[1].left - buttons[0].right).toBeGreaterThanOrEqual(8);
+	const save = book.getByRole("button", {
+		name: "Save preparation",
+		exact: true,
+	});
+	await book.getByLabel("Display unit").focus();
+	await page.keyboard.press("Tab");
+	await expect(save).toBeFocused();
+	await expect
+		.poll(() =>
+			save.evaluate((el) => {
+				const { x, y, width, height } = el.getBoundingClientRect();
+				return el.contains(
+					document.elementFromPoint(x + width / 2, y + height / 2),
+				);
+			}),
+		)
+		.toBe(true);
+	await expect(book.getByRole("alert")).toHaveCount(0);
+	await page.evaluate(() => {
+		document.documentElement.style.removeProperty("font-size");
+	});
+	await page.emulateMedia({
+		forcedColors: "none",
+		reducedMotion: "no-preference",
+	});
+	await page.setViewportSize({ width: 390, height: 700 });
+
+	await click(page, "Save preparation");
+	await expect(
+		book.getByRole("heading", { name: "Saved preparation · revision 3" }),
+	).toBeFocused();
+	await expect(book).toContainText("One inch higher");
+	await book.getByLabel("Preparation revision").focus();
+	await book.getByLabel("Preparation revision").selectOption("1");
+	await expect(book.getByLabel("Preparation revision")).toBeFocused();
+	await expect(book).toContainText("Original hem");
+	await expect(book).toContainText("Earlier revision");
+	await page.keyboard.press("Escape");
+	await expect(hem).toContainText("Selected for this piece.");
+	await expect(shoulder).toContainText("Selected for this piece.");
+	await click(page, "Close");
+
+	const other = await context.newPage();
+	await other.goto(page.url());
+	await pieceButton(other, 1).click();
+	await click(page, "Prepare measurements");
+	await expect(book).toContainText("Selected for this piece");
+	await click(other, "Edit details");
+	await optional(other);
+	await other.getByLabel("Design", { exact: true }).fill("Raise hem again");
+	await click(other, "Save changes");
+	await expect(
+		other.getByText("Raise hem again", { exact: true }),
+	).toBeVisible();
+	await click(page, "Save preparation");
+	await expect(book.getByRole("alert")).toContainText(
+		"piece or a measurement source changed",
+	);
+	await other.close();
+	page.once("dialog", (d) => d.accept());
+	await click(page, "Close");
+	await pieceButton(page, 2).click();
+	await click(page, "Prepare measurements");
+	await expect(book).toContainText("Priya · Item 2");
+	await click(page, "Compare sittings");
+	await expect(book).toContainText("No BODY sittings for this wearer");
+	await click(page, "Saved preparations");
+	await expect(book).toContainText("No saved preparation");
+	await expect(book).not.toContainText("15½″");
+	await click(page, "Close");
+	await context.clearCookies();
+	await click(page, "Prepare measurements");
+	await expect(book.getByRole("alert")).toContainText("Access denied");
+	await expect(book).not.toContainText("Priya");
+});
+
+test("T014 keeps the mark after guided entry and clears a changed opening position", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 390, height: 700 });
+	await family(page);
+	await link(page, "New order");
+	await dates(page, "Saree blouse");
+	await click(page, "Save draft");
+	await click(page, "Prepare measurements");
+	const book = page.getByRole("dialog");
+	const setup = book.getByText("Construction and changes", { exact: true });
+	await setup.click();
+	await book
+		.getByRole("combobox", { name: "Closure", exact: true })
+		.selectOption("Partial opening");
+	const position = book.getByRole("combobox", {
+		name: "Opening position",
+		exact: true,
+	});
+	await position.selectOption("back");
+	const design = book.getByText(/^Design dimensions ·/);
+	await design.click();
+	const opening = book.getByLabel("Usable opening length", { exact: true });
+	await opening.fill("8");
+	await position.selectOption("front");
+	await expect(opening).toHaveValue("");
+	const heading = book.getByRole("heading", {
+		name: "Round at blouse end",
+		exact: true,
+	});
+	const hem = book.locator(".prep-row").filter({
+		has: page.getByRole("heading", {
+			name: "Round at blouse end",
+			exact: true,
+		}),
+	});
+	await expect(hem).toContainText("Name the current mark");
+	await hem.getByRole("button", { name: /Take reading/ }).click();
+	await book.getByLabel(/Marked level/).fill("Pinned lower edge");
+	await book.getByLabel("Reading 1").fill("34½″");
+	await click(page, "Independent repeat");
+	await book.getByLabel("Reading 2").fill("34½″");
+	await click(page, "Save sitting");
+	await expect(heading).toBeFocused();
+	await expect(hem).toContainText("34½″");
+	await hem.getByRole("button", { name: /Use reading/ }).click();
+	await click(page, "Save preparation");
+	await expect(book).toContainText("Opening at front");
+	await expect(book).toContainText("Pinned lower edge");
+});
+
+test("T014 clears current selections on draft reassignment, copy and split", async ({
+	page,
+}) => {
+	await family(page);
+	await link(page, "New order");
+	await dates(page, "Straight pant");
+	await click(page, "Save draft");
+	await click(page, "Prepare measurements");
+	const book = page.getByRole("dialog");
+	await expect(book).toContainText("Priya");
+	await book.getByText("Construction and changes", { exact: true }).click();
+	await book.getByLabel("Change notes").fill("Priya's prep");
+	await click(page, "Save preparation");
+	await expect(book).toContainText("Priya's prep");
+	await click(page, "Close");
+	await click(page, "Edit draft");
+	await page
+		.getByLabel("Wearer", { exact: true })
+		.selectOption({ label: "Meena (contact)" });
+	await click(page, "Save draft");
+	await click(page, "Prepare measurements");
+	await expect(book).toContainText("Meena");
+	await click(page, "Saved preparations");
+	await expect(book).toContainText("No saved preparation");
+	await expect(book).not.toContainText("Priya's prep");
+	await click(page, "Close");
+	await click(page, "Edit draft");
+	await click(page, "Copy item");
+	await page.getByLabel("Quantity", { exact: true }).fill("2");
+	await click(page, "Save draft");
+	await pieceButton(page, 2).click();
+	await expect(
+		page.getByRole("button", { name: "Prepare measurements" }),
+	).toHaveCount(0);
+	await click(page, "Split off one");
+	await click(page, "Confirm split");
+	await pieceButton(page, 3).click();
+	await click(page, "Prepare measurements");
+	await click(page, "Saved preparations");
+	await expect(book).toContainText("No saved preparation");
+});
+
+test("T014 distinguishes the three measurement states on a straight pant", async ({
+	page,
+}) => {
+	test.setTimeout(90000);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await family(page);
+	await link(page, "New order");
+	await dates(page, "Straight pant");
+	await click(page, "Save draft");
+	await click(page, "Prepare measurements");
+	const book = page.getByRole("dialog");
+	const status = book.getByRole("region", { name: "Current completeness" });
+	await expect(status).toContainText("Incomplete");
+	await book.getByText("Construction and changes", { exact: true }).click();
+	await book
+		.getByRole("combobox", { name: "Closure", exact: true })
+		.selectOption("Waistband");
+	await book.getByText(/^Design dimensions ·/).click();
+	await book.getByLabel("Display unit").selectOption("mm");
+	await book.getByLabel("Finished side length").fill("940");
+	await book.getByLabel("Finished leg opening round").fill("400");
+	await book.getByLabel("Finished knee round").fill("280");
+	await book.getByLabel("Agreed vertical rise ease").fill("20");
+	await book.getByLabel("Agreed through-crotch ease").fill("30");
+	await book
+		.getByRole("checkbox", { name: /I reviewed these construction/ })
+		.check();
+	await click(page, "Record missing or stale readings");
+	const values: Record<string, string> = {
+		bottom_tie_round: "800",
+		hip_full: "960",
+		outseam: "940",
+		crotch_depth: "260",
+		crotch_length: "700",
+		thigh_round: "570",
+		knee_round: "390",
+		heel_pass_round: "320",
+	};
+	const paths = bodyPaths("Straight pant").filter((f) => values[f.id]);
+	for (const [index, f] of paths.entries()) {
+		await book.getByLabel("Body reading").selectOption(f.key);
+		if (f.level) {
+			const mark = book.getByLabel(/Marked level/);
+			if (await mark.isEditable()) await mark.fill("Waist tie");
+		}
+		await book.getByLabel("Reading 1").fill(values[f.id]!);
+		await click(page, "Independent repeat");
+		await book.getByLabel("Reading 2").fill(values[f.id]!);
+		await click(
+			page,
+			index + 1 === paths.length ? "Save sitting" : "Keep and choose another",
+		);
+	}
+	await expect(book).toContainText("Readings saved");
+	await book.getByText("Construction and changes", { exact: true }).click();
+	await expect(book.getByLabel("Tie mark", { exact: true })).toHaveValue(
+		"Waist tie",
+	);
+	for (const f of paths.filter((f) => f.id === "thigh_round")) {
+		await expect(book.getByLabel("Current mark for " + f.label)).toHaveValue(
+			"Waist tie",
+		);
+	}
+
+	const choose = async (label: string) => {
+		await book
+			.getByRole("button", { name: "Use reading · " + label, exact: true })
+			.or(
+				book.getByRole("button", {
+					name: "Reconfirm and use · " + label,
+					exact: true,
+				}),
+			)
+			.click();
+	};
+	const estimate = new Set([
+		"bottom_tie_round",
+		"hip_full",
+		"outseam",
+		"crotch_depth",
+		"crotch_length",
+	]);
+	for (const f of paths.filter((f) => estimate.has(f.id)))
+		await choose(f.label);
+	await expect(status).toContainText("Enough to estimate");
+	for (const f of paths.filter((f) => !estimate.has(f.id)))
+		await choose(f.label);
+	await expect(status).toContainText("Enough to estimate");
+	await expect(
+		book.getByText(/finished knee round needs clearance.*left/),
+	).toBeVisible();
+	await click(page, "Save preparation");
+	await expect(book).toContainText("Saved result · Enough to estimate");
+	await click(page, "Prepare piece");
+	await book.getByText(/^Design dimensions ·/).click();
+	await book.getByLabel("Finished knee round").fill("400");
+	await book.getByText("Construction and changes", { exact: true }).click();
+	await book
+		.getByRole("checkbox", { name: /I reviewed these construction/ })
+		.check();
+	await expect(status).toContainText("Measurements complete");
+	await expect(book).toContainText("Calculated through-crotch target · 730 mm");
+	await expect(status).toContainText("Cutting requires separate checks");
+	await click(page, "Save preparation");
+	await expect(
+		book.getByRole("heading", { name: "Saved preparation · revision 2" }),
+	).toBeFocused();
+	await expect(book).toContainText(
+		"Saved result · Measurements complete at the time of save",
+	);
+	await expect(book).toContainText("DESIGN · Finished side length · 940 mm");
+	await click(page, "Close");
+	await expect(page.getByRole("button", { name: "Edit draft" })).toBeVisible();
 });

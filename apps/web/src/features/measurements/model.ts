@@ -129,6 +129,7 @@ export const request = z.discriminatedUnion("op", [
 		command: id,
 		wearer: id,
 		item: id.nullable(),
+		itemBasis: z.int().positive().optional(),
 		id: id,
 		version: z.int().nonnegative(),
 		action: z.enum(["new", "continue", "correct"]),

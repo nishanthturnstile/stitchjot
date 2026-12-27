@@ -92,6 +92,7 @@ function resume(f: Fact): Observation {
 }
 export function Editor({
 	sample,
+	guided,
 	context: c,
 	wearer,
 	item,
@@ -100,6 +101,7 @@ export function Editor({
 	save,
 	cancel,
 }: {
+	guided?: { style: string; entries: Record<string, string>; support: string };
 	sample?: {
 		paths: Field[];
 		guide: (field: Field) => React.ReactNode;
@@ -125,6 +127,7 @@ export function Editor({
 	const choices = options(c.job);
 	const [style, setStyle] = useState(
 		prior?.style ??
+			guided?.style ??
 			(item && (choices.length === 1 || c.job === "Straight pant")
 				? choices[0]!
 				: ""),
@@ -134,7 +137,12 @@ export function Editor({
 	const garment =
 		prior?.garment ??
 		(item ? c.custom || c.job : style === unsupported ? custom : style);
-	const list = sample?.paths ?? fields(style);
+	const list =
+		sample?.paths ??
+		fields(style).filter(
+			(f) => !guided || Object.hasOwn(guided.entries, f.key),
+		);
+	const singleGuidedPath = guided && list.length === 1 ? list[0] : undefined;
 	const [changes, keep] = useState<Observation[]>([]);
 	const [continuing, setContinuing] = useState<Fact>();
 	const [unit, setUnit] = useState<Unit>(target?.reads[0]?.unit ?? c.unit);
@@ -149,7 +157,17 @@ export function Editor({
 						level: sample?.retake ? "" : target.level,
 						support: target.support,
 					}
-				: blank("", unit === "in" ? "1/8 in" : "1 mm"),
+				: {
+						...blank(
+							singleGuidedPath?.key ?? "",
+							unit === "in" ? "1/8 in" : "1 mm",
+						),
+						...(guided &&
+							singleGuidedPath && {
+								level: guided.entries[singleGuidedPath.key] ?? "",
+								support: guided.support || "Usual support",
+							}),
+					},
 		},
 	});
 	const current = useStore(form.store, (s) => s.values.active);
@@ -241,11 +259,11 @@ export function Editor({
 				? resume(old)
 				: {
 						...blank(pathKey, old?.tick ?? current.tick),
-						level: old?.level ?? "",
+						level: old?.level ?? guided?.entries[pathKey] ?? "",
 						support:
 							sample && samplePath
 								? sample.support(samplePath)
-								: "Usual support",
+								: guided?.support || "Usual support",
 					};
 		form.setFieldValue("active", next);
 		type("");
@@ -372,7 +390,13 @@ export function Editor({
 					maxLength={160}
 					ref={field.level ? level : undefined}
 					value={current.level}
-					readOnly={!!((target && !sample?.retake) || continuing)}
+					readOnly={
+						!!(
+							(target && !sample?.retake) ||
+							continuing ||
+							guided?.entries[current.key]
+						)
+					}
 					onChange={(e) => update({ level: e.target.value })}
 				/>
 			</label>
@@ -422,7 +446,11 @@ export function Editor({
 					</label>
 					<label>
 						Intended garment
-						<select value={style} onChange={(e) => setStyle(e.target.value)}>
+						<select
+							disabled={!!guided}
+							value={style}
+							onChange={(e) => setStyle(e.target.value)}
+						>
 							<option value="">Choose garment</option>
 							{choices.map((s) => (
 								<option key={s}>{s}</option>
@@ -664,13 +692,14 @@ export function Editor({
 							/>
 						</label>
 						<div className="body-actions">
-							{!target && (
+							{!target && !singleGuidedPath && (
 								<Button variant="outline" onClick={() => record("keep")}>
 									Keep and choose another
 								</Button>
 							)}
 							{(!count || continuing?.reads.length === count) &&
 								!target &&
+								!singleGuidedPath &&
 								!raw && (
 									<Button variant="ghost" onClick={() => choose("")}>
 										Back to readings

@@ -1,3 +1,4 @@
+import { Preparation } from "../preparation/Preparation";
 import { Samples } from "../samples/Samples";
 import { Measurements } from "../measurements/Measurements";
 import { Property, type Edit } from "./property/Property";
@@ -451,7 +452,12 @@ export function Detail({
 					{o.wearer && o.job && (
 						<Measurements key={o.item} wearer={o.wearer} item={o.item} />
 					)}
-					{o.booked && o.quantity === 1 && o.wearer && <Samples job={o} />}
+					{o.booked && o.quantity === 1 && o.wearer && (
+						<Samples key={o.item} job={o} />
+					)}
+					{o.quantity === 1 && o.wearer && o.job && (
+						<Preparation key={o.item + o.wearer} job={o} />
+					)}
 					{o.wearer && (
 						<Link
 							className={buttonVariants({ variant: "link" })}

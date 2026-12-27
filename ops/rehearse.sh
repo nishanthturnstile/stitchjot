@@ -250,16 +250,18 @@ legacy_sample() {
 }
 legacy_sample_before=$(legacy_sample)
 test -n "$legacy_sample_before"
+migrate_to 16 15
 sitting_before=$(sql -c 'select s::text from sitting s')
 job migrate
 job migrate
 check_migration_hash 1798278098130 0011_property
 check_migration_hash 1798264016273 0010_payments
-test "$(sql -c 'select version from foundation_version')" = 15
+test "$(sql -c 'select version from foundation_version')" = 16
 check_migration_hash 1798288700658 0012_sitting
 check_migration_hash 1798290000000 0013_sitting_history
 check_migration_hash 1798295259041 0014_sample
 check_migration_hash 1798302767511 0015_sample_review
+check_migration_hash 1798304422722 0016_preparation
 test "$legacy_sample_before" = "$(legacy_sample)"
 test "$(sql -c 'select count(*) from sample_revision where basis_version is null')" = 1
 test "$sitting_before" = "$(sql -c 'select s::text from sitting s')"
@@ -277,6 +279,11 @@ sample_snapshot() {
  from sample_revision s join customer_property a on (a.workspace,a.id)=(s.workspace,s.article)"
 }
 samples_before=$(sample_snapshot)
+preparations() {
+ sql -c "select md5(string_agg(p::text,';' order by p.item,p.version)) from preparation p"
+}
+preparations_before=$(preparations)
+test -n "$preparations_before"
 test -n "$samples_before"
 test "$(sql -c "select count(*) from sample_revision where proposals->0->>'target'='9271000000'")" = 1
 pieces_before=$(family_snapshot)
@@ -467,9 +474,11 @@ const data=await download({object:process.env.OBJECT,bytes:Number(process.env.SI
 const m=await sharp(data).metadata();
 if(m.width!==1024||m.height!==2048||m.exif||m.xmp||m.iptc||m.orientation)throw Error("Restored metadata or geometry");
 console.log("Restored private WebP: checksum, dimensions and metadata passed")'
-test "$(sql -c "select count(*) from receipt where operation<>'sample:save'")" = 24
+test "$(sql -c "select count(*) from receipt where operation NOT IN ('sample:save','prepare:save')")" = 24
 test "$(sql -c "select count(*) from receipt where operation='sample:save'")" = 7
 test "$samples_before" = "$(sample_snapshot)"
+test "$preparations_before" = "$(preparations)"
+test "$(sql -c "select count(*) from receipt where operation='prepare:save'")" = 2
 test "$sitting_before" = "$(sql -c "select s::text from sitting s where action='new' and observations='[]'::jsonb")"
 test "$(sql -c 'select count(*) from account')" = 2
 test "$(sql -c 'select (select count(password) from account)+(select count(*) from session)+(select count(*) from recovery_code)+(select count(*) from verification)')" = 0
@@ -479,7 +488,7 @@ SELECT set_config('app.workspace',workspace::text,true) IS NOT NULL AS scoped FR
 SET LOCAL ROLE stitch_app;
 SET LOCAL app.actor='second';
 SELECT count(*)=1 AND bool_and(NOT onboarded AND unit IS NULL)
- AND NOT EXISTS(SELECT FROM sample_revision) AND NOT EXISTS(SELECT FROM sitting) AND NOT EXISTS(SELECT FROM customer_property) AND NOT EXISTS(SELECT FROM item_supply) AND NOT EXISTS(SELECT FROM payment) AND NOT EXISTS(SELECT FROM order_money)
+ AND NOT EXISTS(SELECT FROM preparation) AND NOT EXISTS(SELECT FROM sample_revision) AND NOT EXISTS(SELECT FROM sitting) AND NOT EXISTS(SELECT FROM customer_property) AND NOT EXISTS(SELECT FROM item_supply) AND NOT EXISTS(SELECT FROM payment) AND NOT EXISTS(SELECT FROM order_money)
  AND NOT EXISTS(SELECT FROM usual_rate) AND NOT EXISTS(SELECT FROM price_line)
  AND NOT EXISTS(SELECT FROM price_quote) AND NOT EXISTS(SELECT FROM price_allocation)
  AND NOT EXISTS(SELECT FROM current_quote) AND NOT EXISTS(SELECT FROM current_share)
