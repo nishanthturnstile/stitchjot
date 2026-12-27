@@ -109,6 +109,7 @@ export type Person = Details & {
 	contact: string | null;
 	version: number;
 	archived: boolean;
+	erased?: boolean;
 };
 export const contactsPerPage = 20;
 export type Summary = Pick<Person, "id" | "name" | "contact"> & {

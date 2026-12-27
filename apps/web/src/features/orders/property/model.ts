@@ -133,6 +133,7 @@ export type Owner = {
 	name: string;
 	minor: boolean;
 	version: number;
+	erased?: boolean;
 };
 
 export function tagIssue(articles: Article[], tag: string, received: string) {

@@ -77,9 +77,10 @@ if(!(await sharp(input).metadata()).exif)throw Error("Missing EXIF fixture");
 const image=await sanitise(input,"image/jpeg");
 if(!image||image.width!==1024||image.height!==2048)throw Error("Orientation failed");
 const object=crypto.randomUUID(),later=crypto.randomUUID(),legacy=crypto.randomUUID();
-for(const key of [object,later,legacy,crypto.randomUUID()])await upload({...image,object:key},image.data);
-console.log(object,image.bytes,image.checksum,later,legacy)')
-read -r key bytes checksum later legacy <<<"$photo"
+const eraseWearer=crypto.randomUUID(),eraseContact=crypto.randomUUID();
+for(const key of [object,later,legacy,eraseWearer,eraseContact,crypto.randomUUID()])await upload({...image,object:key},image.data);
+console.log(object,image.bytes,image.checksum,later,legacy,eraseWearer,eraseContact)')
+read -r key bytes checksum later legacy erase_wearer_key erase_contact_key <<<"$photo"
 sql -v key="$legacy" -v bytes="$bytes" -v checksum="$checksum" <<'SQL'
 SELECT actor,workspace,gen_random_uuid() AS contact,gen_random_uuid() AS wearer,gen_random_uuid() AS photo FROM owner WHERE actor<>'second' \gset
 INSERT INTO person(workspace,id,contact,root,name,phone,digits,address,email,whatsapp,preferences,instructions,minor)
@@ -264,8 +265,11 @@ migrate_to 21 20
 migrate_to 22 21
 workspace_v21=$(sql -c "select (to_jsonb(w))::text from workspace w order by id")
 check_migration_hash 1798354029037 0019_piece_progress
+migrate_to 23 22
+people_v22=$(sql -c "select (to_jsonb(p))::text from person p order by id")
 job migrate
 job migrate
+test "$people_v22" = "$(sql -c "select (to_jsonb(p)-'erased')::text from person p order by id")"
 test "$workspace_v21" = "$(sql -c "select (to_jsonb(w)-'weekly_capacity'-'delivery_buffer_days')::text from workspace w order by id")"
 test "$(sql -c 'select bool_and(weekly_capacity is null and delivery_buffer_days=0) from workspace')" = t
 test "$items_v18" = "$(sql -c "select md5(string_agg((to_jsonb(i)-'progress'-'repair_of')::text,';' order by i.id)) from order_item i")"
@@ -278,7 +282,7 @@ test "$property_v17" = "$(sql -c "select md5(string_agg(a::text,';' order by a.i
 check_migration_hash 1798345288395 0018_studio_cloth
 check_migration_hash 1798278098130 0011_property
 check_migration_hash 1798264016273 0010_payments
-test "$(sql -c 'select version from foundation_version where piece_integrity_ready() and fitting_integrity_ready()')" = 22
+test "$(sql -c 'select version from foundation_version where piece_integrity_ready() and fitting_integrity_ready() and privacy_recovery_ready()')" = 23
 test "$preparation_v16" = "$(sql -c "select md5(string_agg(p::text,';' order by p.item,p.version)) from preparation p")"
 test "$(sql -c 'select count(*) from garment_cut')" = 0
 check_migration_hash 1798288700658 0012_sitting
@@ -392,6 +396,21 @@ fitting_snapshot() {
 }
 fitting_before=$(fitting_snapshot)
 test "$(sql -c 'select count(*) from attachment where fitting is not null')" = 1
+sql -v wearer_key="$erase_wearer_key" -v contact_key="$erase_contact_key" -v bytes="$bytes" -v checksum="$checksum" <<'SQL'
+SELECT o.actor,o.workspace,p.id AS family_a,gen_random_uuid() AS family_b,
+ gen_random_uuid() AS wearer_a,gen_random_uuid() AS wearer_b FROM owner o JOIN person p USING(workspace)
+ WHERE o.actor<>'second' AND p.root AND p.name='Meena' \gset
+INSERT INTO person(workspace,id,contact,root,name,phone,digits,address,email,whatsapp,preferences,instructions,minor)
+VALUES (:'workspace',:'wearer_a',:'family_a',false,'Erase wearer test','','','','','','','',false),
+       (:'workspace',:'family_b',null,true,'Erase contact test','555 7442','5557442','','','','','',false),
+       (:'workspace',:'wearer_b',:'family_b',false,'Retained wearer test','','','','','','','',false);
+INSERT INTO photo_consent(workspace,id,subject,actor,capture,revision)
+VALUES (:'workspace',:'wearer_key',:'wearer_a',:'actor',true,1),
+       (:'workspace',:'contact_key',:'family_b',:'actor',true,1);
+INSERT INTO attachment(workspace,id,subject,object,bytes,checksum,mime,width,height)
+VALUES (:'workspace',:'wearer_key',:'wearer_a',:'wearer_key',:'bytes',:'checksum','image/webp',1024,2048),
+       (:'workspace',:'contact_key',:'family_b',:'contact_key',:'bytes',:'checksum','image/webp',1024,2048);
+SQL
 expected=$(snapshot)
 sql <<'SQL'
 INSERT INTO session(id,user_id,token,expires_at,updated_at) SELECT gen_random_uuid(),actor,gen_random_uuid(),now()+interval '1 day',now() FROM owner;
@@ -446,12 +465,57 @@ COMMIT;
 SQL
 touch .secrets/archives/resume
 wait "$copy"
-test "$(sql -c 'select count(*) from attachment')" = 5
+test "$(sql -c 'select count(*) from attachment')" = 7
 export RESTORE_SET=$(find "$PWD/.secrets/archives" -name 'studio-*' -type d)
 test -s "$RESTORE_SET/studio.age"
 test -s "$RESTORE_SET/manifest.age"
-test "$(find "$RESTORE_SET/objects" -type f | wc -l | tr -d ' ')" = 4
+test "$(find "$RESTORE_SET/objects" -type f | wc -l | tr -d ' ')" = 6
 test "$(sql -c 'select count(password) from account')" = 1
+# Record both later erasures using the same durable writer, scoped SQL and
+# object verification as the action. Browser confirmation is tested separately.
+mkdir "$root/journal" "$root/unsealed" "$root/older-journal"
+docker compose cp app:/erasures/. "$root/older-journal/"
+node ops/seal-erasure-journal.mjs "$root/older-journal"
+chmod a+rx "$root/older-journal"
+chmod a+r "$root/older-journal/.source-journal"
+for object in "$erase_wearer_key" "$erase_contact_key"; do
+ read -r studio subject version owner_actor <<<"$(sql -F ' ' -c "select a.workspace,a.subject,p.version,o.actor from attachment a
+  join person p on (p.workspace,p.id)=(a.workspace,a.subject) join owner o on o.workspace=a.workspace where a.object='$object'")"
+ intent=$(node -p 'crypto.randomUUID()')
+ job -e INSTRUCTION="{\"workspace\":\"$studio\",\"subject\":\"$subject\",\"command\":\"$intent\",\"version\":$version,\"objects\":[\"$object\"]}" app bun --eval '
+import { recordErasure } from "./src/server/privacy/journal.ts";
+await recordErasure(JSON.parse(process.env.INSTRUCTION));'
+ test "$(sql -v w="$studio" -v actor="$owner_actor" -v subject="$subject" -v version="$version" -v intent="$intent" <<'SQL'
+BEGIN;
+SET LOCAL ROLE stitch_app;
+SET LOCAL app.workspace TO :'w';
+SET LOCAL app.actor TO :'actor';
+SELECT apply_person_erasure(:'subject',:'intent',:'version',:'subject'||'/'||:'version');
+COMMIT;
+SQL
+ )" = t
+ job -e OBJECT="$object" app bun --eval '
+import { eraseObject } from "./src/server/media/objects.ts";
+await eraseObject(process.env.OBJECT);'
+ test "$(sql -v w="$studio" -v actor="$owner_actor" -v intent="$intent" <<'SQL'
+BEGIN;
+SET LOCAL ROLE stitch_app;
+SET LOCAL app.workspace TO :'w';
+SET LOCAL app.actor TO :'actor';
+SELECT complete_person_erasure(:'intent');
+COMMIT;
+SQL
+ )" = t
+done
+docker compose cp app:/erasures/. "$root/journal/"
+node ops/seal-erasure-journal.mjs "$root/journal"
+archive_digest=$(shasum -a 256 "$RESTORE_SET/SHA256SUMS" | cut -d ' ' -f1)
+job app bun src/server/privacy/checkpoint.ts "$archive_digest" >"$root/current-checkpoint"
+export ERASURE_CHECKPOINT="$root/current-checkpoint"
+# Disposable fixture only. The host's containing directory remains private.
+chmod a+rx "$root/journal" "$root/unsealed"
+chmod a+r "$root/journal/"*.json "$root/journal/.source-journal"
+chmod a+r "$ERASURE_CHECKPOINT"
 sql -c "select json_build_object('actor',actor,'workspace',workspace,'email','owner@example.test','approval',gen_random_uuid(),'independentlyVerified',true) from owner where actor<>'second'" >.secrets/request
 node -e 'const r=JSON.parse(require("fs").readFileSync(".secrets/request"));r.workspace=crypto.randomUUID();console.log(JSON.stringify(r))' >.secrets/wrong
 refuse node ops/assist.mjs .secrets/refused <.secrets/wrong
@@ -464,7 +528,7 @@ test "$(sql -c 'select count(*) from recovery_code where revoked is not null')" 
 test "$(sql -c "select has_table_privilege('stitch_assist','workspace','SELECT') or has_table_privilege('stitch_backup','account','SELECT')")" = f
 export COMPOSE_PROJECT_NAME=$target_project
 cd "$root/$target_project"
-docker compose build migrate restore app
+docker compose build migrate restore app replay-erasures
 docker compose up -d --wait db media
 job migrate
 job provision-ops
@@ -567,11 +631,83 @@ SELECT count(*)=1 AND bool_and(NOT onboarded AND unit IS NULL)
 ROLLBACK;
 SQL
 )" = t
-unset RESTORE_IDENTITY RESTORE_SET
+test "$(sql -c 'select privacy_recovery_ready()')" = f
+export ERASED_WEARER="$(sql -c "select subject from attachment where object='$erase_wearer_key'")"
+export ERASED_WEARER_PHOTO="$erase_wearer_key"
+export ERASED_CONTACT="$(sql -c "select subject from attachment where object='$erase_contact_key'")"
+docker compose up -d --no-deps app
+curl -fsS --retry 12 --retry-all-errors --retry-delay 1 "$APP_ORIGIN/health/live" >/dev/null
+node "$browser_check" closed "$root/$source_project"
+ERASURE_REPLAY_DIR="$root/unsealed" refuse job replay-erasures
+test "$(sql -c 'select privacy_recovery_ready()')" = f
+ERASURE_REPLAY_DIR="$root/older-journal" refuse job replay-erasures
+test "$(sql -c 'select privacy_recovery_ready()')" = f
+test "$(sql -c "select count(*) from attachment where object in ('$erase_wearer_key','$erase_contact_key')")" = 2
+export ERASURE_REPLAY_DIR="$root/journal"
+node -e 'const fs=require("node:fs"); const source=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); source.archive=(source.archive[0]==="0"?"1":"0")+source.archive.slice(1); console.log(JSON.stringify(source))' "$ERASURE_CHECKPOINT" > "$root/wrong-archive-checkpoint"
+chmod a+r "$root/wrong-archive-checkpoint"
+ERASURE_CHECKPOINT="$root/wrong-archive-checkpoint" refuse job replay-erasures
+test "$(sql -c 'select privacy_recovery_ready()')" = f
+mkdir "$root/tampered"
+cp "$root/journal/.source-journal" "$root/tampered/"
+chmod a+rx "$root/tampered"
+ERASURE_REPLAY_DIR="$root/tampered" refuse job replay-erasures
+test "$(sql -c 'select privacy_recovery_ready()')" = f
+docker compose stop media
+refuse job replay-erasures
+test "$(sql -c 'select privacy_recovery_ready()')" = f
+test "$(sql -c "select count(*) from attachment where object in ('$erase_wearer_key','$erase_contact_key')")" = 2
+docker compose up -d --wait media
+job -e OBJECT="$key" -e SIZE="$bytes" -e CHECKSUM="$checksum" app bun --eval '
+import { download } from "./src/server/media/objects.ts";
+for (let attempt=0;;attempt++) {
+  try {
+    await download({object:process.env.OBJECT,bytes:Number(process.env.SIZE),checksum:process.env.CHECKSUM});
+    break;
+  } catch (error) {
+    if (attempt===9) throw error;
+    await Bun.sleep(500);
+  }
+}'
+job replay-erasures
+test "$(sql -c 'select privacy_recovery_ready()')" = t
+ERASURE_REPLAY_DIR="$root/older-journal" refuse job replay-erasures
+test "$(sql -c 'select privacy_recovery_ready()')" = f
+job replay-erasures
+test "$(sql -c 'select privacy_recovery_ready()')" = t
+test "$(sql -c "select count(*) from person where erased and name in ('Erased contact','Erased wearer') and phone=''")" = 2
+test "$(sql -c "select count(*) from person where not erased and name in ('Meena','Retained wearer test')")" = 2
+test "$(sql -c "select count(*) from attachment where object in ('$erase_wearer_key','$erase_contact_key')")" = 0
+test "$fitting_before" = "$(fitting_snapshot)"
+test "$cuts_before" = "$(cuts)"
+check_payments
+unset RESTORE_IDENTITY RESTORE_SET ERASURE_REPLAY_DIR ERASURE_CHECKPOINT
 sql -c 'BEGIN; ALTER ROLE stitch_restore NOLOGIN; ALTER ROLE stitch_app LOGIN; COMMIT'
 sql -c "select json_build_object('actor',actor,'workspace',workspace,'email','owner@example.test','approval',gen_random_uuid(),'independentlyVerified',true) from owner where actor<>'second'" >.secrets/request
 node ops/assist.mjs .secrets/reopen <.secrets/request
 docker compose up -d --no-deps app
 curl -fsS --retry 12 --retry-all-errors --retry-delay 1 "$APP_ORIGIN/health/ready" >/dev/null
 node "$browser_check" target "$root/$source_project"
-echo 'R10–R13, R21–R22: upgrade, scoped assistance, backup integrity and concurrent restore checks passed'
+# Exercise the redaction transaction on the full historical fixture with a
+# returned article, an original cut, a re-cut and fitting history. The
+# separate live and replay cases verify permanent deletion from both stores.
+test "$(sql <<'SQL'
+BEGIN;
+SELECT p.workspace AS studio,p.id AS subject,p.version,o.actor,gen_random_uuid() AS intent
+ FROM garment_cut c JOIN person p ON (p.workspace,p.id)=(c.workspace,c.wearer)
+ JOIN owner o ON o.workspace=c.workspace WHERE c.prior IS NOT NULL \gset
+SET LOCAL ROLE stitch_app;
+SET LOCAL app.workspace TO :'studio';
+SET LOCAL app.actor TO :'actor';
+SELECT apply_person_erasure(:'subject',:'intent',:'version',:'subject'||'/'||:'version');
+SET CONSTRAINTS ALL IMMEDIATE;
+RESET ROLE;
+SELECT archive_counts() IS NOT NULL AND
+ (SELECT count(*) FROM garment_cut WHERE wearer=:'subject' AND NOT snapshot ? 'name')=2 AND
+ NOT EXISTS(SELECT FROM fitting WHERE wearer=:'subject') AND
+ NOT EXISTS(SELECT FROM attachment WHERE subject=:'subject') AND
+ EXISTS(SELECT FROM order_money WHERE charges-received+returned-credits=170000);
+ROLLBACK;
+SQL
+)" = "$(printf 't\nt')"
+echo 'R10–R13, R21–R23: upgrade, scoped assistance, paired restore and erasure replay checks passed'

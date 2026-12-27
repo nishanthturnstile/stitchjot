@@ -24,6 +24,7 @@ export function Profile({
 	add,
 	photo,
 	archive,
+	privacy,
 }: {
 	record: RecordData;
 	title: Ref<HTMLHeadingElement>;
@@ -32,6 +33,7 @@ export function Profile({
 	add: () => void;
 	photo: () => void;
 	archive: () => void;
+	privacy: () => void;
 }) {
 	const { person, family, members, photos } = record;
 	const { archived } = family;
@@ -54,7 +56,7 @@ export function Profile({
 							{person.contact
 								? "Contact: " + family.name
 								: "Contact and wearer"}{" "}
-							· {family.phone}
+							{family.phone && " · " + family.phone}
 						</p>
 					</div>
 				</div>
@@ -78,7 +80,7 @@ export function Profile({
 					</div>
 				)}
 			</header>
-			{(members.length > 1 || !archived) && (
+			{(members.length > 1 || (!archived && !family.erased)) && (
 				<div className="client-bar client-family">
 					{members.length > 1 ? (
 						<div
@@ -106,7 +108,7 @@ export function Profile({
 					) : (
 						<span>Other wearers can share this contact.</span>
 					)}
-					{!archived && (
+					{!archived && !family.erased && (
 						<Button variant="ghost" onClick={add}>
 							<UserRoundPlus aria-hidden data-icon="inline-start" />
 							Add wearer
@@ -115,6 +117,9 @@ export function Profile({
 				</div>
 			)}
 			<div className="client-paper client-record">
+				<div className="client-actions">
+					<Button variant="outline" data-privacy-trigger onClick={privacy}>Privacy</Button>
+				</div>
 				<section>
 					<h2>Wearer notes</h2>
 					{person.preferences && (
@@ -136,7 +141,7 @@ export function Profile({
 				<section>
 					<div className="client-bar">
 						<h2>Contact details</h2>
-						{!archived && person.contact && editing(family)}
+						{!archived && !family.erased && person.contact && editing(family)}
 					</div>
 					<dl>
 						{[
@@ -184,14 +189,16 @@ export function Profile({
 					<OrderList key={person.id} wearer={person} />
 				</section>
 			</div>
-			<Button variant={archived ? "default" : "ghost"} onClick={archive}>
-				{archived ? (
-					<ArchiveRestore aria-hidden data-icon="inline-start" />
-				) : (
-					<Archive aria-hidden data-icon="inline-start" />
-				)}
-				{archived ? "Restore contact" : "Archive contact"}
-			</Button>
+			{!family.erased && (
+				<Button variant={archived ? "default" : "ghost"} onClick={archive}>
+					{archived ? (
+						<ArchiveRestore aria-hidden data-icon="inline-start" />
+					) : (
+						<Archive aria-hidden data-icon="inline-start" />
+					)}
+					{archived ? "Restore contact" : "Archive contact"}
+				</Button>
+			)}
 		</>
 	);
 }

@@ -187,7 +187,7 @@ function Receipt({
 							Record return
 						</Button>
 					)}
-					{material && (
+					{material && !job.erased && (
 						<Button
 							variant="outline"
 							data-property-trigger={"assess-" + id}
@@ -196,7 +196,7 @@ function Receipt({
 							Check material
 						</Button>
 					)}
-					{!job.archived && !job.minor && owner && !owner.minor && (
+					{!job.erased && !job.archived && !job.minor && owner && !owner.minor && !owner.erased && (
 						<Button
 							variant="ghost"
 							data-property-trigger={"photo-" + id}
@@ -260,7 +260,7 @@ export function Property({
 						</Button>
 					)}
 				</div>
-				{job.booked && job.quantity === 1 && edit && !job.archived && (
+				{job.booked && job.quantity === 1 && edit && !job.archived && !job.erased && (
 					<Button
 						data-property-trigger="receive"
 						onClick={() => edit({ action: "receive" })}
@@ -298,13 +298,13 @@ export function Property({
 								</div>
 							</details>
 						)}
-						{(stock.length > 0 || (edit && !job.archived)) && (
+						{(stock.length > 0 || (edit && !job.archived && !job.erased)) && (
 							<>
 								<h3>Studio cloth</h3>
 								{stock.map((article) => (
 									<Receipt key={article.id} {...{ article, job, edit }} />
 								))}
-								{edit && !job.archived && (
+								{edit && !job.archived && !job.erased && (
 									<Button
 										variant="outline"
 										data-property-trigger="stock"
@@ -345,7 +345,7 @@ export function Property({
 										</b>
 									</span>
 								</p>
-								{edit && (
+								{edit && !job.erased && (
 									<Button
 										variant="ghost"
 										aria-label={"Update " + s.name}
@@ -357,7 +357,7 @@ export function Property({
 								)}
 							</div>
 						))}
-						{edit && (
+						{edit && !job.erased && (
 							<Button
 								variant="outline"
 								data-property-trigger="supply"

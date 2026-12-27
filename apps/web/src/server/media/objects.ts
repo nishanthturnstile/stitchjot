@@ -3,6 +3,7 @@ import {
 	S3ServiceException,
 	GetObjectCommand,
 	HeadObjectCommand,
+	ListObjectVersionsCommand,
 	PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { storage, Bucket } from "./client";
@@ -61,6 +62,50 @@ export async function removeIfPresent(Key: string) {
 		}
 		await s3.send(new DeleteObjectCommand({ Bucket, Key }));
 		return true;
+	} finally {
+		s3.destroy();
+	}
+}
+
+export async function eraseObject(Key: string) {
+	const s3 = storage();
+	try {
+		async function present() {
+			try {
+				await s3.send(new HeadObjectCommand({ Bucket, Key }));
+				return true;
+			} catch (error) {
+				if (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 404) return false;
+				throw error;
+			}
+		}
+		async function versions() {
+			const ids: string[] = [];
+			let keyMarker: string | undefined;
+			let versionMarker: string | undefined;
+			for (;;) {
+				const page = await s3.send(new ListObjectVersionsCommand({
+					Bucket, Prefix: Key, KeyMarker: keyMarker, VersionIdMarker: versionMarker,
+				}));
+				for (const version of [...(page.Versions ?? []), ...(page.DeleteMarkers ?? [])]) {
+					if (version.Key !== Key) continue;
+					if (!version.VersionId) throw Error("Missing storage version identity");
+					ids.push(version.VersionId);
+				}
+				if (!page.IsTruncated) return ids;
+				if (!page.NextKeyMarker ||
+					(page.NextKeyMarker === keyMarker && page.NextVersionIdMarker === versionMarker))
+					throw Error("Missing storage continuation");
+				keyMarker = page.NextKeyMarker;
+				versionMarker = page.NextVersionIdMarker;
+			}
+		}
+		const retained = await versions();
+		for (const VersionId of retained)
+			await s3.send(new DeleteObjectCommand({ Bucket, Key, VersionId }));
+		if (!retained.length && await present())
+			await s3.send(new DeleteObjectCommand({ Bucket, Key }));
+		if ((await versions()).length || await present()) throw Error("Object or its versions remain");
 	} finally {
 		s3.destroy();
 	}

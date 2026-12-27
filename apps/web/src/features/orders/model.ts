@@ -418,6 +418,7 @@ export type Brief = Pick<
 		job: string;
 	} | null;
 	hasPreparation?: boolean;
+	erased?: boolean;
 	preparationStatus?:
 		| "Incomplete"
 		| "Enough to estimate"

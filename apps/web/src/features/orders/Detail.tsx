@@ -515,10 +515,10 @@ export function Detail({
 									{o.booked ? "Edit details" : "Edit draft"}
 								</Button>
 							)}
-							{o.wearer && o.job && (!done || o.currentCut) && (
+							{!o.erased && o.wearer && o.job && (!done || o.currentCut) && (
 								<Cuts key={"cut:" + o.item + o.wearer} job={o} />
 							)}
-							{o.wearer && o.job && (
+							{!o.erased && o.wearer && o.job && (
 								<Measurements
 									key={"body:" + o.item + o.wearer}
 									wearer={o.wearer}
@@ -696,7 +696,7 @@ export function Detail({
 						Reference photos
 						{order.items.length > 1 ? " · Item " + (selected + 1) : ""}
 					</h2>
-					{o.wearer && !o.minor && !o.archived && (
+					{!o.erased && o.wearer && !o.minor && !o.archived && (
 						<Button
 							variant="outline"
 							data-return="photo"

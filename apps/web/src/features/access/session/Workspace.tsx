@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
 import { useEffect, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { pendingSheet } from "../recovery/pending";
 import { Outlet, useRouter } from "@tanstack/react-router";
 import { LogOut } from "lucide-react";
@@ -10,6 +10,9 @@ import { read, settings } from "../../studio/workspace/api";
 import { subscribeToOverview } from "../../overview/updates";
 import { Brand } from "@/ui/Brand";
 import { Navigation } from "./Navigation";
+import { pendingErasure } from "../../clients/privacy/request";
+import { erasureQueue } from "../../clients/privacy/api";
+import { ErasureRecovery } from "../../clients/privacy/Privacy";
 const pending = "pending-unit";
 function clear() {
 	pendingSheet.clear();
@@ -17,6 +20,7 @@ function clear() {
 	sessionStorage.removeItem("pending-studio");
 	sessionStorage.removeItem("pending-client");
 	sessionStorage.removeItem("pending-order");
+	sessionStorage.removeItem(pendingErasure);
 	document.body.hidden = true;
 	location.replace("/sign-in");
 }
@@ -31,6 +35,19 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 	const [locked, lock] = useState(localStorage.getItem("signing-out") !== null);
 	const [waiting, wait] = useState(false);
 	const [blocked, block] = useState(false);
+	const [recovered, acknowledgeRecovery] = useState(false);
+	const privacy = useQuery(erasureQueue(entry, ready && !locked));
+	const recovery = privacy.data?.status === "available" ? privacy.data : undefined;
+	useEffect(() => {
+		if (recovery?.fenced) acknowledgeRecovery(false);
+	}, [recovery?.fenced]);
+
+	function finishRecovery() {
+		acknowledgeRecovery(true);
+		localStorage.setItem("stitch-privacy:" + entry, crypto.randomUUID());
+		query.removeQueries({ queryKey: [entry], type: "inactive" });
+		void query.invalidateQueries({ queryKey: [entry] });
+	}
 	useEffect(() => {
 		if (ready && !locked) return subscribeToOverview(query, entry);
 	}, [entry, locked, query, ready]);
@@ -43,6 +60,7 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 		sessionStorage.removeItem("pending-studio");
 		sessionStorage.removeItem("pending-client");
 		sessionStorage.removeItem("pending-order");
+		sessionStorage.removeItem(pendingErasure);
 		localStorage.setItem("signing-out", "1");
 		try {
 			const result = await auth.signOut();
@@ -60,6 +78,7 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 			sessionStorage.removeItem("pending-studio");
 			sessionStorage.removeItem("pending-client");
 			sessionStorage.removeItem("pending-order");
+			sessionStorage.removeItem(pendingErasure);
 		}
 		if ("serviceWorker" in navigator && import.meta.env.PROD)
 			void navigator.serviceWorker.register("/sw.js");
@@ -106,6 +125,11 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 			mask(false);
 		}
 		function storage(e: StorageEvent) {
+			if (e.key === "stitch-privacy:" + entry) {
+				const filters = { queryKey: [entry] };
+				query.removeQueries({ ...filters, type: "inactive" });
+				void query.cancelQueries(filters).then(() => query.invalidateQueries(filters));
+			}
 			if (
 				e.key === "signed-in" ||
 				e.key === "signed-out" ||
@@ -243,7 +267,30 @@ export function Workspace({ entry, ready }: { entry: string; ready: boolean }) {
 					</header>
 				)}
 				{ready && <Navigation />}
-				<Outlet />
+				{ready && !recovery ? (
+					<main className="access-page">
+						<section>
+							{privacy.isPending ? "Checking private records…" : (
+								<>
+									<p>Couldn’t check erasure status.</p>
+									<Button onClick={() => void privacy.refetch()}>Retry</Button>
+								</>
+							)}
+						</section>
+					</main>
+				) : recovery?.fenced ? (
+					<main className="access-page">
+						<section>
+							<p>Private records are paused until the confirmed erasure is applied.</p>
+							<ErasureRecovery initial="pending" confirmedCommand={recovery.commands[0]} onChanged={finishRecovery} />
+						</section>
+					</main>
+				) : (
+					<>
+						{recovered && <p role="status">Erasure complete. Private records are available again.</p>}
+						<Outlet />
+					</>
+				)}
 			</div>
 		</>
 	);

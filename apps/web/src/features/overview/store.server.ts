@@ -25,7 +25,8 @@ async function workload(c: Context, weeks: string[]) {
 	const { rows } = await c.tx.query<{ week: string; pieces: number }>(
 		`select date_trunc('week',i.delivery::timestamp)::date::text as week,sum(i.quantity)::float8 as pieces
 		 from order_item i join work_order o on (o.workspace,o.id)=(i.workspace,i.order_id)
-		 where i.workspace=$1 and o.booked is not null and ${sewing}
+		 join person p on (p.workspace,p.id)=(i.workspace,i.wearer)
+		 where i.workspace=$1 and o.booked is not null and not p.erased and ${sewing}
 		  and date_trunc('week',i.delivery::timestamp)::date=any($2::date[])
 		 group by 1`,
 		[c.workspace, weeks],
@@ -44,8 +45,9 @@ export async function forecast(c: Context, request: ForecastRequest) {
 	const saved = request.order ? (await c.tx.query<{
 		item: string; delivery: string; quantity: number; sewing: boolean;
 	}>(
-		`select i.id as item,coalesce(i.delivery::text,'') as delivery,i.quantity,${sewing} as sewing
-		 from order_item i where (workspace,order_id)=($1,$2)`,
+		`select i.id as item,coalesce(i.delivery::text,'') as delivery,i.quantity,${sewing} and not coalesce(p.erased,false) as sewing
+		 from order_item i left join person p on (p.workspace,p.id)=(i.workspace,i.wearer)
+		 where (i.workspace,i.order_id)=($1,$2)`,
 		[c.workspace, request.order],
 	)).rows : [];
 	const ids = new Set(saved.map((row) => row.item));
@@ -94,7 +96,7 @@ async function workRows(c: Context): Promise<Overview["work"]> {
 		   and a.returned is null and a.kind <> 'Sample garment') as materials
 		 from order_item i join work_order o on (o.workspace,o.id)=(i.workspace,i.order_id)
 		 join person p on (p.workspace,p.id)=(i.workspace,i.wearer)
-		 where i.workspace=$1 and o.booked is not null and ${active}
+		 where i.workspace=$1 and o.booked is not null and not p.erased and ${active}
 		 order by i.delivery,i.trial,o.id,i.position`,
 		[c.workspace],
 	);

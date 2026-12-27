@@ -6,7 +6,7 @@ DECLARE
   studios bigint := (SELECT count(*) FROM public.workspace);
   mappings bigint := (SELECT count(*) FROM public.owner);
 BEGIN
-  IF NOT EXISTS(SELECT FROM public.foundation_version WHERE version=22 AND public.piece_integrity_ready() AND public.fitting_integrity_ready())
+  IF NOT EXISTS(SELECT FROM public.foundation_version WHERE version=23 AND public.piece_integrity_ready() AND public.fitting_integrity_ready())
      OR identities<>mappings OR studios<>mappings
      OR EXISTS(SELECT FROM public.receipt r LEFT JOIN public.owner o
                ON o.actor=r.actor AND o.workspace=r.workspace WHERE o.actor IS NULL)
@@ -153,6 +153,8 @@ GRANT EXECUTE ON FUNCTION public.visible_archive_counts() TO stitch_backup,stitc
 -- Also applied by checks-only when upgrading an already provisioned v4 project.
 GRANT SELECT ON person,photo_consent,work_order,order_item,item_event,usual_rate,price_quote,price_line,price_allocation,payment,customer_property,item_supply,sitting,sample_revision,preparation,garment_cut,fitting,repeat_work,attachment TO stitch_backup;
 GRANT SELECT,INSERT ON person,photo_consent,work_order,order_item,item_event,usual_rate,price_quote,price_line,price_allocation,payment,customer_property,item_supply,sitting,sample_revision,preparation,garment_cut,fitting,repeat_work,attachment TO stitch_restore;
+GRANT EXECUTE ON FUNCTION public.replay_person_erasure(uuid,uuid), public.finish_person_replay() TO stitch_restore;
+GRANT EXECUTE ON FUNCTION public.privacy_recovery_ready() TO stitch_restore;
 DO $$
 DECLARE rel text;
 BEGIN
@@ -165,3 +167,5 @@ BEGIN
 END $$;
 
 GRANT SELECT ON current_quote,current_share,order_money TO stitch_restore;
+GRANT EXECUTE ON FUNCTION public.finish_replayed_erasure(uuid,uuid,uuid) TO stitch_restore;
+GRANT EXECUTE ON FUNCTION public.mark_privacy_archive_loaded(text), public.begin_person_replay() TO stitch_restore;

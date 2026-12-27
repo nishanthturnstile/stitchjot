@@ -38,7 +38,7 @@ test("scoped transactions, lost reply, forged scope, rollback and concurrent sav
 					"select count(*)::int as n from drizzle.__drizzle_migrations",
 				)
 			).rows[0].n,
-		).toBe(23);
+		).toBe(25);
 		expect((await admin.query("select 1 from owner")).rowCount).toBe(0);
 		for (const id of [a, b]) {
 			await admin.query(

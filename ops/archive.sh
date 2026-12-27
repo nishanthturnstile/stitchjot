@@ -22,7 +22,8 @@ BEGIN
        AND current_user=ANY(roles) AND qual='true')<>23
  OR EXISTS (SELECT FROM pg_policies WHERE schemaname='public'
        AND tablename IN ('user','workspace','owner','receipt','operator_audit','person','photo_consent','work_order','order_item','item_event','usual_rate','price_quote','price_line','price_allocation','payment','customer_property','item_supply','sitting','sample_revision','preparation','garment_cut','fitting','repeat_work','attachment')
-       AND cmd IN ('ALL','SELECT') AND permissive='RESTRICTIVE')
+       AND cmd IN ('ALL','SELECT') AND permissive='RESTRICTIVE'
+       AND (current_user=ANY(roles) OR 'public'=ANY(roles)))
  OR public.archive_counts()<>public.visible_archive_counts()
  THEN RAISE EXCEPTION 'Backup visibility or counts differ'; END IF;
 END $$;
@@ -59,6 +60,7 @@ SQL
   cd /archive
   actual=$(sha256sum studio.age counts.age manifest.age; find objects -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum)
   test "$actual" = "$(cat SHA256SUMS)"
+  export RESTORE_ARCHIVE_DIGEST=$(sha256sum SHA256SUMS | cut -d ' ' -f1)
   decrypt() { age -d -i /run/secrets/identity "$1"; }
   counts=$(decrypt counts.age)
   [[ $counts =~ ^[0-9]+(,[0-9]+){23}$ ]]
@@ -74,6 +76,7 @@ DO $$
 BEGIN
  IF public.archive_counts()<>'0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0'
     OR EXISTS(SELECT FROM pg_roles WHERE rolname='stitch_app' AND rolcanlogin)
+    OR public.privacy_recovery_ready()
  THEN RAISE EXCEPTION 'Target must be isolated and empty'; END IF;
 END $$;
 SQL
@@ -92,6 +95,8 @@ BEGIN
 END $$;
 SET CONSTRAINTS ALL IMMEDIATE;
 \copy (select object,bytes,checksum,subject,id from public.attachment order by object) to program 'bash /objects.sh restore'
+\getenv inventory RESTORE_ARCHIVE_DIGEST
+SELECT public.mark_privacy_archive_loaded(:'inventory');
 COMMIT;
 SQL
   } | psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate >/dev/null

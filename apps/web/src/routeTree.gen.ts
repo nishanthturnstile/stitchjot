@@ -20,6 +20,7 @@ import { Route as WorkspaceSignInRouteImport } from "./routes/_workspace.sign-in
 import { Route as WorkspaceSignUpRouteImport } from "./routes/_workspace.sign-up";
 import { Route as WorkspaceStudioRouteImport } from "./routes/_workspace.studio";
 import { Route as ApiAttachmentsRouteImport } from "./routes/api.attachments";
+import { Route as ApiPersonExportRouteImport } from "./routes/api.person-export";
 import { Route as HealthLiveRouteImport } from "./routes/health.live";
 import { Route as HealthReadyRouteImport } from "./routes/health.ready";
 import { Route as ApiAttachmentsIdRouteImport } from "./routes/api.attachments.$id";
@@ -79,6 +80,11 @@ const ApiAttachmentsRoute = ApiAttachmentsRouteImport.update({
 	path: "/api/attachments",
 	getParentRoute: () => rootRouteImport,
 } as any);
+const ApiPersonExportRoute = ApiPersonExportRouteImport.update({
+	id: "/api/person-export",
+	path: "/api/person-export",
+	getParentRoute: () => rootRouteImport,
+} as any);
 const HealthLiveRoute = HealthLiveRouteImport.update({
 	id: "/health/live",
 	path: "/health/live",
@@ -111,6 +117,7 @@ export interface FileRoutesByFullPath {
 	"/sign-up": typeof WorkspaceSignUpRoute;
 	"/studio": typeof WorkspaceStudioRoute;
 	"/api/attachments": typeof ApiAttachmentsRouteWithChildren;
+	"/api/person-export": typeof ApiPersonExportRoute;
 	"/health/live": typeof HealthLiveRoute;
 	"/health/ready": typeof HealthReadyRoute;
 	"/api/attachments/$id": typeof ApiAttachmentsIdRoute;
@@ -127,6 +134,7 @@ export interface FileRoutesByTo {
 	"/sign-up": typeof WorkspaceSignUpRoute;
 	"/studio": typeof WorkspaceStudioRoute;
 	"/api/attachments": typeof ApiAttachmentsRouteWithChildren;
+	"/api/person-export": typeof ApiPersonExportRoute;
 	"/health/live": typeof HealthLiveRoute;
 	"/health/ready": typeof HealthReadyRoute;
 	"/api/attachments/$id": typeof ApiAttachmentsIdRoute;
@@ -145,6 +153,7 @@ export interface FileRoutesById {
 	"/_workspace/sign-up": typeof WorkspaceSignUpRoute;
 	"/_workspace/studio": typeof WorkspaceStudioRoute;
 	"/api/attachments": typeof ApiAttachmentsRouteWithChildren;
+	"/api/person-export": typeof ApiPersonExportRoute;
 	"/health/live": typeof HealthLiveRoute;
 	"/health/ready": typeof HealthReadyRoute;
 	"/api/attachments/$id": typeof ApiAttachmentsIdRoute;
@@ -163,6 +172,7 @@ export interface FileRouteTypes {
 		| "/sign-up"
 		| "/studio"
 		| "/api/attachments"
+		| "/api/person-export"
 		| "/health/live"
 		| "/health/ready"
 		| "/api/attachments/$id"
@@ -179,6 +189,7 @@ export interface FileRouteTypes {
 		| "/sign-up"
 		| "/studio"
 		| "/api/attachments"
+		| "/api/person-export"
 		| "/health/live"
 		| "/health/ready"
 		| "/api/attachments/$id"
@@ -196,6 +207,7 @@ export interface FileRouteTypes {
 		| "/_workspace/sign-up"
 		| "/_workspace/studio"
 		| "/api/attachments"
+		| "/api/person-export"
 		| "/health/live"
 		| "/health/ready"
 		| "/api/attachments/$id"
@@ -206,6 +218,7 @@ export interface RootRouteChildren {
 	IndexRoute: typeof IndexRoute;
 	WorkspaceRoute: typeof WorkspaceRouteWithChildren;
 	ApiAttachmentsRoute: typeof ApiAttachmentsRouteWithChildren;
+	ApiPersonExportRoute: typeof ApiPersonExportRoute;
 	HealthLiveRoute: typeof HealthLiveRoute;
 	HealthReadyRoute: typeof HealthReadyRoute;
 	ApiAuthSplatRoute: typeof ApiAuthSplatRoute;
@@ -290,6 +303,13 @@ declare module "@tanstack/react-router" {
 			preLoaderRoute: typeof ApiAttachmentsRouteImport;
 			parentRoute: typeof rootRouteImport;
 		};
+		"/api/person-export": {
+			id: "/api/person-export";
+			path: "/api/person-export";
+			fullPath: "/api/person-export";
+			preLoaderRoute: typeof ApiPersonExportRouteImport;
+			parentRoute: typeof rootRouteImport;
+		};
 		"/health/live": {
 			id: "/health/live";
 			path: "/health/live";
@@ -363,6 +383,7 @@ const rootRouteChildren: RootRouteChildren = {
 	IndexRoute: IndexRoute,
 	WorkspaceRoute: WorkspaceRouteWithChildren,
 	ApiAttachmentsRoute: ApiAttachmentsRouteWithChildren,
+	ApiPersonExportRoute: ApiPersonExportRoute,
 	HealthLiveRoute: HealthLiveRoute,
 	HealthReadyRoute: HealthReadyRoute,
 	ApiAuthSplatRoute: ApiAuthSplatRoute,

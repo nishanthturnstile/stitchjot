@@ -64,8 +64,8 @@ export type Cancellation = z.infer<typeof cancellationInput>;
 export function pieceStage(piece: Pick<Brief, "progress" | "currentCut">) {
 	return piece.progress ?? (piece.currentCut ? "Cut" : "Booked");
 }
-export function closed(piece: Pick<Brief, "progress">) {
-	return piece.progress === "Delivered" || piece.progress === "Cancelled";
+export function closed(piece: Pick<Brief, "progress" | "erased">) {
+	return !!piece.erased || piece.progress === "Delivered" || piece.progress === "Cancelled";
 }
 export function orderStage(booked: boolean, pieces: Brief[]) {
 	if (!booked) return "Draft";
@@ -82,7 +82,7 @@ export function orderStage(booked: boolean, pieces: Brief[]) {
 	return stages.every((s) => s === "Booked") ? "Booked" : "In progress";
 }
 export function nextSteps(item: Brief, noCut: boolean): Step[] {
-	if (item.hold || item.quantity !== 1) return [];
+	if (item.erased || item.hold || item.quantity !== 1) return [];
 	switch (pieceStage(item)) {
 		case "Booked":
 			return noCut ? ["stitch"] : [];
@@ -99,7 +99,7 @@ export function nextSteps(item: Brief, noCut: boolean): Step[] {
 	}
 }
 export function canDeliver(item: Brief) {
-	return item.progress === "Ready" && !item.hold && item.quantity === 1;
+	return !item.erased && item.progress === "Ready" && !item.hold && item.quantity === 1;
 }
 export function bookingAfterWork(
 	order: Pick<Order, "firstWorkDay">,

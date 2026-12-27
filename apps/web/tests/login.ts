@@ -23,6 +23,6 @@ export async function login(page: Page) {
 		await page.getByText("Open dashboard").click();
 	}
 	await expect(page.getByRole("heading", { name: /Welcome,/ })).toBeVisible();
-	await page.getByRole("navigation").getByText("Settings").click();
+	await page.getByRole("navigation").getByRole("link", { name: "Settings", exact: true }).click();
 	await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
 }

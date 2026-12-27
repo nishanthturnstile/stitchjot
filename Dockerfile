@@ -4,6 +4,7 @@ COPY package.json pnpm*.yaml ./
 COPY apps/web/package.json apps/web/
 RUN npm install -g pnpm@12.23.0 && pnpm install --frozen-lockfile
 COPY apps/web apps/web
+RUN mkdir /erasures
 WORKDIR /work/apps/web
 FROM tooling AS migrate
 CMD ["node","src/server/migrate.ts"]
@@ -17,5 +18,6 @@ COPY --from=build /work/apps/web/node_modules node_modules
 COPY --from=build /work/apps/web/.output .output
 COPY apps/web/src/server src/server
 COPY apps/web/package.json .
+RUN mkdir /erasures && chown bun:bun /erasures
 USER bun
 CMD ["sh","-c","bun src/server/preflight.ts && exec bun run ./.output/server/index.mjs"]

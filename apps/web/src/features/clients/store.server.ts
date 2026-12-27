@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { scope, transaction, live } from "../../server/transaction";
+import { pendingErasures } from "../../server/privacy/pending";
 import {
 	digits,
 	contactsPerPage,
@@ -18,12 +19,12 @@ export const visiblePhoto = `
  from attachment a
  join photo_consent c on (c.workspace,c.subject,c.id)=(a.workspace,a.subject,a.id)
  join person p on (p.workspace,p.id)=(a.workspace,a.subject)
- where a.workspace=$1 and a.id=$2 and a.active and c.capture and not p.minor
+ where a.workspace=$1 and a.id=$2 and a.active and c.capture and not p.minor and not p.erased
  and (a.article is null or exists (
   select from customer_property article
   join person wearer on (wearer.workspace,wearer.id)=(article.workspace,article.wearer)
   where (article.workspace,article.item,article.id)=(a.workspace,a.item,a.article)
-  and not wearer.minor
+  and not wearer.minor and not wearer.erased
  ))`;
 
 export type Identity = { actor: string; session: string };
@@ -33,6 +34,7 @@ export function run<T>(
 	user: Identity,
 	write: boolean,
 	work: (c: Context) => Promise<T>,
+	mode?: "erasure-recovery",
 ) {
 	return transaction(pool, async (tx) => {
 		const access = await scope(tx, user.actor, write);
@@ -46,7 +48,14 @@ export function run<T>(
 			).rowCount
 		)
 			return { status: "denied" } as const;
-		return work({ tx, workspace: access.workspace, actor: user.actor });
+		const { workspace } = access;
+		const actor = user.actor;
+		if (!mode && (await pendingErasures(tx, workspace, actor)).fenced)
+			throw Error("Private records awaiting erasure recovery");
+		const result = await work({ tx, workspace, actor });
+		if (!write && !mode && (await pendingErasures(tx, workspace, actor)).fenced)
+			throw Error("Private records awaiting erasure recovery");
+		return result;
 	});
 }
 export function fingerprint(input: Edit | Photo) {
@@ -111,11 +120,11 @@ export async function record(
 	);
 	return { status: "saved", op: input.op, id, version };
 }
-export async function person({ tx, workspace }: Context, id: string) {
+export async function person({ tx, workspace }: Context, id: string, includeErased = false) {
 	return (
 		await tx.query<Person>(
-			"select id,contact,name,phone,email,address,whatsapp,preferences,instructions,minor,version,archived is not null as archived from person where workspace=$1 and id=$2",
-			[workspace, id],
+			"select id,contact,name,phone,email,address,whatsapp,preferences,instructions,minor,version,erased,archived is not null as archived from person where workspace=$1 and id=$2 and ($3 or not erased)",
+			[workspace, id, includeErased],
 		)
 	).rows[0];
 }
@@ -126,8 +135,9 @@ export async function clients(c: Context, q: RequestData): Promise<Result> {
 		const matches = await tx.query<{ id: string }>(
 			`select f.id from person f
  where f.workspace=$1 and f.root and (f.archived is not null)=$2 and
+ (not f.erased or exists(select from person m where m.workspace=f.workspace and m.contact=f.id and not m.erased)) and
  ($3='' or ($4<>'' and strpos(f.digits,$4)>0) or strpos(lower(f.name),lower($3))>0
- or exists(select from person m where m.workspace=f.workspace and m.contact=f.id and strpos(lower(m.name),lower($3))>0))
+ or exists(select from person m where m.workspace=f.workspace and m.contact=f.id and not m.erased and strpos(lower(m.name),lower($3))>0))
  order by lower(f.name),f.id limit $5 offset $6`,
 			[
 				workspace,
@@ -142,7 +152,7 @@ export async function clients(c: Context, q: RequestData): Promise<Result> {
 		const rows = await tx.query<Summary>(
 			`select p.id,p.contact,p.name,f.name as family,f.phone
  from person f join person p on p.workspace=f.workspace and (p.id=f.id or p.contact=f.id)
- where f.workspace=$1 and f.id=any($2::uuid[]) and (f.archived is not null)=$3
+ where f.workspace=$1 and f.id=any($2::uuid[]) and (f.archived is not null)=$3 and not p.erased
  order by lower(f.name),f.id,p.root desc,lower(p.name),p.id`,
 			[workspace, ids, q.archived],
 		);
@@ -155,12 +165,12 @@ export async function clients(c: Context, q: RequestData): Promise<Result> {
 	if (q.op === "open") {
 		const p = await person(c, q.id);
 		if (!p) return { status: "missing" };
-		const family = p.contact ? await person(c, p.contact) : p;
+		const family = p.contact ? await person(c, p.contact, true) : p;
 		if (!family) return { status: "missing" };
 		// Siblings share a contact, not necessarily a unique phone number.
 		const members = (
 			await tx.query<Pick<Person, "id" | "name">>(
-				"select id,name from person where workspace=$1 and (id=$2 or contact=$2) order by root desc,lower(name),id",
+				"select id,name from person where workspace=$1 and (id=$2 or contact=$2) and not erased order by root desc,lower(name),id",
 				[workspace, family.id],
 			)
 		).rows;
@@ -192,7 +202,7 @@ export async function clients(c: Context, q: RequestData): Promise<Result> {
 	if (existing && (existing.contact !== q.contact || existing.archived))
 		return { status: "blocked" };
 	if (q.contact) {
-		const family = await person(c, q.contact);
+		const family = await person(c, q.contact, !!q.id);
 		if (!family || family.contact || family.archived)
 			return { status: "blocked" };
 		if (!q.id && family.version !== q.version) return { status: "conflict" };

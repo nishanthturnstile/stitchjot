@@ -26,7 +26,7 @@ export async function eligible(
 	if (old) return old;
 	const p = await person(c, q.id);
 	if (!p || p.minor || p.archived || !q.capture) return { status: "blocked" };
-	if (p.contact && (await person(c, p.contact))?.archived !== false)
+	if (p.contact && (await person(c, p.contact, true))?.archived !== false)
 		return { status: "blocked" };
 	if (q.order) {
 		const match = (
@@ -34,7 +34,7 @@ export async function eligible(
 				`select o.version from order_item i
  join work_order o on (o.workspace,o.id)=(i.workspace,i.order_id)
  join person wearer on (wearer.workspace,wearer.id)=(i.workspace,i.wearer)
- where i.workspace=$1 and i.id=$2 and not wearer.minor and
+ where i.workspace=$1 and i.id=$2 and not wearer.minor and not wearer.erased and
  (($4::uuid is null and i.wearer=$3) or exists(
   select from customer_property a where
   (a.workspace,a.item,a.id,a.owner)=(i.workspace,i.id,$4,$3) and a.returned is null

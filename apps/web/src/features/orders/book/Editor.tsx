@@ -133,7 +133,10 @@ export function Editor({
 	const originalItem = original?.items[index];
 	const isClosed = !!originalItem && closed(originalItem);
 	const lockContact = original?.items.some((i) => closed(i) || !!i.repairOf || i.hasRepeat || i.hasFitting);
-	const [person, select] = useState(original?.contact || wearer || "");
+	const [person, select] = useState(() => {
+		const remaining = original?.items.find((item) => item.wearer && !item.erased);
+		return remaining?.wearer || original?.contact || wearer || "";
+	});
 	const [picking, pick] = useState(false);
 	const [review, setReview] = useState(startReview);
 	const [expanded, expand] = useState(() => hasNotes(entry[index]!));

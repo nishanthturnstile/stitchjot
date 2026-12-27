@@ -8,6 +8,10 @@ import { Spinner } from "@/ui/spinner";
 import { lost } from "../access/session/Workspace";
 import { clientAction } from "./api";
 import { Profile } from "./Profile";
+import { ErasureRecovery, Privacy } from "./privacy/Privacy";
+import { pendingErasure } from "./privacy/request";
+import { erasureQueue } from "./privacy/api";
+import { overviewChanged } from "../overview/updates";
 import { Directory } from "./find/Directory";
 import { Editor, type Target } from "./save/Editor";
 import { Photo, sendPhoto } from "./reference-photo/Photo";
@@ -20,7 +24,7 @@ import {
 
 type Task =
 	| { mode: "edit"; target: Target }
-	| { mode: "photo" | "archive"; person: Person };
+	| { mode: "photo" | "archive" | "privacy"; person: Person };
 type Attempt = { command: string; send: () => Promise<Result> };
 export function Clients({
 	id,
@@ -34,8 +38,11 @@ export function Clients({
 		select: (c) => c.entry,
 	});
 	const cache = useQueryClient();
+	const privacy = useQuery(erasureQueue(workspace));
+	const confirmedErasure = privacy.data?.status === "available" ? privacy.data.commands[0] : undefined;
 	const [archived, filter] = useState(false);
 	const [task, edit] = useState<Task>();
+	const [erased, markErased] = useState(false);
 	const [message, say] = useState("");
 	const [latest, compare] = useState<Person>();
 	const [saved, setSaved] = useState(false);
@@ -45,6 +52,7 @@ export function Clients({
 	const working = useRef(false);
 	const dirty = useRef(false);
 	const origin = useRef<{ id?: string; top: number } | null>(null);
+	const returningFromPrivacy = useRef(false);
 	const title = useRef<HTMLHeadingElement>(null);
 	const feedback = useRef<HTMLDivElement>(null);
 	const changes = useRef<BroadcastChannel | null>(null);
@@ -97,6 +105,9 @@ export function Clients({
 		},
 	});
 	const data = detail.data;
+	const privacyInvalidated = task?.mode !== "privacy" ? undefined
+		: detail.error?.message === "missing" ? "missing"
+		: data && data.person.version !== task.person.version ? "changed" : undefined;
 	const blockedPhoto =
 		task?.mode === "photo" &&
 		(data?.person.minor ||
@@ -117,6 +128,11 @@ export function Clients({
 		if (pending || (task && message)) return;
 		if (task || id) {
 			return focusWhenVisible(() => {
+				if (!task && returningFromPrivacy.current && data && !detail.isError) {
+					returningFromPrivacy.current = false;
+					document.querySelector<HTMLElement>("[data-privacy-trigger]")?.focus();
+					return;
+				}
 				window.scrollTo(0, 0);
 				title.current?.focus({ preventScroll: true });
 			});
@@ -150,11 +166,30 @@ export function Clients({
 		dirty.current = false;
 		setSaved(false);
 		edit(t);
+		markErased(false);
 		compare(undefined);
 		say("");
 	}
+	function privacyChanged(changed = true) {
+		if (changed) markErased(true);
+		changes.current?.postMessage("refresh");
+		localStorage.setItem("stitch-privacy:" + workspace, crypto.randomUUID());
+		cache.removeQueries({ queryKey: [workspace], type: "inactive" });
+		void cache.cancelQueries({ queryKey: [workspace] }).then(
+			() => cache.invalidateQueries({ queryKey: [workspace] }),
+		);
+		overviewChanged(cache, workspace);
+	}
 	function cancel() {
 		if (dirty.current && !confirm("Discard unsaved changes?")) return;
+		if (task?.mode === "privacy") {
+			if (erased || privacyInvalidated === "missing") {
+				begin();
+				open();
+				return;
+			}
+			returningFromPrivacy.current = true;
+		}
 		begin();
 		if (id) void detail.refetch();
 	}
@@ -317,6 +352,10 @@ export function Clients({
 					</div>
 				)}
 			</div>
+			{!task && (erased || confirmedErasure || sessionStorage.getItem(pendingErasure)) && (
+				<ErasureRecovery onChanged={privacyChanged} confirmedCommand={confirmedErasure}
+					initial={confirmedErasure ? "pending" : undefined} />
+			)}
 			{/* Keep the in-memory query and page, never put search text in the URL. */}
 			<div hidden={!!id || !!task} inert={locked}>
 				<Directory
@@ -339,7 +378,7 @@ export function Clients({
 				<section
 					className="client-task"
 					onChangeCapture={() => {
-						dirty.current = true;
+						if (task.mode === "edit" || task.mode === "photo") dirty.current = true;
 					}}
 					onKeyDown={(event) => {
 						if (event.key === "Escape" && !locked) cancel();
@@ -347,7 +386,8 @@ export function Clients({
 				>
 					<Button variant="ghost" disabled={locked} onClick={cancel}>
 						<ArrowLeft aria-hidden data-icon="inline-start" />
-						{id ? "Back to profile" : "Clients"}
+						{id && !(task.mode === "privacy" && (erased || privacyInvalidated === "missing"))
+							? "Back to profile" : "Clients"}
 					</Button>
 					<div className="client-paper">
 						<h1 ref={title} tabIndex={-1}>
@@ -360,6 +400,7 @@ export function Clients({
 								: task.mode === "photo"
 									? "Reference photo for " +
 										(data?.person.name ?? task.person.name)
+									: task.mode === "privacy" ? erased || privacyInvalidated ? "Privacy request" : "Privacy for " + task.person.name
 									: (task.person.archived ? "Restore " : "Archive ") +
 										task.person.name +
 										"?"}
@@ -394,6 +435,10 @@ export function Clients({
 									}}
 								/>
 							)
+						) : task.mode === "privacy" ? (
+							<Privacy key={task.person.id} person={task.person} archived={data?.family.archived ?? task.person.archived}
+								invalidated={privacyInvalidated} onChanged={privacyChanged}
+								onUncertain={() => privacyChanged(false)} />
 						) : (
 							<>
 								<p>
@@ -475,6 +520,7 @@ export function Clients({
 								void detail.refetch();
 							}}
 							archive={() => begin({ mode: "archive", person: data.family })}
+							privacy={() => begin({ mode: "privacy", person: data.person })}
 						/>
 					)}
 				</section>

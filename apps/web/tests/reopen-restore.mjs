@@ -570,7 +570,15 @@ try {
 		if (source) writeFileSync(file, figures, { mode: 0o600, flag: "wx" });
 		else expect(figures).toBe(readFileSync(file, "utf8"));
 	};
-	if (process.argv[2] === "source") {
+	if (process.argv[2] === "closed") {
+		const cookies = JSON.parse(readFileSync(process.argv[3] + "/.secrets/test-session", "utf8"));
+		await context.addCookies(cookies);
+		await page.goto("/clients?wearer=" + process.env.ERASED_WEARER);
+		expect((await page.request.get("/health/ready")).status()).toBe(503);
+		expect((await page.request.get("/api/attachments/" + process.env.ERASED_WEARER_PHOTO)).ok()).toBe(false);
+		await expect(page.getByRole("heading", { name: "For Erase wearer test" })).toHaveCount(0);
+		console.log("Browser could not reopen a profile or attachment while replay was pending");
+	} else if (process.argv[2] === "source") {
 		await login(owner.password);
 		await page.getByRole("navigation").waitFor();
 		await page.getByRole("navigation").getByText("Orders").click();
@@ -656,6 +664,17 @@ try {
 		await button("Reset password");
 		await button("Return to sign in");
 		await login(password);
+		await page.getByRole("navigation", { name: "Workspace" }).waitFor();
+		if (process.env.ERASED_WEARER) {
+			for (const id of [process.env.ERASED_WEARER, process.env.ERASED_CONTACT]) {
+				await page.goto("/clients?wearer=" + id);
+				await expect(page.getByRole("heading", { name: "Couldn’t open this wearer." })).toBeVisible();
+			}
+			expect((await page.request.get("/api/attachments/" + process.env.ERASED_WEARER_PHOTO)).status()).toBe(404);
+			await page.goto("/clients");
+			await expect(page.getByRole("option", { name: /Retained wearer test/ })).toBeVisible();
+			await expect(page.getByRole("option", { name: /Erase wearer test|Erase contact test/ })).toHaveCount(0);
+		}
 		await planning(false);
 		await page.getByRole("navigation").getByText("Clients").click();
 		await page.getByRole("option", { name: /Priya/ }).click();

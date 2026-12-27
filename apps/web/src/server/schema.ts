@@ -113,6 +113,11 @@ const businessKey = () => ({
 		.references(() => workspace.id),
 	id: uuid().notNull(),
 });
+export const privacyRestore = pgTable("privacy_restore", {
+	id: boolean().primaryKey(),
+	pending: boolean().notNull(),
+	archive: text(),
+});
 export const person = pgTable(
 	"person",
 	{
@@ -131,6 +136,7 @@ export const person = pgTable(
 		instructions: text().notNull(),
 		minor: boolean().notNull(),
 		archived: timestamp({ withTimezone: true }),
+		erased: boolean().notNull().default(false),
 		version: integer().notNull().default(1),
 		saved: timestamp({ withTimezone: true }).notNull().defaultNow(),
 	},
@@ -148,7 +154,7 @@ export const person = pgTable(
 		),
 		check(
 			"contact_phone",
-			sql`${t.digits}=regexp_replace(${t.phone},'[^0-9]','','g') and (case when ${t.root} then length(${t.digits}) between 6 and 15 else ${t.phone}='' and ${t.address}='' and ${t.email}='' and ${t.whatsapp}='' end)`,
+			sql`${t.digits}=regexp_replace(${t.phone},'[^0-9]','','g') and (case when ${t.root} and not ${t.erased} then length(${t.digits}) between 6 and 15 else ${t.phone}='' and ${t.address}='' and ${t.email}='' and ${t.whatsapp}='' end)`,
 		),
 		index().on(t.workspace, t.contact),
 		index().on(t.workspace, t.digits),

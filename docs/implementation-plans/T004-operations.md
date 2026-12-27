@@ -68,7 +68,7 @@ Proposed, not enabled: daily host invocation, encrypted off-host replication, 30
 
 ## Restore in isolation
 
-Use an isolated host or separate clean checkout with **new project name, fresh secrets including auth, separate network/volume and no app traffic**. Never reuse the source directory's secret files, public routing or volumes. Do not publish a new app yet. Use the version that produced the set. Verify provenance and compare the checksum inventory with the independently kept digest before invoking PostgreSQL tools; archives are trusted executable input.
+Use an isolated host or separate clean checkout with **new project name, fresh secrets including auth, separate network and volumes, and no app traffic**. Never reuse the source directory's secret files, public routing or volumes. The schema 23 restore path accepts the paired `stitch-v22` and `stitch-v23` archive formats. Verify provenance and compare the checksum inventory with the independently kept digest before invoking PostgreSQL tools. Archives are trusted executable input.
 
 ```sh
 node ops/secrets.mjs
@@ -76,7 +76,7 @@ docker compose up -d --wait db media
 docker compose run --rm --build migrate
 node ops/ops-secrets.mjs
 docker compose run --rm --no-deps provision-ops
-docker compose build restore app
+docker compose build restore app replay-erasures
 docker compose run --rm --no-deps -e ISOLATED_TARGET=empty-rehearsal enable-restore
 # Export RESTORE_SET (absolute directory of one trusted set) and
 # RESTORE_IDENTITY (absolute protected age identity file, mounted read-only).
@@ -85,14 +85,34 @@ docker compose run --rm --no-deps -T restore
 
 [Enablement](../../ops/enable-restore.sh) rejects populated databases and connected application users, locks the app role and temporarily allows the restore role. The restore job checks the ciphertext inventory and authenticates the dump and counts before loading. It acquires transaction advisory lock 3004 and checks the closed application role and empty target in the next statement on the same connection. Concurrent jobs wait and recheck after the first commit. It decrypts again through pg_restore into psql; the pipeline sends COMMIT only after success. It checks mapping cardinality, receipt ownership and both privileged and restore-role counts against the encrypted values before commit. Before commit the object job requires a fresh, empty private target bucket, compares the loaded references to the decrypted manifest, authenticates each object and checks its size and hash before upload and after read-back. A mismatch rolls back database inserts, not object writes. Keep the target closed and discard the failed disposable pair, not the source. The credential records have no usable passwords. The registration trigger runs only for stitch_app, so loading identities cannot create extra studios. A wrong key, corrupted set, nonempty target or unexpected schema is a failure. On interruption keep the target closed, inspect privately and recreate a new isolated target if uncertain. Never merge into populated data.
 
-Before any app access, the administrator compares counts, mapping, profiles, units, setup progress, receipts, payment signs, business dates, correction links, balances and audit facts to independent expected evidence. Check every owner has a disabled credential; session, verification and recovery_code counts and non-null password count must all be zero. Validate forced policies and scoped isolation as in [the rehearsal](../../ops/rehearse.sh). Reconcile later identity disables, approvals and erasures independently. **Do not promote an older set that could undo a privacy or ownership change.** Inspect a restored reference for the right subject and absence of location metadata. This release cannot replay later person erasures (T019).
+The source's `erasure-journal` volume is separate from both archive stores. Protect and replicate it separately. Keep every instruction that can affect a retained backup. Quiesce source writes and verify the chosen encrypted archive against the independently recorded inventory digest. From the trusted current source project, capture the checkpoint directly from its authoritative journal volume:
+
+```sh
+# The digest is the independently verified SHA-256 of the archive's SHA256SUMS file.
+umask 077
+docker compose run --rm --no-deps -T app bun src/server/privacy/checkpoint.ts \
+  "$VERIFIED_ARCHIVE_DIGEST" > /absolute/private/path/current-checkpoint.json
+```
+
+Keep that checkpoint independently of the journal copy. With the source still quiesced, copy its complete journal volume to a protected directory and seal that copy with `node ops/seal-erasure-journal.mjs /absolute/path/to/journal-copy`. Use an independently verified current replica if the source is unavailable. A checkpoint made from the same archived copy cannot establish freshness. If the current source or replica cannot be verified, keep the restore closed. Refresh the checkpoint and copy if source erasures resume before cutover.
+
+On the isolated target, set `ERASURE_REPLAY_DIR` to the absolute path of the sealed copy and `ERASURE_CHECKPOINT` to the separately protected checkpoint file. Make both readable by the replay container. Run `docker compose run --rm --no-deps -T replay-erasures`. The job checks the copy against the checkpoint and binds it to the exact restored backup inventory. It replays the database and object cleanup, verifies surviving references and checksums, and copies the instructions into the target’s own protected journal. The app role stays closed throughout. A failed job leaves the new target closed. After checking the current checkpoint, source copy and target storage, retry the same operation.
+
+Before any app access, compare counts after replay, identity mapping, profiles, units, setup progress, receipts, payment signs, business dates, correction links, balances and audit facts to independent expected evidence. Check every owner has a disabled credential and no restored sessions, verifications, recovery codes or usable passwords. Inspect surviving references for the right subject and absence of location metadata. Reconcile later identity disables and approvals independently. Follow [the isolated rehearsal](../../ops/rehearse.sh).
 
 Only on the checked isolated target, remove the identity mount from further work and close restore access before allowing the app role:
 
 ```sh
-unset RESTORE_IDENTITY RESTORE_SET
-docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U postgres -d stitch \
-  -c 'BEGIN; ALTER ROLE stitch_restore NOLOGIN; ALTER ROLE stitch_app LOGIN; COMMIT;'
+unset RESTORE_IDENTITY RESTORE_SET ERASURE_REPLAY_DIR ERASURE_CHECKPOINT
+docker compose exec -T db psql -X -1 -v ON_ERROR_STOP=1 -U postgres -d stitch <<'SQL'
+SELECT pg_advisory_xact_lock(3004);
+DO $$
+BEGIN
+ IF NOT public.privacy_recovery_ready() THEN RAISE EXCEPTION 'Erasure replay required'; END IF;
+END $$;
+ALTER ROLE stitch_restore NOLOGIN;
+ALTER ROLE stitch_app LOGIN;
+SQL
 docker compose up -d app
 ```
 

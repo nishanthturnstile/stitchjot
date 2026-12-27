@@ -14,9 +14,11 @@ const protect = createMiddleware().server(async ({ request, next }) => {
 		(request.method === "POST" && path === "/api/attachments") ||
 		(request.method === "GET" &&
 			/^\/api\/attachments\/[a-f0-9-]{36}$/i.test(path));
+	const personExport = request.method === "POST" && path === "/api/person-export";
 	if (
 		/^\/(api|health)(\/|$)/.test(path) &&
 		!photo &&
+		!personExport &&
 		![
 			"/health/live",
 			"/health/ready",

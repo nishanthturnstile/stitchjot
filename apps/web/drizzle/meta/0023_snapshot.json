@@ -1,0 +1,4738 @@
+{
+  "id": "89bb3aa7-b654-400c-ab39-01dd9b10407e",
+  "prevId": "45c6e2c7-70f7-473c-a90c-cbe5f0fb594f",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.attachment": {
+      "name": "attachment",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject": {
+          "name": "subject",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item": {
+          "name": "item",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "article": {
+          "name": "article",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fitting": {
+          "name": "fitting",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "object": {
+          "name": "object",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checksum": {
+          "name": "checksum",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mime": {
+          "name": "mime",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "width": {
+          "name": "width",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "height": {
+          "name": "height",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "saved": {
+          "name": "saved",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "attachment_workspace_subject_index": {
+          "name": "attachment_workspace_subject_index",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "subject",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attachment_workspace_item_index": {
+          "name": "attachment_workspace_item_index",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "item",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "attachment_workspace_workspace_id_fk": {
+          "name": "attachment_workspace_workspace_id_fk",
+          "tableFrom": "attachment",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "attachment_workspace_subject_id_photo_consent_workspace_subject_id_fk": {
+          "name": "attachment_workspace_subject_id_photo_consent_workspace_subject_id_fk",
+          "tableFrom": "attachment",
+          "tableTo": "photo_consent",
+          "columnsFrom": [
+            "workspace",
+            "subject",
+            "id"
+          ],
+          "columnsTo": [
+            "workspace",
+            "subject",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "attachment_workspace_item_order_item_workspace_id_fk": {
+          "name": "attachment_workspace_item_order_item_workspace_id_fk",
+          "tableFrom": "attachment",
+          "tableTo": "order_item",
+          "columnsFrom": [
+            "workspace",
+            "item"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "photo_fitting": {
+          "name": "photo_fitting",
+          "tableFrom": "attachment",
+          "tableTo": "fitting",
+          "columnsFrom": [
+            "workspace",
+            "item",
+            "subject",
+            "fitting"
+          ],
+          "columnsTo": [
+            "workspace",
+            "item",
+            "wearer",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "photo_article": {
+          "name": "photo_article",
+          "tableFrom": "attachment",
+          "tableTo": "customer_property",
+          "columnsFrom": [
+            "workspace",
+            "item",
+            "article",
+            "subject"
+          ],
+          "columnsTo": [
+            "workspace",
+            "item",
+            "id",
+            "owner"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "attachment_workspace_id_pk": {
+          "name": "attachment_workspace_id_pk",
+          "columns": [
+            "workspace",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "attachment_object_unique": {
+          "name": "attachment_object_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "object"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "photo_limits": {
+          "name": "photo_limits",
+          "value": "\"attachment\".\"bytes\" between 1 and 2097152 and \"attachment\".\"mime\"='image/webp' and \"attachment\".\"checksum\" ~ '^[0-9a-f]{64}$' and \"attachment\".\"width\" between 1 and 2048 and \"attachment\".\"height\" between 1 and 2048"
+        },
+        "photo_article_item": {
+          "name": "photo_article_item",
+          "value": "\"attachment\".\"article\" is null or \"attachment\".\"item\" is not null"
+        },
+        "photo_fitting_item": {
+          "name": "photo_fitting_item",
+          "value": "\"attachment\".\"fitting\" is null or (\"attachment\".\"item\" is not null and \"attachment\".\"article\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.fitting": {
+      "name": "fitting",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item": {
+          "name": "item",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contact": {
+          "name": "contact",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wearer": {
+          "name": "wearer",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cut_item": {
+          "name": "cut_item",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cut": {
+          "name": "cut",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "replaces": {
+          "name": "replaces",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "quote": {
+          "name": "quote",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "command": {
+          "name": "command",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "facts": {
+          "name": "facts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "fitting_workspace_workspace_id_fk": {
+          "name": "fitting_workspace_workspace_id_fk",
+          "tableFrom": "fitting",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "fitting_piece": {
+          "name": "fitting_piece",
+          "tableFrom": "fitting",
+          "tableTo": "order_item",
+          "columnsFrom": [
+            "workspace",
+            "item",
+            "contact",
+            "wearer"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id",
+            "contact",
+            "wearer"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "fitting_order": {
+          "name": "fitting_order",
+          "tableFrom": "fitting",
+          "tableTo": "order_item",
+          "columnsFrom": [
+            "workspace",
+            "order_id",
+            "item"
+          ],
+          "columnsTo": [
+            "workspace",
+            "order_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "fitting_cut": {
+          "name": "fitting_cut",
+          "tableFrom": "fitting",
+          "tableTo": "garment_cut",
+          "columnsFrom": [
+            "workspace",
+            "cut_item",
+            "cut"
+          ],
+          "columnsTo": [
+            "workspace",
+            "item",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "fitting_prior": {
+          "name": "fitting_prior",
+          "tableFrom": "fitting",
+          "tableTo": "fitting",
+          "columnsFrom": [
+            "workspace",
+            "item",
+            "wearer",
+            "replaces"
+          ],
+          "columnsTo": [
+            "workspace",
+            "item",
+            "wearer",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "fitting_quote": {
+          "name": "fitting_quote",
+          "tableFrom": "fitting",
+          "tableTo": "price_quote",
+          "columnsFrom": [
+            "workspace",
+            "order_id",
+            "quote"
+          ],
+          "columnsTo": [
+            "workspace",
+            "order_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "fitting_receipt": {
+          "name": "fitting_receipt",
+          "tableFrom": "fitting",
+          "tableTo": "receipt",
+          "columnsFrom": [
+            "workspace",
+            "actor",
+            "command"
+          ],
+          "columnsTo": [
+            "workspace",
+            "actor",
+            "command"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "fitting_workspace_id_pk": {
+          "name": "fitting_workspace_id_pk",
+          "columns": [
+            "workspace",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "fitting_identity": {
+          "name": "fitting_identity",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "item",
+            "wearer",
+            "id"
+          ]
+        },
+        "fitting_version": {
+          "name": "fitting_version",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "order_id",
+            "version"
+          ]
+        },
+        "fitting_successor": {
+          "name": "fitting_successor",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "item",
+            "replaces"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "fitting_record": {
+          "name": "fitting_record",
+          "value": "\"fitting\".\"kind\" in ('fitting','feedback') and \"fitting\".\"version\">0\n\t\t\tand (\"fitting\".\"cut_item\" is null)=(\"fitting\".\"cut\" is null) and \"fitting\".\"replaces\" is distinct from \"fitting\".\"id\"\n\t\t\tand jsonb_typeof(\"fitting\".\"facts\")='object'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.garment_cut": {
+      "name": "garment_cut",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item": {
+          "name": "item",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wearer": {
+          "name": "wearer",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "preparation": {
+          "name": "preparation",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "basis": {
+          "name": "basis",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "material": {
+          "name": "material",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "prior": {
+          "name": "prior",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "extra": {
+          "name": "extra",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "command": {
+          "name": "command",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "snapshot": {
+          "name": "snapshot",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "saved": {
+          "name": "saved",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "cut_original": {
+          "name": "cut_original",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "item",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"garment_cut\".\"prior\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "cut_successor": {
+          "name": "cut_successor",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "item",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "prior",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"garment_cut\".\"prior\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "garment_cut_workspace_workspace_id_fk": {
+          "name": "garment_cut_workspace_workspace_id_fk",
+          "tableFrom": "garment_cut",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "cut_preparation": {
+          "name": "cut_preparation",
+          "tableFrom": "garment_cut",
+          "tableTo": "preparation",
+          "columnsFrom": [
+            "workspace",
+            "item",
+            "wearer",
+            "preparation",
+            "basis"
+          ],
+          "columnsTo": [
+            "workspace",
+            "item",
+            "wearer",
+            "version",
+            "basis"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "cut_material": {
+          "name": "cut_material",
+          "tableFrom": "garment_cut",
+          "tableTo": "customer_property",
+          "columnsFrom": [
+            "workspace",
+            "item",
+            "material",
+            "wearer"
+          ],
+          "columnsTo": [
+            "workspace",
+            "item",
+            "id",
+            "wearer"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "cut_predecessor": {
+          "name": "cut_predecessor",
+          "tableFrom": "garment_cut",
+          "tableTo": "garment_cut",
+          "columnsFrom": [
+            "workspace",
+            "item",
+            "prior"
+          ],
+          "columnsTo": [
+            "workspace",
+            "item",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "garment_cut_workspace_id_pk": {
+          "name": "garment_cut_workspace_id_pk",
+          "columns": [
+            "workspace",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "cut_item_identity": {
+          "name": "cut_item_identity",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "item",
+            "id"
+          ]
+        },
+        "cut_command": {
+          "name": "cut_command",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "actor",
+            "command"
+          ]
+        },
+        "cut_item_event": {
+          "name": "cut_item_event",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "item",
+            "version"
+          ]
+        },
+        "cut_snapshot_once": {
+          "name": "cut_snapshot_once",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "item",
+            "preparation"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "cut_facts": {
+          "name": "cut_facts",
+          "value": "\"garment_cut\".\"version\">0 and (\"garment_cut\".\"snapshot\"->>'method') is not distinct from 'Hand-drafted' and jsonb_typeof(\"garment_cut\".\"snapshot\")='object'\n\t\t\tand ((\"garment_cut\".\"prior\" is null and \"garment_cut\".\"reason\" is null and \"garment_cut\".\"extra\" is null) or\n\t\t\t(\"garment_cut\".\"prior\" is not null and \"garment_cut\".\"prior\"<>\"garment_cut\".\"id\" and trim(coalesce(\"garment_cut\".\"reason\",''))<>'' and coalesce(\"garment_cut\".\"extra\",0)>0))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.item_event": {
+      "name": "item_event",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item": {
+          "name": "item",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checks": {
+          "name": "checks",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fee": {
+          "name": "fee",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "disposition": {
+          "name": "disposition",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "quantity": {
+          "name": "quantity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "item_cancel_once": {
+          "name": "item_cancel_once",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "item",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"item_event\".\"action\"='cancel'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "item_deliver_once": {
+          "name": "item_deliver_once",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "item",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"item_event\".\"action\"='deliver'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "item_event_workspace_item_order_item_workspace_id_fk": {
+          "name": "item_event_workspace_item_order_item_workspace_id_fk",
+          "tableFrom": "item_event",
+          "tableTo": "order_item",
+          "columnsFrom": [
+            "workspace",
+            "item"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "item_event_workspace_item_version_pk": {
+          "name": "item_event_workspace_item_version_pk",
+          "columns": [
+            "workspace",
+            "item",
+            "version"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "item_action": {
+          "name": "item_action",
+          "value": "\"item_event\".\"version\">0 and \"item_event\".\"action\" in ('draft','book','update','hold','resume','split','add','cut','recut','stitch','trial','ready','restitch','retry-trial','deliver','cancel','repair') and (\"item_event\".\"action\" in ('hold','recut','restitch','retry-trial','cancel'))=(\"item_event\".\"reason\" is not null)"
+        },
+        "event_lifecycle": {
+          "name": "event_lifecycle",
+          "value": "(\"item_event\".\"day\" is not null)=(\"item_event\".\"action\" in ('stitch','trial','ready','restitch','retry-trial','deliver','cancel','repair')) and\n\t\t\t(\"item_event\".\"checks\" is not null)=(\"item_event\".\"action\"='ready') and\n\t\t\t(\"item_event\".\"checks\" is null or (cardinality(\"item_event\".\"checks\")=6 and array_position(\"item_event\".\"checks\",null) is null and\n\t\t\t\"item_event\".\"checks\"<@array['Checked','Not applicable']::text[])) and\n\t\t\t(\"item_event\".\"fee\" is not null)=(\"item_event\".\"action\"='cancel') and (\"item_event\".\"disposition\" is not null)=(\"item_event\".\"action\"='cancel') and\n\t\t\t(\"item_event\".\"fee\" is null or \"item_event\".\"fee\">=0) and\n\t\t\t(\"item_event\".\"disposition\" is null or \"item_event\".\"disposition\" in ('No deposit','Keep on this order','Refund separately','Credit separately'))"
+        },
+        "event_quantity": {
+          "name": "event_quantity",
+          "value": "case when \"item_event\".\"quantity\" is null then \"item_event\".\"action\" not in ('split','add') else \"item_event\".\"quantity\">0 end"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.operator_audit": {
+      "name": "operator_audit",
+      "schema": "",
+      "columns": {
+        "approval": {
+          "name": "approval",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "operator_audit_workspace_workspace_id_fk": {
+          "name": "operator_audit_workspace_workspace_id_fk",
+          "tableFrom": "operator_audit",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.order_item": {
+      "name": "order_item",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contact": {
+          "name": "contact",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "wearer": {
+          "name": "wearer",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "job": {
+          "name": "job",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "custom": {
+          "name": "custom",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "trial": {
+          "name": "trial",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "delivery": {
+          "name": "delivery",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "occasion": {
+          "name": "occasion",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "design": {
+          "name": "design",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sample_basis_version": {
+          "name": "sample_basis_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "fit": {
+          "name": "fit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cloth": {
+          "name": "cloth",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "instructions": {
+          "name": "instructions",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hold": {
+          "name": "hold",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "current_cut": {
+          "name": "current_cut",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "progress": {
+          "name": "progress",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "repair_of": {
+          "name": "repair_of",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "quantity": {
+          "name": "quantity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "set_no": {
+          "name": "set_no",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "item_position": {
+          "name": "item_position",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "order_item_workspace_wearer_index": {
+          "name": "order_item_workspace_wearer_index",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "wearer",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "order_item_workspace_delivery_index": {
+          "name": "order_item_workspace_delivery_index",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "delivery",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "order_item_workspace_trial_index": {
+          "name": "order_item_workspace_trial_index",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "trial",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "order_item_workspace_workspace_id_fk": {
+          "name": "order_item_workspace_workspace_id_fk",
+          "tableFrom": "order_item",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "item_current_cut": {
+          "name": "item_current_cut",
+          "tableFrom": "order_item",
+          "tableTo": "garment_cut",
+          "columnsFrom": [
+            "workspace",
+            "id",
+            "current_cut"
+          ],
+          "columnsTo": [
+            "workspace",
+            "item",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "item_repair_source": {
+          "name": "item_repair_source",
+          "tableFrom": "order_item",
+          "tableTo": "order_item",
+          "columnsFrom": [
+            "workspace",
+            "repair_of",
+            "contact",
+            "wearer"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id",
+            "contact",
+            "wearer"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "order_item_workspace_order_id_work_order_workspace_id_fk": {
+          "name": "order_item_workspace_order_id_work_order_workspace_id_fk",
+          "tableFrom": "order_item",
+          "tableTo": "work_order",
+          "columnsFrom": [
+            "workspace",
+            "order_id"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "item_contact": {
+          "name": "item_contact",
+          "tableFrom": "order_item",
+          "tableTo": "work_order",
+          "columnsFrom": [
+            "workspace",
+            "order_id",
+            "contact"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id",
+            "contact"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "item_family": {
+          "name": "item_family",
+          "tableFrom": "order_item",
+          "tableTo": "person",
+          "columnsFrom": [
+            "workspace",
+            "wearer",
+            "contact"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id",
+            "family"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "order_item_workspace_id_pk": {
+          "name": "order_item_workspace_id_pk",
+          "columns": [
+            "workspace",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "order_item_workspace_order_id_id_unique": {
+          "name": "order_item_workspace_order_id_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "order_id",
+            "id"
+          ]
+        },
+        "order_item_workspace_id_contact_wearer_unique": {
+          "name": "order_item_workspace_id_contact_wearer_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "id",
+            "contact",
+            "wearer"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "item_repair": {
+          "name": "item_repair",
+          "value": "\"order_item\".\"repair_of\" is null or (\"order_item\".\"repair_of\"<>\"order_item\".\"id\" and \"order_item\".\"contact\" is not null and \"order_item\".\"wearer\" is not null)"
+        },
+        "item_progress": {
+          "name": "item_progress",
+          "value": "\"order_item\".\"progress\" is null or (\"order_item\".\"progress\" in ('Stitching','Trial','Ready','Delivered','Cancelled') and\n\t\t\t(\"order_item\".\"progress\"='Cancelled' or \"order_item\".\"quantity\"=1) and\n\t\t\t(\"order_item\".\"progress\" not in ('Delivered','Cancelled') or \"order_item\".\"hold\" is null))"
+        },
+        "item_identity": {
+          "name": "item_identity",
+          "value": "\"order_item\".\"wearer\" is null or \"order_item\".\"contact\" is not null"
+        },
+        "hold_reason": {
+          "name": "hold_reason",
+          "value": "\"order_item\".\"hold\" is null or length(trim(\"order_item\".\"hold\")) between 1 and 500"
+        },
+        "item_count": {
+          "name": "item_count",
+          "value": "\"order_item\".\"position\">0 and \"order_item\".\"quantity\">0 and (\"order_item\".\"set_no\" is null or (\"order_item\".\"set_no\">0 and \"order_item\".\"quantity\"=1))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.owner": {
+      "name": "owner",
+      "schema": "",
+      "columns": {
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "owner_actor_user_id_fk": {
+          "name": "owner_actor_user_id_fk",
+          "tableFrom": "owner",
+          "tableTo": "user",
+          "columnsFrom": [
+            "actor"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "owner_workspace_workspace_id_fk": {
+          "name": "owner_workspace_workspace_id_fk",
+          "tableFrom": "owner",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "owner_workspace_unique": {
+          "name": "owner_workspace_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.payment": {
+      "name": "payment",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contact": {
+          "name": "contact",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "command": {
+          "name": "command",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount": {
+          "name": "amount",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "method": {
+          "name": "method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "original": {
+          "name": "original",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {
+        "payment_workspace_order_id_day_index": {
+          "name": "payment_workspace_order_id_day_index",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "day",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "payment_workspace_order_id_original_index": {
+          "name": "payment_workspace_order_id_original_index",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "original",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "payment_workspace_workspace_id_fk": {
+          "name": "payment_workspace_workspace_id_fk",
+          "tableFrom": "payment",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "payment_order": {
+          "name": "payment_order",
+          "tableFrom": "payment",
+          "tableTo": "work_order",
+          "columnsFrom": [
+            "workspace",
+            "order_id",
+            "contact"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id",
+            "contact"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "payment_command": {
+          "name": "payment_command",
+          "tableFrom": "payment",
+          "tableTo": "receipt",
+          "columnsFrom": [
+            "workspace",
+            "actor",
+            "command"
+          ],
+          "columnsTo": [
+            "workspace",
+            "actor",
+            "command"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "payment_source": {
+          "name": "payment_source",
+          "tableFrom": "payment",
+          "tableTo": "payment",
+          "columnsFrom": [
+            "workspace",
+            "order_id",
+            "original"
+          ],
+          "columnsTo": [
+            "workspace",
+            "order_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "payment_workspace_order_id_id_pk": {
+          "name": "payment_workspace_order_id_id_pk",
+          "columns": [
+            "workspace",
+            "order_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "payment_workspace_order_id_version_unique": {
+          "name": "payment_workspace_order_id_version_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "order_id",
+            "version"
+          ]
+        },
+        "payment_workspace_actor_command_unique": {
+          "name": "payment_workspace_actor_command_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "actor",
+            "command"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "payment_direction": {
+          "name": "payment_direction",
+          "value": "version>1 and amount<>0 and amount>=-9223372036854775807 and\n (amount<0)=((kind='refund')<>(original is not null)) and\n ((kind='credit' and method='') or (kind in ('receipt','refund') and method in ('Cash','UPI','Other')))"
+        },
+        "payment_context": {
+          "name": "payment_context",
+          "value": "day between date '0001-01-01' and date '9999-12-31' and length(note)<=500 and\n ((kind='receipt' and original is null) or note ~ '[^[:space:]]')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.person": {
+      "name": "person",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contact": {
+          "name": "contact",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "family": {
+          "name": "family",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "coalesce(contact,id)",
+            "type": "stored"
+          }
+        },
+        "root": {
+          "name": "root",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "parent_root": {
+          "name": "parent_root",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "phone": {
+          "name": "phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "digits": {
+          "name": "digits",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "address": {
+          "name": "address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "whatsapp": {
+          "name": "whatsapp",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "preferences": {
+          "name": "preferences",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "instructions": {
+          "name": "instructions",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "minor": {
+          "name": "minor",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "archived": {
+          "name": "archived",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "erased": {
+          "name": "erased",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "saved": {
+          "name": "saved",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "person_workspace_contact_index": {
+          "name": "person_workspace_contact_index",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "contact",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "person_workspace_digits_index": {
+          "name": "person_workspace_digits_index",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "digits",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "person_workspace_name_index": {
+          "name": "person_workspace_name_index",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "person_workspace_workspace_id_fk": {
+          "name": "person_workspace_workspace_id_fk",
+          "tableFrom": "person",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "person_workspace_contact_parent_root_person_workspace_id_root_fk": {
+          "name": "person_workspace_contact_parent_root_person_workspace_id_root_fk",
+          "tableFrom": "person",
+          "tableTo": "person",
+          "columnsFrom": [
+            "workspace",
+            "contact",
+            "parent_root"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id",
+            "root"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "person_workspace_id_pk": {
+          "name": "person_workspace_id_pk",
+          "columns": [
+            "workspace",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "person_workspace_id_root_unique": {
+          "name": "person_workspace_id_root_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "id",
+            "root"
+          ]
+        },
+        "person_workspace_id_family_unique": {
+          "name": "person_workspace_id_family_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "id",
+            "family"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "family_shape": {
+          "name": "family_shape",
+          "value": "\"person\".\"parent_root\" and \"person\".\"root\"=(\"person\".\"contact\" is null) and (\"person\".\"root\" or \"person\".\"archived\" is null) and \"person\".\"version\">0 and length(trim(\"person\".\"name\")) between 1 and 100"
+        },
+        "contact_phone": {
+          "name": "contact_phone",
+          "value": "\"person\".\"digits\"=regexp_replace(\"person\".\"phone\",'[^0-9]','','g') and (case when \"person\".\"root\" and not \"person\".\"erased\" then length(\"person\".\"digits\") between 6 and 15 else \"person\".\"phone\"='' and \"person\".\"address\"='' and \"person\".\"email\"='' and \"person\".\"whatsapp\"='' end)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.photo_consent": {
+      "name": "photo_consent",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject": {
+          "name": "subject",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "capture": {
+          "name": "capture",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sharing": {
+          "name": "sharing",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded": {
+          "name": "recorded",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "photo_consent_workspace_workspace_id_fk": {
+          "name": "photo_consent_workspace_workspace_id_fk",
+          "tableFrom": "photo_consent",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "photo_consent_actor_owner_actor_fk": {
+          "name": "photo_consent_actor_owner_actor_fk",
+          "tableFrom": "photo_consent",
+          "tableTo": "owner",
+          "columnsFrom": [
+            "actor"
+          ],
+          "columnsTo": [
+            "actor"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "photo_consent_workspace_subject_person_workspace_id_fk": {
+          "name": "photo_consent_workspace_subject_person_workspace_id_fk",
+          "tableFrom": "photo_consent",
+          "tableTo": "person",
+          "columnsFrom": [
+            "workspace",
+            "subject"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "photo_consent_workspace_id_pk": {
+          "name": "photo_consent_workspace_id_pk",
+          "columns": [
+            "workspace",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "photo_consent_workspace_subject_id_unique": {
+          "name": "photo_consent_workspace_subject_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "subject",
+            "id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "capture_only": {
+          "name": "capture_only",
+          "value": "\"photo_consent\".\"capture\" and not \"photo_consent\".\"sharing\" and \"photo_consent\".\"revision\">0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.preparation": {
+      "name": "preparation",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item": {
+          "name": "item",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wearer": {
+          "name": "wearer",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "basis": {
+          "name": "basis",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "command": {
+          "name": "command",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "data": {
+          "name": "data",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "saved": {
+          "name": "saved",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "preparation_workspace_item_order_item_workspace_id_fk": {
+          "name": "preparation_workspace_item_order_item_workspace_id_fk",
+          "tableFrom": "preparation",
+          "tableTo": "order_item",
+          "columnsFrom": [
+            "workspace",
+            "item"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "preparation_workspace_wearer_person_workspace_id_fk": {
+          "name": "preparation_workspace_wearer_person_workspace_id_fk",
+          "tableFrom": "preparation",
+          "tableTo": "person",
+          "columnsFrom": [
+            "workspace",
+            "wearer"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "preparation_workspace_item_version_pk": {
+          "name": "preparation_workspace_item_version_pk",
+          "columns": [
+            "workspace",
+            "item",
+            "version"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "preparation_cut_source": {
+          "name": "preparation_cut_source",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "item",
+            "wearer",
+            "version",
+            "basis"
+          ]
+        },
+        "preparation_workspace_actor_command_unique": {
+          "name": "preparation_workspace_actor_command_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "actor",
+            "command"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "preparation_snapshot": {
+          "name": "preparation_snapshot",
+          "value": "\"preparation\".\"version\">0 and \"preparation\".\"basis\">0 and jsonb_typeof(\"preparation\".\"data\")='object'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.price_allocation": {
+      "name": "price_allocation",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quote": {
+          "name": "quote",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "parent": {
+          "name": "parent",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "item": {
+          "name": "item",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wearer": {
+          "name": "wearer",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quantity": {
+          "name": "quantity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount": {
+          "name": "amount",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "root_share": {
+          "name": "root_share",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "quote",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "item",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "parent is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "price_allocation_workspace_order_id_item_index": {
+          "name": "price_allocation_workspace_order_id_item_index",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "item",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "price_allocation_workspace_workspace_id_fk": {
+          "name": "price_allocation_workspace_workspace_id_fk",
+          "tableFrom": "price_allocation",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "allocation_quote": {
+          "name": "allocation_quote",
+          "tableFrom": "price_allocation",
+          "tableTo": "price_quote",
+          "columnsFrom": [
+            "workspace",
+            "order_id",
+            "quote"
+          ],
+          "columnsTo": [
+            "workspace",
+            "order_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "allocation_item": {
+          "name": "allocation_item",
+          "tableFrom": "price_allocation",
+          "tableTo": "order_item",
+          "columnsFrom": [
+            "workspace",
+            "order_id",
+            "item"
+          ],
+          "columnsTo": [
+            "workspace",
+            "order_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "allocation_wearer": {
+          "name": "allocation_wearer",
+          "tableFrom": "price_allocation",
+          "tableTo": "person",
+          "columnsFrom": [
+            "workspace",
+            "wearer"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "allocation_parent": {
+          "name": "allocation_parent",
+          "tableFrom": "price_allocation",
+          "tableTo": "price_allocation",
+          "columnsFrom": [
+            "workspace",
+            "order_id",
+            "quote",
+            "parent"
+          ],
+          "columnsTo": [
+            "workspace",
+            "order_id",
+            "quote",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "price_allocation_workspace_order_id_quote_id_pk": {
+          "name": "price_allocation_workspace_order_id_quote_id_pk",
+          "columns": [
+            "workspace",
+            "order_id",
+            "quote",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "price_allocation_workspace_order_id_quote_parent_item_unique": {
+          "name": "price_allocation_workspace_order_id_quote_parent_item_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "order_id",
+            "quote",
+            "parent",
+            "item"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "valid_share": {
+          "name": "valid_share",
+          "value": "version>0 and quantity>0 and coalesce(amount,0)>=0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.price_line": {
+      "name": "price_line",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quote": {
+          "name": "quote",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "category": {
+          "name": "category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "supplier": {
+          "name": "supplier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit": {
+          "name": "unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "thousandths": {
+          "name": "thousandths",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rate": {
+          "name": "rate",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "override": {
+          "name": "override",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "line_quote": {
+          "name": "line_quote",
+          "tableFrom": "price_line",
+          "tableTo": "price_quote",
+          "columnsFrom": [
+            "workspace",
+            "order_id",
+            "quote"
+          ],
+          "columnsTo": [
+            "workspace",
+            "order_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "price_line_workspace_order_id_quote_position_pk": {
+          "name": "price_line_workspace_order_id_quote_position_pk",
+          "columns": [
+            "workspace",
+            "order_id",
+            "quote",
+            "position"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "valid_line": {
+          "name": "valid_line",
+          "value": "category in ('Stitching','Fabric','Lining','Padding','Accessories and decoration','Customisation and alteration','Other charges') and position>0 and length(description)<=120 and length(unit)<=24 and supplier in ('','Customer','Tailor')\n and coalesce(thousandths,1)>0 and coalesce(rate,0)>=0 and coalesce(override,0)>=0\n and (supplier<>'Customer' or (rate is null and override is null))\n and amount is not distinct from (case when supplier='Customer' then 0 else coalesce(override,div(thousandths::numeric*rate+500,1000)) end)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.price_quote": {
+      "name": "price_quote",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "replaces": {
+          "name": "replaces",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "extra_for": {
+          "name": "extra_for",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "added": {
+          "name": "added",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_no": {
+          "name": "set_no",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discount": {
+          "name": "discount",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "final": {
+          "name": "final",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "total": {
+          "name": "total",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "price_quote_workspace_workspace_id_fk": {
+          "name": "price_quote_workspace_workspace_id_fk",
+          "tableFrom": "price_quote",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "price_quote_workspace_order_id_work_order_workspace_id_fk": {
+          "name": "price_quote_workspace_order_id_work_order_workspace_id_fk",
+          "tableFrom": "price_quote",
+          "tableTo": "work_order",
+          "columnsFrom": [
+            "workspace",
+            "order_id"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "estimate_source": {
+          "name": "estimate_source",
+          "tableFrom": "price_quote",
+          "tableTo": "price_quote",
+          "columnsFrom": [
+            "workspace",
+            "order_id",
+            "replaces"
+          ],
+          "columnsTo": [
+            "workspace",
+            "order_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "extra_source": {
+          "name": "extra_source",
+          "tableFrom": "price_quote",
+          "tableTo": "price_quote",
+          "columnsFrom": [
+            "workspace",
+            "order_id",
+            "extra_for"
+          ],
+          "columnsTo": [
+            "workspace",
+            "order_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "price_quote_workspace_order_id_id_pk": {
+          "name": "price_quote_workspace_order_id_id_pk",
+          "columns": [
+            "workspace",
+            "order_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "price_quote_workspace_order_id_version_unique": {
+          "name": "price_quote_workspace_order_id_version_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "order_id",
+            "version"
+          ]
+        },
+        "price_quote_workspace_order_id_replaces_unique": {
+          "name": "price_quote_workspace_order_id_replaces_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "order_id",
+            "replaces"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "quote_state": {
+          "name": "quote_state",
+          "value": "version>0 and state in ('estimate','confirmed','discarded') and (state<>'discarded' or replaces is not null)\n and (extra_for is null or (added and set_no is null)) and set_no>0 is not false\n and coalesce(discount,0)>=0 and coalesce(final,0)>=0 and coalesce(total,0)>=0 and length(reason)<=500\n and (state<>'confirmed' or (total is not null and (final is not null)=(length(trim(reason))>0) and (extra_for is null or total>0)))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.customer_property": {
+      "name": "customer_property",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item": {
+          "name": "item",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contact": {
+          "name": "contact",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wearer": {
+          "name": "wearer",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner": {
+          "name": "owner",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tag": {
+          "name": "tag",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "received": {
+          "name": "received",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "condition": {
+          "name": "condition",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "assessment": {
+          "name": "assessment",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "returned": {
+          "name": "returned",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "customer_property_workspace_returned_index": {
+          "name": "customer_property_workspace_returned_index",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "returned",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "active_tag": {
+          "name": "active_tag",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "item",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(\"tag\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"customer_property\".\"returned\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "article_item": {
+          "name": "article_item",
+          "tableFrom": "customer_property",
+          "tableTo": "order_item",
+          "columnsFrom": [
+            "workspace",
+            "item",
+            "contact",
+            "wearer"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id",
+            "contact",
+            "wearer"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "article_owner": {
+          "name": "article_owner",
+          "tableFrom": "customer_property",
+          "tableTo": "person",
+          "columnsFrom": [
+            "workspace",
+            "owner",
+            "contact"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id",
+            "family"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "customer_property_workspace_id_pk": {
+          "name": "customer_property_workspace_id_pk",
+          "columns": [
+            "workspace",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "customer_property_workspace_item_id_owner_unique": {
+          "name": "customer_property_workspace_item_id_owner_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "item",
+            "id",
+            "owner"
+          ]
+        },
+        "customer_property_workspace_item_id_wearer_unique": {
+          "name": "customer_property_workspace_item_id_wearer_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "item",
+            "id",
+            "wearer"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "article_intake": {
+          "name": "article_intake",
+          "value": "\"customer_property\".\"kind\" in ('Cloth','Saree','Sample garment','Leftovers') and length(trim(\"customer_property\".\"tag\")) between 1 and 80 and length(trim(\"customer_property\".\"condition\")) between 1 and 300 and \"customer_property\".\"version\">0"
+        },
+        "article_return": {
+          "name": "article_return",
+          "value": "(\"customer_property\".\"returned\" is null)=(\"customer_property\".\"outcome\" is null) and \"customer_property\".\"returned\">=\"customer_property\".\"received\" and length(trim(\"customer_property\".\"outcome\")) between 1 and 300"
+        },
+        "studio_cloth": {
+          "name": "studio_cloth",
+          "value": "\"customer_property\".\"owner\" is not null or (\"customer_property\".\"kind\"='Cloth' and \"customer_property\".\"returned\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.receipt": {
+      "name": "receipt",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "command": {
+          "name": "command",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operation": {
+          "name": "operation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resource": {
+          "name": "resource",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "sample_cancel_scope": {
+          "name": "sample_cancel_scope",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "actor",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "fingerprint",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"receipt\".\"operation\"='sample:cancel'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "receipt_workspace_workspace_id_fk": {
+          "name": "receipt_workspace_workspace_id_fk",
+          "tableFrom": "receipt",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "receipt_actor_user_id_fk": {
+          "name": "receipt_actor_user_id_fk",
+          "tableFrom": "receipt",
+          "tableTo": "user",
+          "columnsFrom": [
+            "actor"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "receipt_workspace_actor_command_pk": {
+          "name": "receipt_workspace_actor_command_pk",
+          "columns": [
+            "workspace",
+            "actor",
+            "command"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.recovery_code": {
+      "name": "recovery_code",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "verifier": {
+          "name": "verifier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "generation": {
+          "name": "generation",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "expires": {
+          "name": "expires",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used": {
+          "name": "used",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked": {
+          "name": "revoked",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "recovery_code_workspace_workspace_id_fk": {
+          "name": "recovery_code_workspace_workspace_id_fk",
+          "tableFrom": "recovery_code",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "recovery_code_actor_owner_actor_fk": {
+          "name": "recovery_code_actor_owner_actor_fk",
+          "tableFrom": "recovery_code",
+          "tableTo": "owner",
+          "columnsFrom": [
+            "actor"
+          ],
+          "columnsTo": [
+            "actor"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "recovery_code_workspace_actor_verifier_pk": {
+          "name": "recovery_code_workspace_actor_verifier_pk",
+          "columns": [
+            "workspace",
+            "actor",
+            "verifier"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.repeat_work": {
+      "name": "repeat_work",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item": {
+          "name": "item",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contact": {
+          "name": "contact",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wearer": {
+          "name": "wearer",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cut": {
+          "name": "cut",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "command": {
+          "name": "command",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "repeat_work_workspace_workspace_id_fk": {
+          "name": "repeat_work_workspace_workspace_id_fk",
+          "tableFrom": "repeat_work",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "repeat_piece": {
+          "name": "repeat_piece",
+          "tableFrom": "repeat_work",
+          "tableTo": "order_item",
+          "columnsFrom": [
+            "workspace",
+            "item",
+            "contact",
+            "wearer"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id",
+            "contact",
+            "wearer"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "repeat_source": {
+          "name": "repeat_source",
+          "tableFrom": "repeat_work",
+          "tableTo": "order_item",
+          "columnsFrom": [
+            "workspace",
+            "source",
+            "contact",
+            "wearer"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id",
+            "contact",
+            "wearer"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "repeat_cut": {
+          "name": "repeat_cut",
+          "tableFrom": "repeat_work",
+          "tableTo": "garment_cut",
+          "columnsFrom": [
+            "workspace",
+            "source",
+            "cut"
+          ],
+          "columnsTo": [
+            "workspace",
+            "item",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "repeat_receipt": {
+          "name": "repeat_receipt",
+          "tableFrom": "repeat_work",
+          "tableTo": "receipt",
+          "columnsFrom": [
+            "workspace",
+            "actor",
+            "command"
+          ],
+          "columnsTo": [
+            "workspace",
+            "actor",
+            "command"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "repeat_work_workspace_item_pk": {
+          "name": "repeat_work_workspace_item_pk",
+          "columns": [
+            "workspace",
+            "item"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "repeat_distinct": {
+          "name": "repeat_distinct",
+          "value": "\"repeat_work\".\"source\"<>\"repeat_work\".\"item\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.sample_revision": {
+      "name": "sample_revision",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item": {
+          "name": "item",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wearer": {
+          "name": "wearer",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "article": {
+          "name": "article",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "command": {
+          "name": "command",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "job": {
+          "name": "job",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "custom": {
+          "name": "custom",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "protocol": {
+          "name": "protocol",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target": {
+          "name": "target",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "basis_version": {
+          "name": "basis_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "replacement": {
+          "name": "replacement",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "assessment": {
+          "name": "assessment",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "observations": {
+          "name": "observations",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "proposals": {
+          "name": "proposals",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "saved": {
+          "name": "saved",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "sample_intake": {
+          "name": "sample_intake",
+          "tableFrom": "sample_revision",
+          "tableTo": "customer_property",
+          "columnsFrom": [
+            "workspace",
+            "item",
+            "article",
+            "wearer"
+          ],
+          "columnsTo": [
+            "workspace",
+            "item",
+            "id",
+            "wearer"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "sample_revision_workspace_article_version_pk": {
+          "name": "sample_revision_workspace_article_version_pk",
+          "columns": [
+            "workspace",
+            "article",
+            "version"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "sample_revision_workspace_actor_command_unique": {
+          "name": "sample_revision_workspace_actor_command_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "actor",
+            "command"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "sample_snapshot": {
+          "name": "sample_snapshot",
+          "value": "\"sample_revision\".\"version\">0 and \"sample_revision\".\"action\" in ('assess','reassess','continue','correct','retake','copy') and (\"sample_revision\".\"target\" is not null)=(\"sample_revision\".\"action\" in ('correct','retake','copy') and (\"sample_revision\".\"replacement\" is not null)=(\"sample_revision\".\"action\"='retake') and (\"sample_revision\".\"basis_version\" is null or \"sample_revision\".\"basis_version\">0)) and jsonb_typeof(\"sample_revision\".\"assessment\")='object' and jsonb_typeof(\"sample_revision\".\"observations\")='array' and jsonb_typeof(\"sample_revision\".\"proposals\")='array'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.sitting": {
+      "name": "sitting",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wearer": {
+          "name": "wearer",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item": {
+          "name": "item",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "command": {
+          "name": "command",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "garment": {
+          "name": "garment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "style": {
+          "name": "style",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "protocol": {
+          "name": "protocol",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target": {
+          "name": "target",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "observations": {
+          "name": "observations",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "saved": {
+          "name": "saved",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "sitting_workspace_wearer_day_index": {
+          "name": "sitting_workspace_wearer_day_index",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "wearer",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "day",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "sitting_workspace_wearer_person_workspace_id_fk": {
+          "name": "sitting_workspace_wearer_person_workspace_id_fk",
+          "tableFrom": "sitting",
+          "tableTo": "person",
+          "columnsFrom": [
+            "workspace",
+            "wearer"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "sitting_workspace_item_order_item_workspace_id_fk": {
+          "name": "sitting_workspace_item_order_item_workspace_id_fk",
+          "tableFrom": "sitting",
+          "tableTo": "order_item",
+          "columnsFrom": [
+            "workspace",
+            "item"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "sitting_workspace_id_version_pk": {
+          "name": "sitting_workspace_id_version_pk",
+          "columns": [
+            "workspace",
+            "id",
+            "version"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "sitting_workspace_actor_command_unique": {
+          "name": "sitting_workspace_actor_command_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "actor",
+            "command"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "sitting_revision": {
+          "name": "sitting_revision",
+          "value": "\"sitting\".\"version\">0 and (\"sitting\".\"version\"=1)=(\"sitting\".\"action\"='new') and \"sitting\".\"action\" in ('new','continue','correct') and (\"sitting\".\"target\" is not null)=(\"sitting\".\"action\"='correct') and jsonb_typeof(\"sitting\".\"observations\")='array'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.item_supply": {
+      "name": "item_supply",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item": {
+          "name": "item",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contact": {
+          "name": "contact",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wearer": {
+          "name": "wearer",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "supply_item": {
+          "name": "supply_item",
+          "tableFrom": "item_supply",
+          "tableTo": "order_item",
+          "columnsFrom": [
+            "workspace",
+            "item",
+            "contact",
+            "wearer"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id",
+            "contact",
+            "wearer"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "item_supply_workspace_item_name_pk": {
+          "name": "item_supply_workspace_item_name_pk",
+          "columns": [
+            "workspace",
+            "item",
+            "name"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "supply_details": {
+          "name": "supply_details",
+          "value": "length(trim(\"item_supply\".\"name\")) between 1 and 80 and \"item_supply\".\"state\" in ('Received','Still needed','Not needed') and \"item_supply\".\"provider\" in ('Customer','Tailor','') and (\"item_supply\".\"state\"='Not needed')=(\"item_supply\".\"provider\"='')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.throttle": {
+      "name": "throttle",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "starts": {
+          "name": "starts",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.upload_attempt": {
+      "name": "upload_attempt",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "command": {
+          "name": "command",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "expires": {
+          "name": "expires",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "upload_attempt_workspace_actor_command_index": {
+          "name": "upload_attempt_workspace_actor_command_index",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "actor",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "command",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "upload_attempt_workspace_workspace_id_fk": {
+          "name": "upload_attempt_workspace_workspace_id_fk",
+          "tableFrom": "upload_attempt",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "upload_attempt_actor_owner_actor_fk": {
+          "name": "upload_attempt_actor_owner_actor_fk",
+          "tableFrom": "upload_attempt",
+          "tableTo": "owner",
+          "columnsFrom": [
+            "actor"
+          ],
+          "columnsTo": [
+            "actor"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "upload_attempt_workspace_id_pk": {
+          "name": "upload_attempt_workspace_id_pk",
+          "columns": [
+            "workspace",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "upload_attempt_id_unique": {
+          "name": "upload_attempt_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "attempt_state": {
+          "name": "attempt_state",
+          "value": "\"upload_attempt\".\"state\" in ('pending','discard','committed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.usual_rate": {
+      "name": "usual_rate",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "category": {
+          "name": "category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit": {
+          "name": "unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rate": {
+          "name": "rate",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "usual_rate_workspace_workspace_id_fk": {
+          "name": "usual_rate_workspace_workspace_id_fk",
+          "tableFrom": "usual_rate",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "usual_rate_workspace_id_pk": {
+          "name": "usual_rate_workspace_id_pk",
+          "columns": [
+            "workspace",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "valid_rate": {
+          "name": "valid_rate",
+          "value": "category in ('Stitching','Fabric','Lining','Padding','Accessories and decoration','Customisation and alteration','Other charges') and version>0 and rate>=0 and length(trim(description)) between 1 and 120 and length(trim(unit)) between 1 and 24"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.work_order": {
+      "name": "work_order",
+      "schema": "",
+      "columns": {
+        "workspace": {
+          "name": "workspace",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contact": {
+          "name": "contact",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "root": {
+          "name": "root",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "booking": {
+          "name": "booking",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "booked": {
+          "name": "booked",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "saved": {
+          "name": "saved",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "work_order_workspace_saved_index": {
+          "name": "work_order_workspace_saved_index",
+          "columns": [
+            {
+              "expression": "workspace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "saved",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "work_order_workspace_workspace_id_fk": {
+          "name": "work_order_workspace_workspace_id_fk",
+          "tableFrom": "work_order",
+          "tableTo": "workspace",
+          "columnsFrom": [
+            "workspace"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "work_order_workspace_contact_root_person_workspace_id_root_fk": {
+          "name": "work_order_workspace_contact_root_person_workspace_id_root_fk",
+          "tableFrom": "work_order",
+          "tableTo": "person",
+          "columnsFrom": [
+            "workspace",
+            "contact",
+            "root"
+          ],
+          "columnsTo": [
+            "workspace",
+            "id",
+            "root"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "work_order_workspace_id_pk": {
+          "name": "work_order_workspace_id_pk",
+          "columns": [
+            "workspace",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "work_order_workspace_id_contact_unique": {
+          "name": "work_order_workspace_id_contact_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace",
+            "id",
+            "contact"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "booking_identity": {
+          "name": "booking_identity",
+          "value": "\"work_order\".\"root\" and \"work_order\".\"version\">0 and (\"work_order\".\"booked\" is null or (\"work_order\".\"contact\" is not null and \"work_order\".\"booking\" is not null))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.workspace": {
+      "name": "workspace",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "security_version": {
+          "name": "security_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "zone": {
+          "name": "zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Asia/Kolkata'"
+        },
+        "free_fix_days": {
+          "name": "free_fix_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "weekly_capacity": {
+          "name": "weekly_capacity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "delivery_buffer_days": {
+          "name": "delivery_buffer_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "unit": {
+          "name": "unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "studio": {
+          "name": "studio",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tailor": {
+          "name": "tailor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "onboarded": {
+          "name": "onboarded",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "saved": {
+          "name": "saved",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "valid_unit": {
+          "name": "valid_unit",
+          "value": "\"workspace\".\"unit\" in ('in','cm')"
+        },
+        "valid_version": {
+          "name": "valid_version",
+          "value": "\"workspace\".\"version\" >= 0"
+        },
+        "valid_free_fix": {
+          "name": "valid_free_fix",
+          "value": "\"workspace\".\"free_fix_days\" >= 0"
+        },
+        "valid_weekly_capacity": {
+          "name": "valid_weekly_capacity",
+          "value": "\"workspace\".\"weekly_capacity\" between 1 and 100000"
+        },
+        "valid_delivery_buffer": {
+          "name": "valid_delivery_buffer",
+          "value": "\"workspace\".\"delivery_buffer_days\" between 0 and 36500"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.account": {
+      "name": "account",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_id": {
+          "name": "provider_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "access_token": {
+          "name": "access_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refresh_token": {
+          "name": "refresh_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "id_token": {
+          "name": "id_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "access_token_expires_at": {
+          "name": "access_token_expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refresh_token_expires_at": {
+          "name": "refresh_token_expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "password": {
+          "name": "password",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "account_userId_idx": {
+          "name": "account_userId_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "account_user_id_user_id_fk": {
+          "name": "account_user_id_user_id_fk",
+          "tableFrom": "account",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.session": {
+      "name": "session",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token": {
+          "name": "token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ip_address": {
+          "name": "ip_address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_agent": {
+          "name": "user_agent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "session_userId_idx": {
+          "name": "session_userId_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "session_user_id_user_id_fk": {
+          "name": "session_user_id_user_id_fk",
+          "tableFrom": "session",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "session_token_unique": {
+          "name": "session_token_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.user": {
+      "name": "user",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email_verified": {
+          "name": "email_verified",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "image": {
+          "name": "image",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "user_email_unique": {
+          "name": "user_email_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "email"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.verification": {
+      "name": "verification",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "identifier": {
+          "name": "identifier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "verification_identifier_idx": {
+          "name": "verification_identifier_idx",
+          "columns": [
+            {
+              "expression": "identifier",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

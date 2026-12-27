@@ -42,8 +42,11 @@ services:
     depends_on: { db: { condition: service_healthy } }
   app:
     <<: *runtime
-    environment: *db
     secrets: [auth, stitch_app, media]
+    environment:
+      <<: *db
+      ERASURE_JOURNAL: /erasures
+    volumes: [erasure-journal:/erasures]
     networks: [default, storage]
     ports: ["127.0.0.1:${APP_PORT:-3000}:3000"]
     depends_on:
@@ -110,6 +113,22 @@ services:
         read_only: true
         bind: { create_host_path: false }
     command: ["restore"]
+  replay-erasures:
+    <<: *runtime
+    profiles: [ops]
+    environment:
+      <<: *db
+      ERASURE_JOURNAL: /journal
+    secrets: [stitch_restore, media, erasure_checkpoint]
+    networks: [default, storage]
+    volumes:
+      - erasure-journal:/erasures
+      - type: bind
+        source: ${ERASURE_REPLAY_DIR:-./.secrets/replay-erasures}
+        target: /journal
+        read_only: true
+        bind: { create_host_path: false }
+    command: ["bun", "src/server/privacy/replay.ts"]
   integration:
     build: { context: ., target: tooling }
     profiles: [ops]
@@ -128,6 +147,7 @@ services:
 volumes:
   pgdata:
   media-data:
+  erasure-journal:
 networks:
   storage: { internal: true }
 secrets:
@@ -136,6 +156,7 @@ secrets:
   stitch_app: { file: .secrets/stitch_app }
   auth: { file: .secrets/auth }
   media: { file: .secrets/media }
+  erasure_checkpoint: { file: "${ERASURE_CHECKPOINT:-./.secrets/erasure-checkpoint}" }
   media-backup: { file: .secrets/media-backup }
   media-restore: { file: .secrets/media-restore }
   owner: { file: .secrets/owner }

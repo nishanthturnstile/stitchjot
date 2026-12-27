@@ -2,6 +2,7 @@ import { unavailable } from "../diagnostics.server";
 import { z } from "zod";
 import { pool } from "@/server/db";
 import { download } from "@/server/media/objects";
+import { journalDeniesObject } from "@/server/privacy/journal";
 import { maxInput } from "@/server/media/images";
 import { identify } from "../access.server";
 import { run } from "../store.server";
@@ -93,7 +94,9 @@ export async function get(request: Request, id: string) {
 		const file = await run(pool, user, false, (c) => readable(c, id));
 		if (!file || "status" in file) return reply("missing", 404);
 		fetching = true;
+		if (await journalDeniesObject(file.object)) return reply("missing", 404);
 		const bytes = await download(file);
+		if (await journalDeniesObject(file.object)) return reply("missing", 404);
 		return new Response(new Uint8Array(bytes), {
 			headers: {
 				"Content-Type": "image/webp",

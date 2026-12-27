@@ -235,7 +235,7 @@ export function PropertyEditor({
 				) : key === "owner" ? (
 					<select {...props} className="min-h-target min-w-target w-full">
 						<option value="">Choose owner</option>
-						{job.owners.map((o) => (
+						{job.owners.filter((o) => !o.erased).map((o) => (
 							<option key={o.id} value={o.id}>
 								{o.name}
 								{o.id === job.contact ? " (contact)" : ""}

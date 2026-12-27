@@ -42,7 +42,7 @@ const header = `${moneySql},o.id,o.booked is not null as booked,coalesce(o.conta
  coalesce(f.name,'') as family,coalesce(o.booking::text,'') as booking`;
 const brief = `${summarySql},'item',i.id,'position',i.position,'wearer',coalesce(i.wearer::text,''),'name',coalesce(p.name,''),
  'trial',coalesce(i.trial::text,''),'delivery',coalesce(i.delivery::text,''),
- 'job',i.job,'custom',i.custom,'hold',i.hold,'currentCut',i.current_cut,'progress',i.progress,'linkedRepair',i.repair_of is not null,'quantity',i.quantity,'setNo',i.set_no,
+ 'job',i.job,'custom',i.custom,'hold',i.hold,'currentCut',i.current_cut,'progress',i.progress,'erased',coalesce(p.erased,false),'linkedRepair',i.repair_of is not null,'quantity',i.quantity,'setNo',i.set_no,
  'retainedFee',(select e.fee::text from item_event e where (e.workspace,e.item)=(i.workspace,i.id) and e.action='cancel'),
  'hasPreparation',exists(select from preparation ready where (ready.workspace,ready.item,ready.wearer)=(i.workspace,i.id,i.wearer))`;
 const joins = `from work_order o join order_item i on (i.workspace,i.order_id)=(o.workspace,o.id)
@@ -79,7 +79,7 @@ async function read(
 		if (order) {
 			if (order.booked) await annotatePreparation(c, order.items);
 			for (const item of order.items) {
-				if (item.wearer && (item.currentCut || item.hasRepeat || item.hasFitting ||
+				if (!item.erased && item.wearer && (item.currentCut || item.hasRepeat || item.hasFitting ||
 					(order.booked && item.quantity === 1 && services.some((job) => job === item.job))))
 					item.fittingBook = await fittingBook(c, order, item);
 			}
@@ -308,7 +308,7 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 	} else if (q.op === "repair") {
 		const source = old?.items.find((i) => i.item === q.item);
 		if (!old || !source) return { status: "missing" };
-		if (source.progress !== "Delivered" || old.archived)
+		if (source.erased || source.progress !== "Delivered" || old.archived)
 			return { status: "blocked" };
 		id = await createRepair(c, old, source);
 		version = 1;
@@ -331,6 +331,8 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 	) {
 		if (!old) return { status: "blocked" };
 		if (q.op === "property") {
+			if (old.items.some((i) => i.item === q.item && i.erased) && q.change.action !== "return")
+				return { status: "blocked" };
 			const failure = await recordProperty(c, old, q);
 			if (failure) return { status: failure };
 		} else if (q.op === "payment") {
@@ -423,11 +425,11 @@ export async function orders(c: Context, q: RequestData): Promise<Result> {
 			return { status: "blocked" };
 		if (q.contact) {
 			const wearers = [
-				...new Set(q.items.map((i) => i.wearer).filter(Boolean)),
+				...new Set(q.items.filter((i) => !old?.items.some((p) => p.erased && p.item === i.item)).map((i) => i.wearer).filter(Boolean)),
 			];
 			const family = await tx.query(
 				`select 1 from person f where f.workspace=$1 and f.id=$2 and f.root and f.archived is null
- and (select count(*) from person p where p.workspace=f.workspace and p.family=f.id and p.id=any($3::uuid[]))=cardinality($3::uuid[])`,
+ and (select count(*) from person p where p.workspace=f.workspace and p.family=f.id and not p.erased and p.id=any($3::uuid[]))=cardinality($3::uuid[])`,
 				[workspace, q.contact, wearers],
 			);
 			if (!family.rowCount) return { status: "blocked" };

@@ -15,7 +15,7 @@ async function register(page: Page) {
 	await page.getByText("Continue", { exact: true }).click();
 	await page.getByRole("radio", { name: /Inches/ }).click();
 	await page.getByText("Open dashboard").click();
-	await page.getByRole("navigation").getByText("Clients").click();
+	await page.getByRole("navigation").getByRole("link", { name: "Clients", exact: true }).click();
 	await expect(page.getByText("New client")).toBeVisible();
 }
 const click = (page: Page, name: string) =>

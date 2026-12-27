@@ -2,7 +2,7 @@ import { tagIssue } from "./model";
 import type { Context } from "../../clients/store.server";
 import type { Order, Write } from "../model";
 
-export const ownersSql = `(select coalesce(json_agg(json_build_object('id',m.id,'name',m.name,'version',m.version,'minor',m.minor) order by m.root desc,m.name,m.id),'[]')
+export const ownersSql = `(select coalesce(json_agg(json_build_object('id',m.id,'name',m.name,'version',m.version,'minor',m.minor,'erased',m.erased) order by m.root desc,m.name,m.id),'[]')
  from person m where m.workspace=o.workspace and m.family=o.contact) as owners`;
 export const propertySql = `
  'articles',array(select json_build_object('id',a.id,'owner',a.owner,'kind',a.kind,'tag',a.tag,'condition',a.condition,'received',a.received,'receivedVersion',a.version,'assessment',a.assessment,'returned',a.returned,'outcome',a.outcome,
@@ -28,7 +28,7 @@ export async function recordProperty(
 		if (order.archived) return "blocked";
 		if (d.action === "receive") {
 			const owner = order.owners.find((o) => o.id === d.owner);
-			if (!owner) return "blocked";
+			if (!owner || owner.erased) return "blocked";
 			if (owner.version !== d.ownerVersion) return "conflict";
 		}
 		if (d.received > order.today || tagIssue(i.articles, d.tag, d.received))

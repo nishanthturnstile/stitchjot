@@ -41,7 +41,7 @@ try {
 	if (
 		!(
 			await client.query(
-				"select version from foundation_version where version=22 and piece_integrity_ready() and fitting_integrity_ready()",
+				"select version from foundation_version where version=23 and piece_integrity_ready() and fitting_integrity_ready()",
 			)
 		).rowCount
 	)

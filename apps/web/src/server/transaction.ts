@@ -35,7 +35,7 @@ export async function transaction<T>(
 export async function resolveWorkspace(tx: PoolClient, actor: string) {
 	await tx.query("select set_config('app.actor',$1,true)", [actor]);
 	const mapping = await tx.query<{ workspace: string }>(
-		"select workspace from owner where actor=$1 and active",
+		"select workspace from owner where actor=$1 and active and public.privacy_recovery_ready()",
 		[actor],
 	);
 	const workspace = mapping.rows[0]?.workspace;
